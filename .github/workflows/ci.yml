@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Lockfile is current
+        run: uv lock --check
+
+      # Lint + tests only need tools, not the multi-GB torch dependency tree.
+      - name: Lint
+        run: uvx ruff check .
+
+      - name: Tests
+        run: uvx pytest tests/
+
+  smoke-cpu:
+    # Full environment install smoke test (CPU torch is large; manual trigger).
+    runs-on: windows-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Sync with CPU PyTorch variant
+        run: uv sync --index "pytorch=https://download.pytorch.org/whl/cpu"
+
+      - name: Verify torch imports
+        run: uv run python -c "import torch, torchaudio; print(torch.__version__, torch.cuda.is_available())"

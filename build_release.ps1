@@ -22,7 +22,7 @@ $ZipPath = Join-Path $OutDir "LiveTranslate-portable-$Tag.zip"
 
 # Files only needed for the git-clone workflow; the portable zip ships its own launcher.
 $DropList = @("install.bat", "install.ps1", "update.bat", "start.bat",
-              "build_release.ps1", "CLAUDE.md", "test_audio.py", ".gitignore", "screenshot")
+              "build_release.ps1", "CLAUDE.md", "test_audio.py", ".gitignore", "screenshot", "tests")
 
 # ── 1. Clean staging ──
 Write-Step "Preparing staging directory..."
@@ -59,7 +59,6 @@ Write-Step "Writing launcher..."
 $StartBat = @'
 @echo off
 cd /d "%~dp0"
-if not exist ".venv\Scripts\python.exe" goto setup
 if not exist ".venv\.livetranslate-ready" goto setup
 goto launch
 
@@ -75,7 +74,7 @@ goto launch
 
 :launch
 echo Starting LiveTranslate...
-.venv\Scripts\python.exe main.py
+tools\uv.exe run main.py
 if errorlevel 1 (
     echo.
     echo [ERROR] LiveTranslate exited with an error.
@@ -96,7 +95,7 @@ $env:UV_LINK_MODE = "copy"
 Remove-Item -LiteralPath $Ready -Force -ErrorAction SilentlyContinue
 
 function Enable-SystemProxy {
-    # uv (Python download) and pip honor *_PROXY env vars but not the Windows
+    # uv (Python download) honors *_PROXY env vars but not the Windows
     # registry system proxy; bridge it here. An already-set env proxy wins.
     if ($env:HTTPS_PROXY -or $env:HTTP_PROXY) {
         Write-Host "Using proxy from environment" -ForegroundColor Gray
@@ -125,15 +124,10 @@ function Enable-SystemProxy {
         $env:HTTP_PROXY  = $http
         $env:HTTPS_PROXY = $https
         $env:ALL_PROXY   = $https
-        Write-Host "Detected Windows system proxy: $https (applied to uv/pip)" -ForegroundColor Green
+        Write-Host "Detected Windows system proxy: $https (applied to uv)" -ForegroundColor Green
     } catch {}
 }
 Enable-SystemProxy
-
-Write-Host "Creating virtual environment with Python 3.12..." -ForegroundColor Cyan
-& $Uv venv --python 3.12 --managed-python --allow-existing .venv
-if ($LASTEXITCODE -ne 0) { Write-Host "Failed to create venv" -ForegroundColor Red; exit 1 }
-$Py = ".venv\Scripts\python.exe"
 
 # Blackwell (sm_120+) needs cu128; older NVIDIA uses cu126; no GPU falls back to CPU
 $Index = "https://download.pytorch.org/whl/cpu"
@@ -148,19 +142,16 @@ try {
 } catch {}
 if ($Index -like "*cpu*") { Write-Host "No NVIDIA GPU detected, installing CPU-only PyTorch" -ForegroundColor Yellow }
 
-Write-Host "Installing PyTorch (this may take a while)..." -ForegroundColor Cyan
-& $Uv pip install --python $Py torch torchaudio --index-url $Index
-if ($LASTEXITCODE -ne 0) { Write-Host "PyTorch install failed" -ForegroundColor Red; exit 1 }
+# uv sync downloads a managed CPython 3.12 on first run and installs
+# everything declared in pyproject.toml. It is idempotent: re-running it
+# repairs an interrupted setup, which is why bootstrap.ps1 is safe to
+# re-invoke from start.bat whenever the ready marker is missing.
+Write-Host "Creating environment (Python 3.12 + dependencies, this may take a while)..." -ForegroundColor Cyan
+& $Uv sync --index "pytorch=$Index"
+if ($LASTEXITCODE -ne 0) { Write-Host "uv sync failed" -ForegroundColor Red; exit 1 }
 
-Write-Host "Installing dependencies..." -ForegroundColor Cyan
-& $Uv pip install --python $Py -r requirements.txt
-if ($LASTEXITCODE -ne 0) { Write-Host "Dependency install failed" -ForegroundColor Red; exit 1 }
-
-& $Uv pip install --python $Py pysbd
-if ($LASTEXITCODE -ne 0) { Write-Host "pysbd install failed" -ForegroundColor Red; exit 1 }
-
-& $Uv pip check --python $Py
-if ($LASTEXITCODE -ne 0) { Write-Host "Installed dependencies are inconsistent" -ForegroundColor Red; exit 1 }
+& $Uv run python -c "import torch, torchaudio; print('torch', torch.__version__, 'cuda=', torch.cuda.is_available())"
+if ($LASTEXITCODE -ne 0) { Write-Host "PyTorch verification failed" -ForegroundColor Red; exit 1 }
 
 Set-Content -LiteralPath $Ready -Value (Get-Date -Format o) -Encoding ascii
 

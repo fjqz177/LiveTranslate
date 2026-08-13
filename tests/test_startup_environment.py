@@ -1,37 +1,56 @@
 from pathlib import Path
 
 
-READY_MARKER = ".venv\\.livetranslate-ready"
-
-
 def _read(path: str) -> str:
     return Path(path).read_text(encoding="utf-8").lower()
 
 
-def test_source_launcher_rejects_an_incomplete_environment():
+def test_pyproject_pins_python_below_3_13():
+    # 3.13+ rejected: no ctranslate2 cp313 wheels (#15), strict SSL breaks torch.hub (#20)
+    p = _read("pyproject.toml")
+    assert "requires-python" in p
+    assert "<3.13" in p
+
+
+def test_torch_is_routed_to_the_named_pytorch_index():
+    # PyPI's Windows torch wheels are CPU-only; CUDA variants must come from
+    # the PyTorch index, selected at sync time via --index "pytorch=..."
+    p = _read("pyproject.toml")
+    assert 'name = "pytorch"' in p
+    assert "[tool.uv.sources]" in p
+    assert 'index = "pytorch"' in p
+
+
+def test_all_dependencies_are_declared_in_pyproject():
+    # pysbd and the remote-server deps used to live outside requirements.txt
+    p = _read("pyproject.toml")
+    assert '"pysbd' in p
+    assert '"fastapi' in p
+    assert '"uvicorn' in p
+
+
+def test_dev_launcher_goes_through_uv():
     launcher = _read("start.bat")
-
-    assert READY_MARKER in launcher
-    assert "setup is incomplete" in launcher
+    assert "uv run main.py" in launcher
 
 
-def test_install_and_update_only_mark_verified_environments_ready():
+def test_installer_syncs_with_uv_and_verifies_torch():
     installer = _read("install.ps1")
+    assert "uv sync" in installer
+    assert "pytorch=https://download.pytorch.org/whl/" in installer
+    assert "uv run python" in installer
+
+
+def test_updater_syncs_with_uv():
     updater = _read("update.bat")
-
-    assert READY_MARKER in installer
-    assert installer.rindex("set-content -literalpath $readymarker") > installer.rindex(
-        "pip check"
-    )
-    assert updater.rindex(f'> "{READY_MARKER}" echo') > updater.rindex("pip check")
+    assert "uv sync" in updater
 
 
-def test_portable_launcher_repairs_interrupted_bootstraps():
+def test_portable_launcher_uses_bundled_uv_and_repairs_interrupted_bootstraps():
+    # The ready marker gates launch, and bootstrap re-runs uv sync (idempotent)
+    # whenever the marker is missing.
     builder = _read("build_release.ps1")
-
-    assert READY_MARKER in builder
-    assert "--allow-existing" in builder
-    assert "pip check --python $py" in builder
-    assert builder.rindex("set-content -literalpath $ready") > builder.rindex(
-        "pip check --python $py"
-    )
+    assert "tools\\uv.exe" in builder
+    assert "uv sync" in builder
+    assert ".venv\\.livetranslate-ready" in builder
+    assert builder.rindex("set-content -literalpath $ready") > builder.rindex("uv sync")

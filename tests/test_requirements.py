@@ -6,46 +6,38 @@ import pytest
 INSTALL_ENTRYPOINTS = ("install.ps1", "update.bat", "build_release.ps1")
 
 
-def _requirement_lines() -> set[str]:
-    return {
-        line.split("#", 1)[0].strip().lower()
-        for line in Path("requirements.txt").read_text(encoding="utf-8").splitlines()
-        if line.split("#", 1)[0].strip()
-    }
+def _pyproject() -> str:
+    return Path("pyproject.toml").read_text(encoding="utf-8").lower()
 
 
 def test_funasr_uses_published_dependency_metadata():
     """Install a current FunASR normally instead of copying its dependencies."""
-    requirements = _requirement_lines()
+    deps = _pyproject()
 
-    assert {
-        "funasr>=1.3.28",
-        "hydra-core>=1.3.2",
-        "soundfile>=0.12.1",
-    } <= requirements
-    assert "editdistance-s>=1.0.0" not in requirements
+    assert "funasr>=1.3.28" in deps
+    assert "hydra-core>=1.3.2" in deps
+    assert "soundfile>=0.12.1" in deps
+    assert "editdistance-s" not in deps
 
 
 def test_numpy_numba_versions_support_python_312_resolution():
-    requirements = _requirement_lines()
+    deps = _pyproject()
 
-    assert "numpy>=1.24.0,<2.3" in requirements
-    assert "numba>=0.59.0" in requirements
+    assert "numpy>=1.24.0,<2.3" in deps
+    assert "numba>=0.59.0" in deps
 
 
 @pytest.mark.parametrize("path", INSTALL_ENTRYPOINTS)
-def test_install_entrypoint_resolves_funasr_dependencies(path: str):
+def test_install_entrypoints_sync_dependencies_via_uv(path: str):
     installer = Path(path).read_text(encoding="utf-8").lower()
 
-    assert "-r requirements.txt" in installer
-    assert "--no-deps" not in installer
+    assert "uv sync" in installer
+    assert "-r requirements.txt" not in installer
 
 
 def test_update_stops_when_dependency_installation_fails():
     updater = Path("update.bat").read_text(encoding="utf-8").lower()
-    dependency_block = updater.split("install -r requirements.txt", 1)[1].split(
-        "install pysbd", 1
-    )[0]
+    dependency_block = updater.split("uv sync", 1)[1]
 
     assert "exit /b 1" in dependency_block
 

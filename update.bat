@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-set PATH=%LOCALAPPDATA%\Microsoft\WinGet\Links;%PATH%
+set PATH=%LOCALAPPDATA%\Microsoft\WinGet\Links;%USERPROFILE%\.local\bin;%PATH%
 
 echo ========================================
 echo   LiveTranslate Updater
@@ -46,40 +46,24 @@ if errorlevel 1 (
     exit /b 1
 )
 
-:: Check venv
-if not exist ".venv\Scripts\pip.exe" (
+:: Check uv
+where uv >nul 2>&1
+if errorlevel 1 (
     echo.
-    echo Virtual environment not found, running install.bat...
+    echo uv not found, running install.bat...
     call install.bat
     exit /b %errorlevel%
 )
 
-:: Update dependencies
+:: Update dependencies (idempotent; re-syncs .venv from pyproject.toml + uv.lock)
 echo.
 echo Updating dependencies...
-del /q ".venv\.livetranslate-ready" >nul 2>&1
-.venv\Scripts\pip.exe install -r requirements.txt --quiet
+uv sync
 if errorlevel 1 (
     echo [ERROR] Failed to update dependencies.
     pause
     exit /b 1
 )
-
-.venv\Scripts\pip.exe install pysbd --quiet
-if errorlevel 1 (
-    echo [ERROR] Failed to install pysbd.
-    pause
-    exit /b 1
-)
-
-.venv\Scripts\python.exe -m pip check
-if errorlevel 1 (
-    echo [ERROR] Installed dependencies are inconsistent.
-    pause
-    exit /b 1
-)
-
-> ".venv\.livetranslate-ready" echo %DATE% %TIME%
 
 echo.
 echo ========================================
