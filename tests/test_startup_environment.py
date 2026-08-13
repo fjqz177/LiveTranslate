@@ -31,7 +31,8 @@ def test_all_dependencies_are_declared_in_pyproject():
 
 def test_dev_launcher_goes_through_uv():
     launcher = _read("start.bat")
-    assert "uv run main.py" in launcher
+    assert "uv run --all-groups" in launcher
+    assert "main.py" in launcher
 
 
 def test_installer_syncs_with_uv_and_verifies_torch():
@@ -54,3 +55,34 @@ def test_portable_launcher_uses_bundled_uv_and_repairs_interrupted_bootstraps():
     assert "uv sync" in builder
     assert ".venv\\.livetranslate-ready" in builder
     assert builder.rindex("set-content -literalpath $ready") > builder.rindex("uv sync")
+
+
+def test_launcher_preserves_the_installed_torch_variant():
+    # Without passing the recorded index back to uv run, uv would re-resolve
+    # the lockfile to the project default (cu126) and silently reinstall torch.
+    launcher = _read("start.bat")
+    assert ".venv\\.torch-index" in launcher
+    assert "pytorch=https://download.pytorch.org/whl/%torchidx%" in launcher
+
+
+def test_installer_records_the_torch_variant_after_sync():
+    installer = _read("install.ps1")
+    assert ".venv\\.torch-index" in installer
+    assert installer.rindex(".venv\\.torch-index") > installer.rindex("uv sync")
+
+
+def test_updater_keeps_variant_and_avoids_lock_conflicts():
+    # A locally re-resolved uv.lock (variant switch) would make `git pull`
+    # conflict; update.bat discards it first, then re-applies the variant.
+    updater = _read("update.bat")
+    assert "git checkout -- uv.lock" in updater
+    assert updater.rindex("git checkout -- uv.lock") < updater.rindex("git pull")
+    assert ".venv\\.torch-index" in updater
+    assert "pytorch=https://download.pytorch.org/whl/%torchidx%" in updater
+
+
+def test_portable_launcher_records_and_replays_torch_variant():
+    builder = _read("build_release.ps1")
+    assert ".venv\\.torch-index" in builder
+    assert builder.rindex("set-content -literalpath $ready") > builder.rindex(".torch-index")
+    assert "tools\\uv.exe run --all-groups --index" in builder

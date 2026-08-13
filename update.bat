@@ -36,6 +36,20 @@ if errorlevel 1 (
     echo.
 )
 
+:: Check uv
+where uv >nul 2>&1
+if errorlevel 1 (
+    echo.
+    echo uv not found, running install.bat...
+    call install.bat
+    exit /b %errorlevel%
+)
+
+:: A locally re-resolved uv.lock (CUDA variant switch) would make `git pull`
+:: conflict. Discard it before pulling; the variant is re-applied from
+:: .venv\.torch-index in the sync step below.
+git checkout -- uv.lock
+
 :: Pull latest code
 echo Pulling latest changes...
 git pull
@@ -46,19 +60,20 @@ if errorlevel 1 (
     exit /b 1
 )
 
-:: Check uv
-where uv >nul 2>&1
-if errorlevel 1 (
-    echo.
-    echo uv not found, running install.bat...
-    call install.bat
-    exit /b %errorlevel%
-)
-
-:: Update dependencies (idempotent; re-syncs .venv from pyproject.toml + uv.lock)
+:: Update dependencies, keeping the installed PyTorch variant (idempotent;
+:: re-syncs .venv from pyproject.toml + uv.lock; --all-groups keeps non-default
+:: groups like remote-server instead of pruning them).
 echo.
 echo Updating dependencies...
-uv sync
+if not exist ".venv\.torch-index" goto sync_default
+for /f "usebackq delims=" %%I in (".venv\.torch-index") do set TORCHIDX=%%I
+uv sync --all-groups --index "pytorch=https://download.pytorch.org/whl/%TORCHIDX%"
+goto sync_done
+
+:sync_default
+uv sync --all-groups
+
+:sync_done
 if errorlevel 1 (
     echo [ERROR] Failed to update dependencies.
     pause

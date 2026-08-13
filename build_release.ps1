@@ -60,6 +60,7 @@ $StartBat = @'
 @echo off
 cd /d "%~dp0"
 if not exist ".venv\.livetranslate-ready" goto setup
+if not exist ".venv\.torch-index" goto setup
 goto launch
 
 :setup
@@ -73,8 +74,12 @@ goto launch
     )
 
 :launch
+for /f "usebackq delims=" %%I in (".venv\.torch-index") do set TORCHIDX=%%I
 echo Starting LiveTranslate...
-tools\uv.exe run main.py
+:: Pass the recorded PyTorch variant back to uv; otherwise `uv run` would
+:: re-resolve the lockfile to the project default (cu126). --all-groups keeps
+:: the sync stable across launches.
+tools\uv.exe run --all-groups --index "pytorch=https://download.pytorch.org/whl/%TORCHIDX%" main.py
 if errorlevel 1 (
     echo.
     echo [ERROR] LiveTranslate exited with an error.
@@ -147,11 +152,16 @@ if ($Index -like "*cpu*") { Write-Host "No NVIDIA GPU detected, installing CPU-o
 # repairs an interrupted setup, which is why bootstrap.ps1 is safe to
 # re-invoke from start.bat whenever the ready marker is missing.
 Write-Host "Creating environment (Python 3.12 + dependencies, this may take a while)..." -ForegroundColor Cyan
-& $Uv sync --index "pytorch=$Index"
+& $Uv sync --all-groups --index "pytorch=$Index"
 if ($LASTEXITCODE -ne 0) { Write-Host "uv sync failed" -ForegroundColor Red; exit 1 }
 
 & $Uv run python -c "import torch, torchaudio; print('torch', torch.__version__, 'cuda=', torch.cuda.is_available())"
 if ($LASTEXITCODE -ne 0) { Write-Host "PyTorch verification failed" -ForegroundColor Red; exit 1 }
+
+# Record the chosen variant so start.bat can pass the matching index back to
+# uv run; without it, launches would re-resolve to the project default (cu126).
+$Variant = if ($Index -like "*cu128*") { "cu128" } elseif ($Index -like "*cu126*") { "cu126" } else { "cpu" }
+Set-Content -LiteralPath (Join-Path $Root ".venv\.torch-index") -Value $Variant -Encoding ascii
 
 Set-Content -LiteralPath $Ready -Value (Get-Date -Format o) -Encoding ascii
 

@@ -129,9 +129,11 @@ $TorchIndex = if ($HasNvidia) { $CudaVer } else { "cpu" }
 Write-Step "Creating environment (Python 3.12 + dependencies, first run may take several minutes)..."
 
 # uv sync downloads a managed CPython 3.12 on first run and installs
-# everything declared in pyproject.toml. It is idempotent: re-running it
-# repairs an interrupted setup, so no ready-marker file is needed.
-& uv sync --index "pytorch=https://download.pytorch.org/whl/$TorchIndex"
+# everything declared in pyproject.toml (--all-groups keeps the sync stable:
+# a plain sync would prune non-default groups such as remote-server on every
+# run). It is idempotent: re-running it repairs an interrupted setup, so no
+# ready-marker file is needed.
+& uv sync --all-groups --index "pytorch=https://download.pytorch.org/whl/$TorchIndex"
 if ($LASTEXITCODE -ne 0) {
     Write-Err "uv sync failed"
     Read-Host "Press Enter to exit"
@@ -147,6 +149,13 @@ if ($LASTEXITCODE -ne 0) {
     Read-Host "Press Enter to exit"
     exit 1
 }
+
+# Record the chosen PyTorch variant (cpu/cu126/cu128). start.bat and update.bat
+# read this marker and pass the index back to uv on every run; without it,
+# `uv run` would re-resolve the lockfile to the project default (cu126) and
+# reinstall torch.
+Set-Content -LiteralPath (Join-Path $ProjectDir ".venv\.torch-index") -Value $TorchIndex -Encoding ascii
+Write-Ok "PyTorch variant recorded: $TorchIndex"
 
 # ── Done ──
 Write-Host ""

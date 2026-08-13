@@ -78,6 +78,9 @@ uv sync                                                          # CUDA (RTX 30/
 uv sync --index "pytorch=https://download.pytorch.org/whl/cu128" # CUDA (RTX 50xx)
 uv sync --index "pytorch=https://download.pytorch.org/whl/cpu"   # CPU only
 
+# After a manual variant switch, record the choice (start.bat / update.bat read it):
+echo cu126 > .venv\.torch-index   # or cu128 / cpu
+
 # Launch
 uv run main.py
 ```

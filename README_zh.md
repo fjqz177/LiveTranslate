@@ -78,6 +78,9 @@ uv sync                                                     # CUDA（RTX 30/40 �
 uv sync --index "pytorch=https://download.pytorch.org/whl/cu128"  # CUDA（RTX 50 系列）
 uv sync --index "pytorch=https://download.pytorch.org/whl/cpu"    # 仅 CPU
 
+# 手动切换变体后，记录选择（start.bat / update.bat 会读取并保持一致）：
+echo cu126 > .venv\.torch-index   # 或 cu128 / cpu
+
 # 启动
 uv run main.py
 ```

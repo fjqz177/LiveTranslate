@@ -13,19 +13,27 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v6
+        with:
+          cache-dependency-glob: "uv.lock"
 
       - name: Lockfile is current
         run: uv lock --check
 
-      # Lint + tests only need tools, not the multi-GB torch dependency tree.
+      # Tests import the app modules (translator needs openai/httpx), so a real
+      # sync is required. CPU torch is ~200MB versus ~2.5GB for cu126; every uv
+      # command below passes the CPU index so the lockfile isn't re-resolved
+      # back to cu126.
+      - name: Sync environment (CPU torch variant)
+        run: uv sync --index "pytorch=https://download.pytorch.org/whl/cpu"
+
       - name: Lint
-        run: uvx ruff check .
+        run: uv run --index "pytorch=https://download.pytorch.org/whl/cpu" ruff check .
 
       - name: Tests
-        run: uvx pytest tests/
+        run: uv run --index "pytorch=https://download.pytorch.org/whl/cpu" pytest tests/
 
   smoke-cpu:
-    # Full environment install smoke test (CPU torch is large; manual trigger).
+    # Full environment install smoke test (manual trigger).
     runs-on: windows-latest
     if: github.event_name == 'workflow_dispatch'
     steps:
@@ -39,4 +47,4 @@ jobs:
         run: uv sync --index "pytorch=https://download.pytorch.org/whl/cpu"
 
       - name: Verify torch imports
-        run: uv run python -c "import torch, torchaudio; print(torch.__version__, torch.cuda.is_available())"
+        run: uv run --index "pytorch=https://download.pytorch.org/whl/cpu" python -c "import torch, torchaudio; print(torch.__version__, torch.cuda.is_available())"
