@@ -40,7 +40,7 @@ See [English Changelog](i18n/CHANGELOG_en.md) | [中文更新日志](i18n/CHANGE
 ## Requirements
 
 - **OS**: Windows 10/11
-- **Python**: 3.10–3.12 (or use the portable build)
+- **Python**: not required (uv manages 3.12 automatically; the portable build bundles it)
 - **GPU** (recommended): NVIDIA + CUDA 12.6 (Blackwell GPUs like RTX 50xx require CUDA 12.8)
 - **Network**: Access to a translation API
 
@@ -58,10 +58,10 @@ cd LiveTranslate
 ```
 
 Double-click **`install.bat`** — the installer will:
-1. Detect Python 3.10–3.12 (auto-install via winget if missing)
-2. Create a virtual environment
+1. Detect and install uv (auto-install via winget if missing)
+2. Auto-download a managed Python 3.12 (no Python installation needed)
 3. Auto-detect NVIDIA GPU and let you choose CUDA / CPU PyTorch
-4. Install all dependencies
+4. Install all dependencies via `uv sync`
 
 Then double-click **`start.bat`** to launch.
 
@@ -71,19 +71,15 @@ To update, double-click **`update.bat`** — it will pull the latest code and up
 <summary>Manual install</summary>
 
 ```bash
-python -m venv .venv
-.venv\Scripts\activate
+# Install uv first: https://docs.astral.sh/uv/  (or: winget install astral-sh.uv)
 
-# PyTorch (choose one)
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126  # CUDA
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128  # CUDA (RTX 50xx)
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu    # CPU only
-
-# Dependencies
-pip install -r requirements.txt
+# PyTorch (choose one, default is cu126)
+uv sync                                                          # CUDA (RTX 30/40 etc.)
+uv sync --index "pytorch=https://download.pytorch.org/whl/cu128" # CUDA (RTX 50xx)
+uv sync --index "pytorch=https://download.pytorch.org/whl/cpu"   # CPU only
 
 # Launch
-.venv\Scripts\python.exe main.py
+uv run main.py
 ```
 
 </details>

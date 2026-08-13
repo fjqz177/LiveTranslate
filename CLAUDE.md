@@ -10,12 +10,17 @@ LiveTranslate is a real-time audio translation system for video players on Windo
 
 ## Running
 
+All environment management goes through uv (Python, dependencies, venv are managed from `pyproject.toml` + `uv.lock`; no system Python needed):
+
 ```bash
-# Must use the project venv (system Python lacks dependencies)
-.venv/Scripts/python.exe main.py
+uv sync --all-groups      # create/repair .venv (idempotent, managed CPython 3.12)
+uv run main.py            # auto-syncs then launches
 ```
 
-Linter: `ruff` (installed globally). Run `python -m ruff check --select F,E,W --ignore E501,E402 *.py` to lint. E402 is intentionally ignored because `main.py` requires torch before PyQt6.
+- **CUDA variant switch** (torch comes from the named `pytorch` index): `uv sync --index "pytorch=https://download.pytorch.org/whl/cu128"` (RTX 50xx) or `.../whl/cpu` (no NVIDIA GPU). Re-resolving rewrites `uv.lock` locally; restore it with `git checkout -- uv.lock` unless the switch is meant to be committed.
+- Never mix in `pip install` — `uv sync` prunes packages that are not in the lockfile. Ad-hoc tools: `uvx` (e.g. `uvx ruff`, `uvx pytest`).
+
+Linter: `uv run ruff check --select F,E,W --ignore E501,E402 *.py` (config lives in `pyproject.toml` `[tool.ruff.lint]`). E402 is intentionally ignored because `main.py` requires torch before PyQt6.
 
 ## Architecture
 

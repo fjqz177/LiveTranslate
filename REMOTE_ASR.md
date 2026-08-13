@@ -12,14 +12,17 @@ LiveTranslate (this PC) ──HTTP──> asr_server.py (GPU machine) ──> fa
 
 ## 1. On the GPU machine — run the server
 
-Requires Python 3.10+ and an NVIDIA GPU.
+Requires Python 3.10+ and an NVIDIA GPU. The server needs only the
+`remote-server` dependency group (faster-whisper is already in the main deps):
 
 ```bash
-pip install faster-whisper fastapi uvicorn numpy
-
-python asr_server.py --host 0.0.0.0 --port 8765 \
+uv sync --group remote-server
+uv run python asr_server.py --host 0.0.0.0 --port 8765 \
     --model large-v3 --device cuda --compute-type float16
 ```
+
+(If you don't use uv on the server machine:
+`pip install faster-whisper fastapi uvicorn numpy` and run `python asr_server.py ...`)
 
 `--model` accepts any faster-whisper size: `tiny`, `base`, `small`, `medium`,
 `large-v3`. On an 8 GB card, `large-v3` (float16) uses ~4 GB and is the most
@@ -38,7 +41,7 @@ CTranslate2 (faster-whisper's backend) needs the CUDA 12 cuBLAS + cuDNN 9
 libraries on the library path. If you hit `Library libcublas.so.12 is not found`:
 
 ```bash
-pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
+uv pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 export LD_LIBRARY_PATH=`python3 -c 'import os, nvidia.cublas.lib, nvidia.cudnn.lib; print(os.path.dirname(nvidia.cublas.lib.__file__) + ":" + os.path.dirname(nvidia.cudnn.lib.__file__))'`
 ```
 
