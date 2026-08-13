@@ -1,0 +1,94 @@
+[project]
+name = "livetranslate"
+version = "0.1.0"
+description = "Real-time audio translation for Windows video players"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    # Core
+    # Keep NumPy within the range supported by current Numba wheels. Without this
+    # cap, uv can backtrack to Numba/llvmlite releases that do not support Python 3.12.
+    "numpy>=1.24.0,<2.3",
+    "numba>=0.59.0",
+    "PyYAML>=6.0",
+    "httpx>=0.28.0",
+    "openai>=1.0.0",
+    "psutil>=5.9.0",
+    "pysbd>=0.3.4",
+
+    # Audio capture (Windows WASAPI loopback)
+    "PyAudioWPatch>=0.2.12",
+
+    # ASR engines
+    "faster-whisper>=1.0.0",
+    "funasr>=1.3.28",
+    "omegaconf>=2.3.0",
+    "kaldiio>=2.18.0",
+    "torch-complex>=0.4.0",
+    "soundfile>=0.12.1",
+    "librosa>=0.10.0",
+    "jaconv>=0.3.0",
+    "jamo>=0.4.1",
+    "hydra-core>=1.3.2",
+    "six>=1.16.0",
+    "sentencepiece>=0.2.0",
+    "tiktoken>=0.7.0",
+    "transformers>=4.40.0",
+
+    # VAD (bundles the Silero v5 model in the wheel — no GitHub/torch.hub download)
+    "silero-vad>=5.0",
+
+    # Model hubs
+    "modelscope>=1.20.0",
+    "huggingface_hub>=0.20.0",
+
+    # UI
+    "PyQt6>=6.5.0",
+
+    # Installed from the PyTorch index (see [tool.uv.sources]). The CUDA variant
+    # (cpu/cu126/cu128) is chosen at sync time, e.g.:
+    #   uv sync --index "pytorch=https://download.pytorch.org/whl/cu128"   # RTX 50xx
+    #   uv sync --index "pytorch=https://download.pytorch.org/whl/cpu"     # no NVIDIA GPU
+    "torch>=2.5.0",
+    "torchaudio>=2.5.0",
+]
+
+[dependency-groups]
+dev = ["ruff>=0.9.0", "pytest>=8.0.0"]
+# Dependencies for asr_server.py (remote GPU ASR), see REMOTE_ASR.md.
+remote-server = ["fastapi>=0.110.0", "uvicorn>=0.29.0"]
+
+[tool.uv]
+managed = true
+package = false
+required-version = ">=0.9.0"
+
+# Pin the default index explicitly so a developer's user-level uv.toml mirror
+# (e.g. Tsinghua) cannot leak its registry URL into the committed uv.lock.
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true
+
+# PyTorch publishes CUDA-variant wheels on its own index, not PyPI.
+[[tool.uv.index]]
+name = "pytorch"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch" }]
+torchaudio = [{ index = "pytorch" }]
+
+[tool.ruff]
+# funasr_nano/ is third-party code vendored from the FunASR Nano model repo.
+exclude = ["funasr_nano"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501", "E402"]  # E402: main.py imports torch before PyQt6 on purpose
+
+[tool.pytest.ini_options]
+# Tests import modules from the project root (e.g. `import translator`).
+pythonpath = ["."]
+testpaths = ["tests"]
