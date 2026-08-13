@@ -58,7 +58,7 @@ cd LiveTranslate
 ```
 
 Double-click **`install.bat`** — the installer will:
-1. Detect and install uv (auto-install via winget if missing)
+1. Detect and install uv (winget → official script → PyPI/python.org mirrors, so it works even when GitHub is blocked)
 2. Auto-download a managed Python 3.12 (no Python installation needed)
 3. Auto-detect NVIDIA GPU and let you choose CUDA / CPU PyTorch
 4. Install all dependencies via `uv sync`

@@ -19,6 +19,7 @@ uv run main.py            # auto-syncs then launches
 
 - **CUDA variant switch** (torch comes from the named `pytorch` index): re-run `install.bat` (interactive), or `uv sync --index "pytorch=https://download.pytorch.org/whl/cu128"` (RTX 50xx) / `.../whl/cpu` (no GPU), then record the choice with `echo cu128 > .venv\.torch-index` (or `cpu`/`cu126`). `start.bat` and `update.bat` read `.venv\.torch-index` and pass the index back to uv on every run — without it, `uv run` re-resolves the lockfile to the project default (cu126) and silently reinstalls torch. Do NOT `git checkout -- uv.lock` while the venv still uses another variant; `update.bat` does its own discard-then-pull-then-resync dance with the recorded variant.
 - Never mix in `pip install` — `uv sync` prunes packages that are not in the lockfile. Ad-hoc tools: `uvx` (e.g. `uvx ruff`, `uvx pytest`).
+- `install.bat` installs uv through a fallback chain when GitHub is blocked (PyPI mirrors for the uv wheel, then a python.org mirror for a pip host); that route drops `uv.exe` into git-ignored `.\tools\bin`, which `start.bat`/`update.bat` fall back to via the `%UVCMD%` variable.
 
 Linter: `uv run ruff check --select F,E,W --ignore E501,E402 *.py` (config lives in `pyproject.toml` `[tool.ruff.lint]`). E402 is intentionally ignored because `main.py` requires torch before PyQt6.
 

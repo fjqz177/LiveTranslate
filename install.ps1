@@ -44,30 +44,135 @@ function Enable-SystemProxy {
     } catch {}
 }
 
+function Find-AnyPython {
+    # Any Python 3.x works here: it only acts as a pip host to install uv.
+    # The project's own interpreter is managed by uv itself.
+    foreach ($cmd in @("py", "python", "python3")) {
+        try {
+            $exe = & $cmd -c "import sys; print(sys.executable)" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $exe -and (Test-Path $exe.Trim())) {
+                $v = & $exe --version 2>&1
+                if ($v -match "Python 3") { return $exe.Trim() }
+            }
+        } catch {}
+    }
+    return $null
+}
+
 function Ensure-Uv {
     if (Get-Command uv -ErrorAction SilentlyContinue) {
         Write-Ok "uv found: $(& uv --version)"
         return
     }
     Write-Warn "uv not found, installing..."
-    $installed = $false
+
+    # uv.exe goes into .\tools (same layout as the portable zip) whenever the
+    # pip route below is used, so start.bat/update.bat can find it without
+    # touching PATH. The dir is git-ignored.
+    $ToolsUv = Join-Path $ProjectDir "tools\bin\uv.exe"
+
+    # 1) winget (binaries are hosted on GitHub; fails when GitHub is blocked)
     try {
         & winget install --id astral-sh.uv --accept-package-agreements --accept-source-agreements
-        if ($LASTEXITCODE -eq 0) { $installed = $true }
-    } catch {}
-    if (-not $installed) {
-        Write-Warn "winget failed, trying the official installer..."
+        if ($LASTEXITCODE -ne 0) { throw }
+        Write-Ok "winget install succeeded"
+    } catch {
+        Write-Warn "winget install failed (GitHub unreachable?), trying the official installer..."
+    }
+    $env:Path = "$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:Path"
+    if (Get-Command uv -ErrorAction SilentlyContinue) {
+        Write-Ok "uv installed: $(& uv --version)"
+        return
+    }
+
+    # 2) Official installer script (also GitHub-hosted)
+    try {
         powershell -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex"
-        if ($LASTEXITCODE -eq 0) { $installed = $true }
+        if ($LASTEXITCODE -ne 0) { throw }
+    } catch {
+        Write-Warn "Official installer failed, trying PyPI mirrors..."
     }
-    # Refresh PATH (winget shim + official installer location)
     $env:Path = "$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:USERPROFILE\.local\bin;$env:Path"
-    if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-        Write-Err "uv is still not available. Please install it from https://docs.astral.sh/uv/ and run install.bat again."
-        Read-Host "Press Enter to exit"
-        exit 1
+    if (Get-Command uv -ErrorAction SilentlyContinue) {
+        Write-Ok "uv installed: $(& uv --version)"
+        return
     }
-    Write-Ok "uv installed: $(& uv --version)"
+
+    # 3) pip route: uv ships an official wheel on PyPI, so any PyPI mirror
+    #    works — this is the reliable path when GitHub is blocked. Try the
+    #    user's pip configuration first, then China mirrors.
+    $Py = Find-AnyPython
+    if ($Py) {
+        Write-Warn "Installing uv via pip ($Py)..."
+        foreach ($idx in @($null, "https://pypi.tuna.tsinghua.edu.cn/simple", "https://mirrors.aliyun.com/pypi/simple")) {
+            try {
+                if ($idx) {
+                    & $Py -m pip install uv --target (Join-Path $ProjectDir "tools") -i $idx --quiet --disable-pip-version-check
+                } else {
+                    & $Py -m pip install uv --target (Join-Path $ProjectDir "tools") --quiet --disable-pip-version-check
+                }
+                if ($LASTEXITCODE -eq 0) { break }
+            } catch {}
+        }
+    }
+    if (Test-Path $ToolsUv) {
+        $env:Path = (Split-Path $ToolsUv) + ";$env:Path"
+        Write-Ok "uv installed via PyPI: $(& $ToolsUv --version)"
+        return
+    }
+
+    # 4) No Python at all: install a pip host from a python.org mirror
+    #    (Huawei Cloud / npmmirror), then retry the pip route.
+    if (-not $Py) {
+        Write-Warn "No Python found; installing one from the Huawei Cloud mirror..."
+        $PyVer = "3.12.10"  # a version mirrored with Windows installers; any 3.x works as a pip host
+        $InstallerUrls = @(
+            "https://mirrors.huaweicloud.com/python/$PyVer/python-$PyVer-amd64.exe",
+            "https://registry.npmmirror.com/-/binary/python/$PyVer/python-$PyVer-amd64.exe"
+        )
+        $Installer = Join-Path $env:TEMP "python-$PyVer-amd64.exe"
+        $downloaded = $false
+        foreach ($u in $InstallerUrls) {
+            try {
+                Invoke-WebRequest -Uri $u -OutFile $Installer -TimeoutSec 900
+                if ((Get-Item $Installer -ErrorAction SilentlyContinue).Length -gt 1MB) { $downloaded = $true; break }
+            } catch {
+                Write-Warn "Python download failed: $u"
+            }
+        }
+        if ($downloaded) {
+            Write-Step "Installing Python (pip host only)..."
+            $null = Start-Process -FilePath $Installer -ArgumentList "/quiet", "InstallAllUsers=0", "PrependPath=0", "Include_pip=1", "Include_launcher=0", "Include_test=0", "Shortcuts=0" -Wait -PassThru
+            Remove-Item $Installer -Force -ErrorAction SilentlyContinue
+            $Py = "$env:LOCALAPPDATA\Programs\Python\Python$($PyVer -replace '\.','')\python.exe"
+            if (-not (Test-Path $Py)) { $Py = $null }
+        }
+        if ($Py) {
+            foreach ($idx in @("https://pypi.tuna.tsinghua.edu.cn/simple", "https://mirrors.aliyun.com/pypi/simple")) {
+                try {
+                    & $Py -m pip install uv --target (Join-Path $ProjectDir "tools") -i $idx --quiet --disable-pip-version-check
+                    if ($LASTEXITCODE -eq 0) { break }
+                } catch {}
+            }
+        }
+        if (Test-Path $ToolsUv) {
+            $env:Path = (Split-Path $ToolsUv) + ";$env:Path"
+            Write-Ok "uv installed via PyPI: $(& $ToolsUv --version)"
+            return
+        }
+    }
+
+    # 5) Last resort: manual guidance (mirrors that work without GitHub)
+    Write-Err "Could not install uv automatically."
+    Write-Host "  Options:" -ForegroundColor Yellow
+    Write-Host "  1. Install Python from a mirror, then run:" -ForegroundColor Yellow
+    Write-Host "     https://mirrors.huaweicloud.com/python/" -ForegroundColor Yellow
+    Write-Host "     python -m pip install uv -i https://pypi.tuna.tsinghua.edu.cn/simple" -ForegroundColor Yellow
+    Write-Host "  2. Download uv through a GitHub proxy (third-party; verify the source) and" -ForegroundColor Yellow
+    Write-Host "     place uv.exe anywhere on PATH, then run install.bat again:" -ForegroundColor Yellow
+    Write-Host "     https://gh-proxy.com/https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip" -ForegroundColor Yellow
+    Read-Host "Press Enter to exit"
+    exit 1
 }
 
 Write-Host ""

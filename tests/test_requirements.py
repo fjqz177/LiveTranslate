@@ -31,13 +31,14 @@ def test_numpy_numba_versions_support_python_312_resolution():
 def test_install_entrypoints_sync_dependencies_via_uv(path: str):
     installer = Path(path).read_text(encoding="utf-8").lower()
 
-    assert "uv sync" in installer
+    # update.bat addresses uv as %uvcmd% (PATH or the .\tools copy)
+    assert "uv sync" in installer or "%uvcmd% sync" in installer
     assert "-r requirements.txt" not in installer
 
 
 def test_update_stops_when_dependency_installation_fails():
     updater = Path("update.bat").read_text(encoding="utf-8").lower()
-    dependency_block = updater.split("uv sync", 1)[1]
+    dependency_block = updater.split("%uvcmd% sync", 1)[1]
 
     assert "exit /b 1" in dependency_block
 

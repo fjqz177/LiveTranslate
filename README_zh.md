@@ -58,7 +58,7 @@ cd LiveTranslate
 ```
 
 双击 **`install.bat`** 一键安装——脚本会自动：
-1. 检测并安装 uv（未安装则通过 winget 自动安装）
+1. 检测并安装 uv（winget → 官方脚本 → 国内 PyPI 镜像 / 华为云 Python 镜像多重兜底，GitHub 不通也能装）
 2. 自动下载受管 Python 3.12（无需预装任何 Python）
 3. 检测 NVIDIA 显卡，选择 CUDA / CPU 版 PyTorch
 4. 通过 `uv sync` 安装全部依赖

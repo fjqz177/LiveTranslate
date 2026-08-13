@@ -36,14 +36,19 @@ if errorlevel 1 (
     echo.
 )
 
-:: Check uv
+:: Check uv (PATH or the .\tools copy from install.bat's mirror route)
+set UVCMD=uv
 where uv >nul 2>&1
-if errorlevel 1 (
-    echo.
-    echo uv not found, running install.bat...
-    call install.bat
-    exit /b %errorlevel%
+if not errorlevel 1 goto uv_found
+if exist "tools\bin\uv.exe" (
+    set "UVCMD=tools\bin\uv.exe"
+    goto uv_found
 )
+echo.
+echo uv not found, running install.bat...
+call install.bat
+exit /b %errorlevel%
+:uv_found
 
 :: A locally re-resolved uv.lock (CUDA variant switch) would make `git pull`
 :: conflict. Discard it before pulling; the variant is re-applied from
@@ -67,11 +72,11 @@ echo.
 echo Updating dependencies...
 if not exist ".venv\.torch-index" goto sync_default
 for /f "usebackq delims=" %%I in (".venv\.torch-index") do set TORCHIDX=%%I
-uv sync --all-groups --index "pytorch=https://download.pytorch.org/whl/%TORCHIDX%"
+%UVCMD% sync --all-groups --index "pytorch=https://download.pytorch.org/whl/%TORCHIDX%"
 goto sync_done
 
 :sync_default
-uv sync --all-groups
+%UVCMD% sync --all-groups
 
 :sync_done
 if errorlevel 1 (

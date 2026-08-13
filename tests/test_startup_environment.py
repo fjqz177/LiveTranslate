@@ -31,7 +31,7 @@ def test_all_dependencies_are_declared_in_pyproject():
 
 def test_dev_launcher_goes_through_uv():
     launcher = _read("start.bat")
-    assert "uv run --all-groups" in launcher
+    assert "%uvcmd% run --all-groups" in launcher
     assert "main.py" in launcher
 
 
@@ -44,7 +44,7 @@ def test_installer_syncs_with_uv_and_verifies_torch():
 
 def test_updater_syncs_with_uv():
     updater = _read("update.bat")
-    assert "uv sync" in updater
+    assert "%uvcmd% sync" in updater
 
 
 def test_portable_launcher_uses_bundled_uv_and_repairs_interrupted_bootstraps():
@@ -86,3 +86,22 @@ def test_portable_launcher_records_and_replays_torch_variant():
     assert ".venv\\.torch-index" in builder
     assert builder.rindex("set-content -literalpath $ready") > builder.rindex(".torch-index")
     assert "tools\\uv.exe run --all-groups --index" in builder
+
+
+def test_installer_can_bootstrap_uv_without_github():
+    # GitHub-hosted installs (winget / official script) are the fast path, but
+    # blocked networks need the mirror chain: PyPI mirrors for the uv wheel,
+    # and a python.org mirror for the pip host.
+    installer = _read("install.ps1")
+    assert "pypi.tuna.tsinghua.edu.cn" in installer
+    assert "mirrors.huaweicloud.com/python" in installer
+    assert "--target" in installer
+    assert "tools\\bin\\uv.exe" in installer
+
+
+def test_launchers_find_uv_installed_via_the_mirror_route():
+    # install.bat's pip route drops uv.exe into .\tools\bin; launchers must
+    # fall back to it when uv is not on PATH.
+    for path in ("start.bat", "update.bat"):
+        launcher = _read(path)
+        assert "tools\\bin\\uv.exe" in launcher

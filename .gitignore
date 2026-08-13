@@ -20,6 +20,9 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
+# uv installed via install.bat's pip mirror route
+tools/
+
 # Distribution
 dist/
 build/
