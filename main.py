@@ -14,9 +14,9 @@ from livetranslate.modeling.manager import apply_cache_env
 apply_cache_env()
 
 # torch must be imported before PyQt6 to avoid DLL conflicts on Windows
-import torch  # noqa: F401
+import torch  # noqa: E402, F401
 
-from livetranslate.app import main
+from livetranslate.app import main  # noqa: E402  # must follow the torch import
 
 if __name__ == "__main__":
     main()

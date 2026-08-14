@@ -112,33 +112,20 @@ Audio (WASAPI 32ms) → VAD (Silero) → ASR → LLM Translation → Overlay
 ```
 
 ```
-main.py                 启动编排：设置向导、模型下载、窗口创建
-├── app_shell.py        托盘菜单、全局热键与跨窗口联动
-├── pipeline.py         管线：采集/ASR 线程、增量识别状态机、翻译调度
-├── asr_controller.py   ASR worker 生命周期（切换/恢复/回收/心跳）
-├── asr_client.py       worker 进程代理（spawn + Pipe IPC + ping）
-├── asr_worker.py       ASR 子进程入口（引擎工厂注册表 + 命令分派）
-├── asr_protocol.py     协议帧 + TranscriptionResult/EngineCapabilities 契约
-├── asr_engine.py       faster-whisper 后端
-├── asr_funasr.py       统一 FunASR 模型选择后端
-├── asr_sensevoice.py   SenseVoice 后端
-├── asr_funasr_nano.py  FunASR Nano 后端
-├── asr_anime_whisper.py Anime-Whisper 后端 (日语动画/Galgame)
-├── asr_remote.py        远程 Whisper 客户端 (→ asr_server.py, 见 REMOTE_ASR.md)
-├── audio_capture.py    WASAPI loopback + 麦克风混音（命令队列驱动设备切换）
-├── vad_processor.py    VAD 门面（模式 → 打分器选择）
-├── vad_segmenter.py    纯 VAD 状态机（内置锁、无 torch）
-├── segment_text.py     纯文本逻辑：分句、回声去重、短句判断
-├── translator.py       OpenAI 兼容翻译客户端 (流式/JSON/上下文)
-├── settings_store.py   设置单一真相源（原子写 + 变更信号）
-├── theme.py            主题单一真源（14 种预设）
-├── model_registry.py   模型注册表纯函数
-├── model_cache.py      缓存检测（双 hub 布局）
-├── model_manager.py    模型下载与缓存管理
-├── subtitle_overlay.py PyQt6 透明悬浮窗
-├── control_panel.py    设置面板 UI (7 个标签页)
-├── dialogs.py          设置向导、下载、模型配置对话框
-└── benchmark.py        翻译基准测试
+main.py                        入口 shim（只承载导入顺序约束）
+└── livetranslate/             分层包（详见 CLAUDE.md Architecture）
+    ├── app.py                 组合根：启动编排、MainApp
+    ├── core/                  纯核心（管线、翻译、i18n、主题、设置持久化、
+    │                          分句、基准测试）
+    ├── modeling/              模型注册表 / 缓存检测 / 下载管理
+    ├── audio/                 WASAPI 采集 + VAD（Silero/能量）
+    ├── asr/                   ASR 契约 + worker 子进程 + 引擎
+    │   ├── engines/           whisper / sensevoice / funasr / funasr_nano /
+    │   │                      anime_whisper（远程客户端在 asr/remote.py）
+    │   └── vendor/funasr_nano/ vendored 第三方 nano 模型代码
+    └── ui/                    PyQt6：悬浮窗、字幕窗口、设置面板（7 标签页）、
+                               对话框、托盘壳、全局热键
+server/asr_server.py           独立远程 ASR 服务端（见 REMOTE_ASR.md）
 ```
 
 ## 致谢

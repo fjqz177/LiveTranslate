@@ -86,7 +86,11 @@ exclude = ["livetranslate/asr/vendor/funasr_nano"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W"]
-ignore = ["E501", "E402"]  # E402: main.py imports torch before PyQt6 on purpose
+ignore = ["E501"]
+# E402 (module import not at top) is allowed only with an inline `# noqa:
+# E402` at the three places that genuinely need it: the entry shim's
+# torch-before-Qt import, model_manager's mid-module re-exports and
+# subtitle_overlay's theme re-export.
 
 [tool.pytest.ini_options]
 # Tests import modules from the project root (e.g. `import translator`).

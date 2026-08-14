@@ -112,21 +112,20 @@ Audio (WASAPI 32ms) → VAD (Silero) → ASR → LLM Translation → Overlay
 ```
 
 ```
-main.py                 Entry point & pipeline
-├── audio_capture.py    WASAPI loopback + mic mix-in
-├── vad_processor.py    Silero VAD
-├── asr_engine.py       faster-whisper backend
-├── asr_funasr.py       Unified FunASR model selector backend
-├── asr_sensevoice.py   SenseVoice backend
-├── asr_funasr_nano.py  FunASR Nano backend
-├── asr_anime_whisper.py Anime-Whisper backend (ja anime/galgame)
-├── asr_remote.py        Remote Whisper client (→ asr_server.py, see REMOTE_ASR.md)
-├── translator.py       OpenAI-compatible client (streaming, JSON schema, context)
-├── model_manager.py    Model download & cache
-├── subtitle_overlay.py PyQt6 overlay
-├── control_panel.py    Settings UI (7 tabs)
-├── dialogs.py          Wizard, download & model config dialogs
-└── benchmark.py        Translation benchmark
+main.py                        Entry shim (import-order constraints only)
+└── livetranslate/             Layered package (see CLAUDE.md Architecture)
+    ├── app.py                 Composition root: startup sequencing, MainApp
+    ├── core/                  Pure core (pipeline, translator, i18n, theme,
+    │                          settings persistence, segment_text, benchmark)
+    ├── modeling/              Model registry / cache detection / downloads
+    ├── audio/                 WASAPI capture (pyaudiowpatch) + VAD (Silero/energy)
+    ├── asr/                   ASR contract + worker process + engines
+    │   ├── engines/           whisper / sensevoice / funasr / funasr_nano /
+    │   │                      anime_whisper (remote client lives in asr/remote.py)
+    │   └── vendor/funasr_nano/ Vendored third-party nano model code
+    └── ui/                    PyQt6: overlay, subtitle window, panel (7 tabs),
+                               dialogs, tray shell, hotkeys
+server/asr_server.py           Standalone remote-ASR server (see REMOTE_ASR.md)
 ```
 
 ## Acknowledgements

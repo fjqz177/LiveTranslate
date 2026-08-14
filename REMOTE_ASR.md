@@ -6,7 +6,7 @@ to it over HTTP. Useful when the PC running LiveTranslate has no NVIDIA GPU
 LAN does.
 
 ```
-LiveTranslate (this PC) ──HTTP──> asr_server.py (GPU machine) ──> faster-whisper / CUDA
+LiveTranslate (this PC) ──HTTP──> server/asr_server.py (GPU machine) ──> faster-whisper / CUDA
       RemoteASREngine              /transcribe, /health
 ```
 
@@ -17,12 +17,12 @@ Requires Python 3.10+ and an NVIDIA GPU. The server needs only the
 
 ```bash
 uv sync --group remote-server
-uv run python asr_server.py --host 0.0.0.0 --port 8765 \
+uv run python server/asr_server.py --host 0.0.0.0 --port 8765 \
     --model large-v3 --device cuda --compute-type float16
 ```
 
 (If you don't use uv on the server machine:
-`pip install faster-whisper fastapi uvicorn numpy` and run `python asr_server.py ...`)
+`pip install faster-whisper fastapi uvicorn numpy` and run `python server/asr_server.py ...`)
 
 `--model` accepts any faster-whisper size: `tiny`, `base`, `small`, `medium`,
 `large-v3`. On an 8 GB card, `large-v3` (float16) uses ~4 GB and is the most

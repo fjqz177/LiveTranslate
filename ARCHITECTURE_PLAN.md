@@ -1,6 +1,6 @@
 # LiveTranslate 架构优化方案（目录重构与分层治理）
 
-> 状态：待评审实施 ｜ 适用范围：Phase 0 原型 → Phase 1（C++ DirectShow Audio Tap Filter）过渡期
+> 状态：✅ 已执行完毕（Phase 0-5，提交 353e8bd..d124c32 系列；Phase 6 可选前瞻未实施）
 > 配套评估报告见对话历史中的《架构评估报告》；本文档是完整、可执行的实施计划。
 
 ---
