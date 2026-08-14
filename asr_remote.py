@@ -7,6 +7,14 @@ import numpy as np
 log = logging.getLogger("LiveTranslate.ASR.Remote")
 
 
+class RemoteASRError(Exception):
+    """The remote ASR server could not be reached or failed the request.
+
+    Distinct from returning None (which means "no speech detected") so the
+    pipeline can route connection failures through the worker-recovery path.
+    """
+
+
 class RemoteASREngine:
     """Speech-to-text via remote faster-whisper server.
 
@@ -94,7 +102,7 @@ class RemoteASREngine:
             data = r.json()
         except Exception as e:
             log.error(f"Remote ASR request failed: {e}")
-            return None
+            raise RemoteASRError(f"Remote ASR request failed: {e}") from e
 
         text = data.get("text")
         if not text:

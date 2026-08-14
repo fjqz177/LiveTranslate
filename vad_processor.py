@@ -1,5 +1,6 @@
 import logging
 import collections
+import threading
 
 import numpy as np
 import torch
@@ -27,6 +28,11 @@ class VADProcessor:
         self.max_speech_samples = int(max_speech_duration * sample_rate)
         self._chunk_duration = chunk_duration
         self.mode = "silero"  # "silero", "energy", "disabled"
+
+        # All public methods take this lock internally so callers never have to
+        # reason about who holds it (RLock: process_chunk re-enters via
+        # _split_at_best_pause/_flush_segment/_reset).
+        self._lock = threading.RLock()
 
         # Silero v5 ships its model inside the `silero-vad` PyPI package, so load
         # it from there (zero network). Only fall back to the torch.hub cache
@@ -95,31 +101,59 @@ class VADProcessor:
             self._silence_limit = new_limit
 
     def update_settings(self, settings: dict):
-        if "vad_mode" in settings:
-            self.mode = settings["vad_mode"]
-        if "vad_threshold" in settings:
-            self.threshold = settings["vad_threshold"]
-        if "energy_threshold" in settings:
-            self.energy_threshold = settings["energy_threshold"]
-        if "min_speech_duration" in settings:
-            self.min_speech_samples = int(
-                settings["min_speech_duration"] * self.sample_rate
+        with self._lock:
+            if "vad_mode" in settings:
+                self.mode = settings["vad_mode"]
+            if "vad_threshold" in settings:
+                self.threshold = settings["vad_threshold"]
+            if "energy_threshold" in settings:
+                self.energy_threshold = settings["energy_threshold"]
+            if "min_speech_duration" in settings:
+                self.min_speech_samples = int(
+                    settings["min_speech_duration"] * self.sample_rate
+                )
+            if "max_speech_duration" in settings:
+                self.max_speech_samples = int(
+                    settings["max_speech_duration"] * self.sample_rate
+                )
+            if "silence_mode" in settings:
+                self._silence_mode = settings["silence_mode"]
+            if "silence_duration" in settings:
+                self._fixed_silence_dur = settings["silence_duration"]
+                if self._silence_mode == "fixed":
+                    self._silence_limit = self._seconds_to_chunks(self._fixed_silence_dur)
+            log.info(
+                f"VAD settings updated: mode={self.mode}, threshold={self.threshold}, "
+                f"silence={self._silence_mode} "
+                f"({self._silence_limit} chunks = {self._silence_limit * self._chunk_duration:.2f}s)"
             )
-        if "max_speech_duration" in settings:
-            self.max_speech_samples = int(
-                settings["max_speech_duration"] * self.sample_rate
-            )
-        if "silence_mode" in settings:
-            self._silence_mode = settings["silence_mode"]
-        if "silence_duration" in settings:
-            self._fixed_silence_dur = settings["silence_duration"]
-            if self._silence_mode == "fixed":
-                self._silence_limit = self._seconds_to_chunks(self._fixed_silence_dur)
-        log.info(
-            f"VAD settings updated: mode={self.mode}, threshold={self.threshold}, "
-            f"silence={self._silence_mode} "
-            f"({self._silence_limit} chunks = {self._silence_limit * self._chunk_duration:.2f}s)"
-        )
+
+    # --- Read-only views (locked) ---
+
+    def is_speaking(self) -> bool:
+        with self._lock:
+            return self._is_speaking
+
+    def buffered_samples(self) -> int:
+        with self._lock:
+            return self._speech_samples
+
+    def buffered_duration(self) -> float:
+        with self._lock:
+            return self._speech_samples / self.sample_rate
+
+    def current_confidence(self) -> float:
+        with self._lock:
+            return self.last_confidence
+
+    def effective_silence_limit(self) -> int:
+        with self._lock:
+            return self._get_effective_silence_limit()
+
+    def reset(self):
+        """Discard the current speech buffer without emitting a segment."""
+        with self._lock:
+            self._reset()
 
     def _silero_confidence(self, audio_chunk: np.ndarray) -> float:
         window_size = 512 if self.sample_rate == 16000 else 256
@@ -154,6 +188,10 @@ class VADProcessor:
         return effective
 
     def process_chunk(self, audio_chunk: np.ndarray):
+        with self._lock:
+            return self._process_chunk_locked(audio_chunk)
+
+    def _process_chunk_locked(self, audio_chunk: np.ndarray):
         confidence = self._get_confidence(audio_chunk)
         self.last_confidence = confidence
 
@@ -346,42 +384,46 @@ class VADProcessor:
 
     def peek_buffer(self):
         """Read current speech buffer without flushing. Returns (audio, duration) or None."""
-        if not self._speech_buffer or not self._is_speaking:
-            return None
-        audio = np.concatenate(self._speech_buffer)
-        duration = self._speech_samples / self.sample_rate
-        return audio, duration
+        with self._lock:
+            if not self._speech_buffer or not self._is_speaking:
+                return None
+            audio = np.concatenate(self._speech_buffer)
+            duration = self._speech_samples / self.sample_rate
+            return audio, duration
 
     def trim_front(self, n_samples: int):
         """Remove first n_samples from the speech buffer."""
         if n_samples <= 0:
             return
-        removed = 0
-        while self._speech_buffer and removed < n_samples:
-            chunk = self._speech_buffer[0]
-            if removed + len(chunk) <= n_samples:
-                self._speech_buffer.pop(0)
-                self._confidence_history.pop(0)
-                removed += len(chunk)
-            else:
-                # Partial trim of first chunk
-                keep = removed + len(chunk) - n_samples
-                self._speech_buffer[0] = chunk[-keep:]
-                removed = n_samples
-        self._speech_samples = sum(len(b) for b in self._speech_buffer)
-        self._was_trimmed = True
-        log.debug(f"trim_front: removed {removed} samples, remaining {self._speech_samples / self.sample_rate:.2f}s")
+        with self._lock:
+            removed = 0
+            while self._speech_buffer and removed < n_samples:
+                chunk = self._speech_buffer[0]
+                if removed + len(chunk) <= n_samples:
+                    self._speech_buffer.pop(0)
+                    self._confidence_history.pop(0)
+                    removed += len(chunk)
+                else:
+                    # Partial trim of first chunk
+                    keep = removed + len(chunk) - n_samples
+                    self._speech_buffer[0] = chunk[-keep:]
+                    removed = n_samples
+            self._speech_samples = sum(len(b) for b in self._speech_buffer)
+            self._was_trimmed = True
+            log.debug(f"trim_front: removed {removed} samples, remaining {self._speech_samples / self.sample_rate:.2f}s")
 
     def force_flush(self):
         """Flush buffer regardless of min_speech_samples."""
-        if not self._speech_buffer:
-            return None
-        segment = np.concatenate(self._speech_buffer)
-        self._reset()
-        return segment
+        with self._lock:
+            if not self._speech_buffer:
+                return None
+            segment = np.concatenate(self._speech_buffer)
+            self._reset()
+            return segment
 
     def flush(self):
-        if self._speech_samples >= self.min_speech_samples:
-            return self._flush_segment()
-        self._reset()
-        return None
+        with self._lock:
+            if self._speech_samples >= self.min_speech_samples:
+                return self._flush_segment()
+            self._reset()
+            return None

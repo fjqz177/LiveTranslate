@@ -73,13 +73,14 @@ class AudioCapture:
         self._current_device_name = None
         self._loopback_disabled = False
         self._lock = threading.Lock()
-        self._restart_event = threading.Event()
+        # Device/mic changes are posted as commands and executed only by the
+        # read thread, so stream open/close never races with stop() or reads.
+        self._commands = queue.Queue()
         # Microphone input
         self._mic_device_name = None
         self._mic_stream = None
         self._mic_native_rate = 44100
         self._mic_native_channels = 1
-        self._mic_restart_event = threading.Event()
         self._mic_buf = np.array([], dtype=np.float32)
 
     def _get_wasapi_info(self):
@@ -225,20 +226,19 @@ class AudioCapture:
         """Change mic device at runtime. None = disabled."""
         if device_name == self._mic_device_name:
             return
-        log.info(f"Mic device changed: {self._mic_device_name} -> {device_name}")
-        self._mic_device_name = device_name
-        if self._running:
-            self._mic_restart_event.set()
+        log.info(
+            f"Mic device change requested: {self._mic_device_name} -> {device_name}"
+        )
+        self._commands.put(("set_mic", device_name))
 
     def set_device(self, device_name):
         """Change capture device at runtime. None = system default, '__disabled__' = off."""
         if device_name == self._device_name:
             return
-        log.info(f"Audio device changed: {self._device_name} -> {device_name}")
-        self._device_name = device_name
-        self._loopback_disabled = device_name == "__disabled__"
-        if self._running:
-            self._restart_event.set()
+        log.info(
+            f"Audio device change requested: {self._device_name} -> {device_name}"
+        )
+        self._commands.put(("set_device", device_name))
 
     def _resample_to_mono(self, data, native_channels, native_rate):
         """Convert raw bytes to mono float32 at self.sample_rate."""
@@ -274,14 +274,21 @@ class AudioCapture:
                 except Exception as e:
                     log.warning(f"Failed to re-open mic after restart: {e}")
 
-    def _read_loop(self):
-        """Synchronous read loop in a background thread."""
-        last_device_check = time.monotonic()
-
-        while self._running:
-            # Handle pending loopback restart request
-            if self._restart_event.is_set():
-                self._restart_event.clear()
+    def _drain_commands(self):
+        """Execute pending device/mic change commands (read thread only)."""
+        while True:
+            try:
+                cmd = self._commands.get_nowait()
+            except queue.Empty:
+                return
+            kind = cmd[0]
+            if kind == "set_device":
+                device_name = cmd[1]
+                if device_name == self._device_name:
+                    continue
+                self._device_name = device_name
+                self._loopback_disabled = device_name == "__disabled__"
+                log.info(f"Audio device changed: -> {device_name}")
                 try:
                     self._restart_stream()
                     while not self.audio_queue.empty():
@@ -293,21 +300,30 @@ class AudioCapture:
                 except Exception as e:
                     log.error(f"Restart after device change failed: {e}")
                     time.sleep(0.5)
-                continue
-
-            # Handle mic device change
-            if self._mic_restart_event.is_set():
-                self._mic_restart_event.clear()
+            elif kind == "set_mic":
+                device_name = cmd[1]
+                if device_name == self._mic_device_name:
+                    continue
+                self._mic_device_name = device_name
+                log.info(f"Mic device changed: -> {device_name}")
                 self._close_mic_stream()
                 self._mic_buf = np.array([], dtype=np.float32)
-                if self._mic_device_name:
+                if device_name:
                     try:
                         self._open_mic_stream()
-                        log.info(f"Mic stream opened: {self._mic_device_name}")
+                        log.info(f"Mic stream opened: {device_name}")
                     except Exception as e:
                         log.error(f"Failed to open mic: {e}")
                 else:
                     log.info("Mic disabled")
+            # "wake" is a no-op used to unblock stop()
+
+    def _read_loop(self):
+        """Synchronous read loop in a background thread."""
+        last_device_check = time.monotonic()
+
+        while self._running:
+            self._drain_commands()
 
             # Auto-switch only when using system default
             now = time.monotonic()
@@ -356,7 +372,7 @@ class AudioCapture:
                             data, self._native_channels, self._native_rate
                         )
                 except Exception as e:
-                    if self._restart_event.is_set():
+                    if not self._commands.empty():
                         continue
                     log.warning(f"Read error (device may have changed): {e}")
                     try:
@@ -426,10 +442,14 @@ class AudioCapture:
 
     def stop(self):
         self._running = False
+        self._commands.put(("wake",))
         if self._read_thread:
-            self._read_thread.join(timeout=3)
-        self._close_stream()
-        self._close_mic_stream()
+            self._read_thread.join(timeout=5)
+        # Stream closes happen only after the read thread is gone; the lock
+        # still guards against a stuck thread inside _restart_stream().
+        with self._lock:
+            self._close_stream()
+            self._close_mic_stream()
         log.info("Audio capture stopped")
 
     def get_audio(self, timeout=1.0):

@@ -43,6 +43,7 @@ import torch  # noqa: F401
 from audio_capture import AudioCapture
 from vad_processor import VADProcessor
 from asr_client import ASRClient, ASRWorkerError, ASRWorkerExited, ASRWorkerTimeout
+from asr_remote import RemoteASRError
 from translator import Translator, RepetitionError
 from transcript_writer import TranscriptWriter
 
@@ -185,7 +186,6 @@ class LiveTranslateApp:
             config["asr"].get("funasr_model", DEFAULT_FUNASR_MODEL)
         )
         self._asr_lock = threading.RLock()
-        self._vad_lock = threading.Lock()
         # Settings changed from the Qt thread are deferred here and applied by the
         # ASR thread before its next transcribe, so the UI never blocks on the
         # worker pipe (which may be busy with an in-flight cross-process call).
@@ -311,8 +311,7 @@ class LiveTranslateApp:
             old_device = self._audio._device_name
             self._audio.set_device(settings["audio_device"])
             if old_device != settings.get("audio_device"):
-                self._vad.flush()
-                self._vad._reset()
+                self._vad.reset()
                 if self._overlay:
                     self._overlay.update_monitor(0.0, 0.0)
         if "mic_device" in settings:
@@ -557,8 +556,7 @@ class LiveTranslateApp:
         self._last_interim_samples = 0
         self._last_interim_check_time = 0.0
         self._interim_committed_tail = ""
-        self._vad.flush()
-        self._vad._reset()
+        self._vad.reset()
 
         cached = is_asr_cached(engine_type, cache_model_key, hub)
         display_name = ASR_DISPLAY_NAMES.get(engine_type, engine_type)
@@ -801,7 +799,7 @@ class LiveTranslateApp:
         except Exception:
             pass
         msgs = len(self._overlay._messages) if self._overlay else 0
-        vad_buf = len(self._vad._speech_buffer)
+        vad_buf = self._vad.buffered_samples()
         return {
             "rss": rss_mb,
             "worker_rss": worker_rss_mb,
@@ -852,7 +850,8 @@ class LiveTranslateApp:
         try:
             self._apply_pending_asr_settings(client, asr_type, funasr_key)
             result = client.transcribe(audio, **kwargs)
-        except (ASRWorkerExited, ASRWorkerTimeout) as exc:
+        except (ASRWorkerExited, ASRWorkerTimeout, RemoteASRError) as exc:
+            # Worker/remote-server death: recover via the restart machinery.
             asr_ms = (time.perf_counter() - asr_start) * 1000
             self._log_mem_after_asr(f"{kind}:error", audio_seconds, asr_ms)
             self._recover_asr_worker(client, str(exc))
@@ -1410,8 +1409,7 @@ class LiveTranslateApp:
     def _do_interim_asr(self) -> bool:
         """Run ASR on current VAD buffer, output complete sentences, trim consumed audio.
         Returns True if any sentences were committed."""
-        with self._vad_lock:
-            peek = self._vad.peek_buffer()
+        peek = self._vad.peek_buffer()
         if peek is None:
             return False
         audio, duration = peek
@@ -1515,8 +1513,7 @@ class LiveTranslateApp:
             return False
 
         if trim_samples > 0:
-            with self._vad_lock:
-                self._vad.trim_front(trim_samples)
+            self._vad.trim_front(trim_samples)
 
         # Track committed text tail for echo dedup
         self._interim_committed_tail = committed_text[-50:] if len(committed_text) > 50 else committed_text
@@ -1630,11 +1627,10 @@ class LiveTranslateApp:
         while self._running:
             item = self._audio.get_audio(timeout=1.0)
             if item is None:
-                if self._vad._is_speaking and not self._paused:
-                    n = self._vad._get_effective_silence_limit() + 1
+                if self._vad.is_speaking() and not self._paused:
+                    n = self._vad.effective_silence_limit() + 1
                     for _ in range(n):
-                        with self._vad_lock:
-                            seg = self._vad.process_chunk(silence_chunk)
+                        seg = self._vad.process_chunk(silence_chunk)
                         if seg is not None and self._asr_ready:
                             self._enqueue_asr("vad_flush", seg)
                             break
@@ -1648,16 +1644,15 @@ class LiveTranslateApp:
             rms = float(np.sqrt(np.mean(chunk**2)))
 
             if self._overlay:
-                self._overlay.update_monitor(rms, self._vad.last_confidence, mic_rms)
+                self._overlay.update_monitor(rms, self._vad.current_confidence(), mic_rms)
 
-            with self._vad_lock:
-                speech_segment = self._vad.process_chunk(chunk)
+            speech_segment = self._vad.process_chunk(chunk)
 
             if speech_segment is None:
                 # Still accumulating — check for interim ASR
                 if (self._incremental_enabled and self._asr_ready
-                        and self._vad._is_speaking):
-                    buf_samples = self._vad._speech_samples
+                        and self._vad.is_speaking()):
+                    buf_samples = self._vad.buffered_samples()
                     total_dur = buf_samples / 16000
                     elapsed = (buf_samples - self._last_interim_samples) / 16000
                     now = time.perf_counter()
@@ -1719,8 +1714,7 @@ class LiveTranslateApp:
             elif seg_type == "interim":
                 self._drain_interim_duplicates()
                 self._do_interim_asr()
-                with self._vad_lock:
-                    self._last_interim_samples = self._vad._speech_samples
+                self._last_interim_samples = self._vad.buffered_samples()
 
     def _drain_interim_duplicates(self):
         while True:

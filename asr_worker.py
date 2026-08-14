@@ -106,6 +106,16 @@ def _transcribe(engine, payload: dict):
     audio = payload.get("audio")
     if not isinstance(audio, np.ndarray):
         raise TypeError("transcribe payload audio must be a numpy.ndarray")
+    if audio.ndim != 1:
+        raise TypeError(
+            f"transcribe payload audio must be 1-D mono, got shape {audio.shape}"
+        )
+    if audio.dtype != np.float32:
+        raise TypeError(
+            f"transcribe payload audio must be float32, got {audio.dtype}"
+        )
+    if audio.size == 0:
+        raise ValueError("transcribe payload audio is empty")
 
     kwargs = {}
     signature = inspect.signature(engine.transcribe)
@@ -166,6 +176,29 @@ def worker_main(conn, config: dict):
                 msg = conn.recv()
             except EOFError:
                 break
+            except Exception as exc:
+                # OSError / unpickling errors must not kill the worker
+                # silently: report once, then shut down cleanly.
+                log.error(f"ASR worker pipe error: {exc}", exc_info=True)
+                break
+
+            if not isinstance(msg, dict):
+                log.error(
+                    f"ASR worker received non-dict message: {type(msg).__name__}"
+                )
+                try:
+                    conn.send(
+                        _error_response(
+                            None,
+                            ValueError(
+                                f"invalid message format: {type(msg).__name__}"
+                            ),
+                            recoverable=True,
+                        )
+                    )
+                except (BrokenPipeError, EOFError, OSError):
+                    break
+                continue
 
             msg_id = msg.get("id")
             msg_type = msg.get("type")
