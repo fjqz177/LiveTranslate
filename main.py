@@ -12,7 +12,7 @@ import yaml
 from pathlib import Path
 from datetime import datetime
 
-from model_manager import (
+from livetranslate.modeling.manager import (
     DEFAULT_FUNASR_MODEL,
     apply_cache_env,
     funasr_display_name,
@@ -35,14 +35,14 @@ import os
 # torch must be imported before PyQt6 to avoid DLL conflicts on Windows
 import torch  # noqa: F401
 
-from audio_capture import AudioCapture
-from vad_processor import VADProcessor
+from livetranslate.audio.capture import AudioCapture
+from livetranslate.audio.vad.processor import VADProcessor
 from asr_controller import AsrController
-from pipeline import Pipeline
+from livetranslate.core.pipeline import Pipeline
 from app_shell import build_tray_shell
-from torch_env import check_variant
-from translator import Translator
-from transcript_writer import TranscriptWriter
+from livetranslate.core.torch_env import check_variant
+from livetranslate.core.translator import Translator
+from livetranslate.core.transcript_writer import TranscriptWriter
 
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon, QDialog, QMessageBox
 from PyQt6.QtGui import (
@@ -65,7 +65,7 @@ from dialogs import (
     ModelDownloadDialog,
     _ModelLoadDialog,
 )
-from i18n import t, set_lang
+from livetranslate.core.i18n import t, set_lang
 
 
 def setup_logging():

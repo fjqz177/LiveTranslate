@@ -33,7 +33,7 @@ def _parse_device(device: str) -> tuple[str, int]:
 
 
 def _load_whisper(config: dict):
-    from model_manager import MODELS_DIR
+    from livetranslate.modeling.manager import MODELS_DIR
 
     from asr_engine import ASREngine
 
@@ -90,7 +90,7 @@ def _load_engine(config: dict):
             f"(expected one of {sorted(_ENGINE_FACTORIES)})"
         ) from None
 
-    from model_manager import apply_cache_env
+    from livetranslate.modeling.manager import apply_cache_env
 
     apply_cache_env()
 

@@ -1,5 +1,5 @@
-import translator as translator_module
-from translator import Translator
+import livetranslate.core.translator as translator_module
+from livetranslate.core.translator import Translator
 
 
 class _DummyClient:

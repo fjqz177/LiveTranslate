@@ -5,7 +5,7 @@ import time
 import httpx
 from openai import OpenAI
 
-from i18n import LANGUAGE_DISPLAY
+from livetranslate.core.i18n import LANGUAGE_DISPLAY
 
 log = logging.getLogger("LiveTranslate.TL")
 

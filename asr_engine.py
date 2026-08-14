@@ -11,7 +11,7 @@ from asr_protocol import (
     TranscriptionResult,
     WordTiming,
 )
-from i18n import LANGUAGE_DISPLAY
+from livetranslate.core.i18n import LANGUAGE_DISPLAY
 
 log = logging.getLogger("LiveTranslate.ASR")
 

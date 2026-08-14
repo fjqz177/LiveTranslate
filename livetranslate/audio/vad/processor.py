@@ -7,12 +7,12 @@ state to SpeechSegmenter (pure logic, see vad_segmenter.py).
 
 import logging
 
-from vad_scorer import (
+from livetranslate.audio.vad.scorer import (
     AlwaysSpeechScorer,
     EnergyConfidenceScorer,
     SileroConfidenceScorer,
 )
-from vad_segmenter import SpeechSegmenter
+from livetranslate.audio.vad.segmenter import SpeechSegmenter
 
 log = logging.getLogger("LiveTranslate.VAD")
 

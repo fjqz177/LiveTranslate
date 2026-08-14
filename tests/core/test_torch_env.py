@@ -1,10 +1,12 @@
 """Tests for torch_env.py variant validation."""
 
-from pathlib import Path
-
 import pytest
 
-from torch_env import check_variant, read_recorded_variant, variant_matches
+from livetranslate.core.torch_env import (
+    check_variant,
+    read_recorded_variant,
+    variant_matches,
+)
 
 
 class TestVariantMatches:
@@ -45,23 +47,26 @@ class TestCheckVariant:
     def test_check_variant_uses_marker_and_torch(self, tmp_path, monkeypatch):
         marker = tmp_path / ".torch-index"
         marker.write_text("cu126", encoding="ascii")
-        monkeypatch.setattr("torch_env.installed_cuda_version", lambda: "12.6")
+        monkeypatch.setattr(
+            "livetranslate.core.torch_env.installed_cuda_version", lambda: "12.6"
+        )
         recorded, cuda, ok = check_variant(marker_path=marker)
         assert (recorded, cuda, ok) == ("cu126", "12.6", True)
 
     def test_check_variant_detects_mismatch(self, tmp_path, monkeypatch):
         marker = tmp_path / ".torch-index"
         marker.write_text("cu126", encoding="ascii")
-        monkeypatch.setattr("torch_env.installed_cuda_version", lambda: None)
+        monkeypatch.setattr(
+            "livetranslate.core.torch_env.installed_cuda_version", lambda: None
+        )
         _, _, ok = check_variant(marker_path=marker)
         assert ok is False
 
 
-def test_marker_default_path_lives_next_to_project():
+def test_marker_default_path_lives_inside_project_venv():
     # The default marker path must stay inside the venv, mirroring the
     # install.ps1 / bootstrap.ps1 writers.
-    from torch_env import read_recorded_variant as _rrv  # noqa: F401
+    from livetranslate.core import torch_env
+    from livetranslate.core.paths import PROJECT_ROOT
 
-    import torch_env
-
-    assert Path(torch_env.__file__).parent / ".venv" / ".torch-index" is not None
+    assert torch_env.DEFAULT_MARKER_PATH == PROJECT_ROOT / ".venv" / ".torch-index"

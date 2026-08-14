@@ -19,9 +19,13 @@ from datetime import datetime
 
 import numpy as np
 
-from i18n import t
-from segment_text import is_short_utterance, split_sentences, strip_committed_overlap
-from translator import RepetitionError
+from livetranslate.core.i18n import t
+from livetranslate.core.segment_text import (
+    is_short_utterance,
+    split_sentences,
+    strip_committed_overlap,
+)
+from livetranslate.core.translator import RepetitionError
 
 log = logging.getLogger("LiveTranslate.Pipeline")
 

@@ -6,12 +6,11 @@ Reproduces the three historical cache-layout bugs:
 - Qwen3-0.6B weights missing from nano models (2026-07-11)
 """
 
-import os
 from pathlib import Path
 
 import pytest
 
-from model_cache import (
+from livetranslate.modeling.cache import (
     _hf_repo_complete,
     _ms_model_path,
     get_local_model_path,

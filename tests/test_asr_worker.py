@@ -120,7 +120,7 @@ class TestLoadEngine:
         engine = _RecordingEngine()
         monkeypatch.setattr(asr_worker, "_ENGINE_FACTORIES", {"fake": lambda c: engine})
         # apply_cache_env is imported lazily inside _load_engine; stub it
-        import model_manager
+        import livetranslate.modeling.manager as model_manager
 
         monkeypatch.setattr(model_manager, "apply_cache_env", lambda: None)
         loaded = _load_engine({"engine_type": "fake", "language": "ja"})

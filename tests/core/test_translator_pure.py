@@ -1,6 +1,6 @@
 import pytest
 
-from translator import DEFAULT_PROMPT, Translator
+from livetranslate.core.translator import DEFAULT_PROMPT, Translator
 
 
 class TestCheckRepetition:

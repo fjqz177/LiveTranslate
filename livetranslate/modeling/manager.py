@@ -3,6 +3,8 @@ import contextlib
 import logging
 from pathlib import Path
 
+from livetranslate.core.paths import PROJECT_ROOT
+
 log = logging.getLogger("LiveTranslate.ModelManager")
 
 _PROXY_ENV_KEYS = (
@@ -62,13 +64,13 @@ def _proxy_env(proxy: str):
             os.environ["NO_PROXY"] = saved_no_proxy
         urllib.request.install_opener(saved_opener)
 
-APP_DIR = Path(__file__).parent
+APP_DIR = PROJECT_ROOT
 MODELS_DIR = APP_DIR / "models"
 
 # Registry tables and pure normalization helpers live in model_registry.py
 # (no I/O, fully unit-tested). Re-exported here for backward compatibility;
 # new code should import from model_registry directly.
-from model_registry import (  # noqa: E402
+from livetranslate.modeling.registry import (  # noqa: E402
     ASR_DISPLAY_NAMES,
     ASR_MODEL_IDS,
     ASR_MODEL_IDS_HF,
@@ -92,7 +94,7 @@ from model_registry import (  # noqa: E402
 # Filesystem cache detection lives in model_cache.py (models_dir
 # parameterized, unit-tested against historical cache-layout bugs).
 # Re-exported here for backward compatibility.
-from model_cache import (  # noqa: E402
+from livetranslate.modeling.cache import (  # noqa: E402
     _has_silero_pkg,
     _ms_model_path,
     get_local_model_path,

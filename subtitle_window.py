@@ -14,7 +14,7 @@ from pathlib import Path
 
 import json
 
-from theme import hex_to_rgba
+from livetranslate.core.theme import hex_to_rgba
 
 from PyQt6.QtCore import (
     Qt, QPoint, QRect, pyqtSignal, pyqtSlot, pyqtProperty,

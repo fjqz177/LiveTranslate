@@ -1,6 +1,10 @@
 import pytest
 
-from segment_text import is_short_utterance, split_sentences, strip_committed_overlap
+from livetranslate.core.segment_text import (
+    is_short_utterance,
+    split_sentences,
+    strip_committed_overlap,
+)
 
 
 class TestSplitSentences:

@@ -1,10 +1,11 @@
 import locale
 import yaml
-from pathlib import Path
+
+from livetranslate.core.paths import PROJECT_ROOT
 
 _strings: dict = {}
 _lang = "en"
-_dir = Path(__file__).parent / "i18n"
+_dir = PROJECT_ROOT / "i18n"
 
 
 def _detect_system_lang() -> str:

@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from asr_client import ASRWorkerError, ASRWorkerExited, ASRWorkerTimeout
+from asr_client import ASRWorkerError, ASRWorkerExited
 from asr_controller import AsrController
 from asr_protocol import TranscriptionResult
 

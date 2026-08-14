@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
-from model_registry import migrate_funasr_settings
+from livetranslate.modeling.registry import migrate_funasr_settings
 
 log = logging.getLogger("LiveTranslate.Settings")
 

@@ -26,7 +26,7 @@ class FunASRNanoEngine(ASREngineBase):
         import model as _nano_model  # noqa: F401
 
         from funasr import AutoModel
-        from model_manager import (
+        from livetranslate.modeling.manager import (
             ASR_MODEL_IDS,
             ensure_qwen_weights,
             get_local_model_path,

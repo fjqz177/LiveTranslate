@@ -9,7 +9,8 @@ import importlib.util
 import logging
 from pathlib import Path
 
-from model_registry import (
+from livetranslate.core.paths import PROJECT_ROOT
+from livetranslate.modeling.registry import (
     ASR_MODEL_IDS,
     FUNASR_LEGACY_ENGINE_ALIASES,
     MODEL_SIZE_BYTES,
@@ -22,7 +23,7 @@ from model_registry import (
 
 log = logging.getLogger("LiveTranslate.ModelCache")
 
-DEFAULT_MODELS_DIR = Path(__file__).parent / "models"
+DEFAULT_MODELS_DIR = PROJECT_ROOT / "models"
 
 
 def _dir(models_dir) -> Path:

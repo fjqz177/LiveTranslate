@@ -1,8 +1,8 @@
-from pathlib import Path
+from livetranslate.core.paths import PROJECT_ROOT
 
 
 def _read(path: str) -> str:
-    return Path(path).read_text(encoding="utf-8").lower()
+    return (PROJECT_ROOT / path).read_text(encoding="utf-8").lower()
 
 
 def test_pyproject_pins_python_below_3_13():

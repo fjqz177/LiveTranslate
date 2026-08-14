@@ -1,6 +1,6 @@
 import pytest
 
-from model_registry import (
+from livetranslate.modeling.registry import (
     DEFAULT_FUNASR_MODEL,
     WHISPER_SIZES,
     asr_model_id,

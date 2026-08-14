@@ -1,8 +1,6 @@
 """Tests for theme.py: the single source of truth for overlay styles."""
 
-import pytest
-
-from theme import (
+from livetranslate.core.theme import (
     DEFAULT_STYLE,
     PRESET_NAMES,
     STYLE_PRESETS,

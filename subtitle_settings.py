@@ -28,7 +28,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from i18n import t, LANGUAGES
+from livetranslate.core.i18n import t, LANGUAGES
 from subtitle_window import DEFAULT_SUBTITLE_WIN_SETTINGS
 
 _PROJECT_DIR = Path(__file__).parent

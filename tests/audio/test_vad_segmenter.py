@@ -15,7 +15,7 @@ Semantics reminder (mirrors the implementation):
 import numpy as np
 import pytest
 
-from vad_segmenter import SpeechSegmenter
+from livetranslate.audio.vad.segmenter import SpeechSegmenter
 
 CHUNK = 512  # samples per 32ms chunk at 16kHz
 

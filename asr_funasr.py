@@ -3,7 +3,7 @@ import logging
 import numpy as np
 
 from asr_protocol import ASREngineBase, EngineCapabilities
-from model_manager import funasr_profile, normalize_funasr_model_key
+from livetranslate.modeling.manager import funasr_profile, normalize_funasr_model_key
 
 log = logging.getLogger("LiveTranslate.FunASR")
 

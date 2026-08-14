@@ -1,14 +1,11 @@
 """Tests for pipeline.py orchestration with fake components (no Qt, no audio)."""
 
-import queue
-import threading
 import time
 
 import numpy as np
-import pytest
 
 from asr_protocol import TranscriptionResult
-from pipeline import Pipeline
+from livetranslate.core.pipeline import Pipeline
 
 
 class FakeCtl:

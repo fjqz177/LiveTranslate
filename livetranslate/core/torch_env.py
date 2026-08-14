@@ -9,18 +9,19 @@ torch and changes the variant; check_variant() detects that at startup.
 import logging
 from pathlib import Path
 
+from livetranslate.core.paths import PROJECT_ROOT
+
 log = logging.getLogger("LiveTranslate.TorchEnv")
 
 # Recorded variant -> CUDA version prefix reported by torch.version.cuda
 EXPECTED_CUDA = {"cu126": "12.6", "cu128": "12.8", "cpu": None}
 
+# Written by install.ps1 / bootstrap.ps1; must stay inside the venv.
+DEFAULT_MARKER_PATH = PROJECT_ROOT / ".venv" / ".torch-index"
+
 
 def read_recorded_variant(marker_path: Path | str | None = None) -> str | None:
-    path = (
-        Path(marker_path)
-        if marker_path is not None
-        else Path(__file__).parent / ".venv" / ".torch-index"
-    )
+    path = Path(marker_path) if marker_path is not None else DEFAULT_MARKER_PATH
     try:
         text = path.read_text(encoding="ascii").strip()
     except OSError:

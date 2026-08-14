@@ -2,7 +2,7 @@ import ctypes
 import os
 
 import psutil
-from i18n import t, LANGUAGES
+from livetranslate.core.i18n import t, LANGUAGES
 from PyQt6.QtCore import QPoint, QPropertyAnimation, QEasingCurve, QSize, Qt, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QCursor, QFont
 from PyQt6.QtWidgets import (
@@ -28,7 +28,7 @@ _WS_EX_TRANSPARENT = 0x20
 
 # Theme data lives in theme.py (single source of truth). DEFAULT_STYLE is
 # re-exported here for backward compatibility with existing importers.
-from theme import DEFAULT_STYLE, hex_to_rgba, migrate_style  # noqa: E402
+from livetranslate.core.theme import DEFAULT_STYLE, hex_to_rgba, migrate_style  # noqa: E402
 
 
 class ChatMessage(QWidget):
@@ -372,7 +372,7 @@ class MonitorBar(QWidget):
             )
         cost_str = ""
         if self._cost > 0:
-            from i18n import get_lang
+            from livetranslate.core.i18n import get_lang
             symbol = "¥" if get_lang() == "zh" else "$"
             cost_str = f' <span style="color:#fa5;">{symbol}{self._cost:.4f}</span>'
         self._stats_label.setText(

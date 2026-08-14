@@ -26,8 +26,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from model_manager import download_asr, download_silero
-from i18n import t, get_lang
+from livetranslate.modeling.manager import download_asr, download_silero
+from livetranslate.core.i18n import t, get_lang
 from settings_store import save_user_settings
 
 log = logging.getLogger("LiveTranslate.Dialogs")
@@ -725,7 +725,7 @@ def _changelog_to_html(text: str) -> str:
 
 def _load_latest_changelog() -> tuple[str, str]:
     """Return (first_h2_title, html) for the latest changelog. Uses i18n lang."""
-    from i18n import get_lang
+    from livetranslate.core.i18n import get_lang
     lang = get_lang()
     path = _I18N_DIR / f"CHANGELOG_{lang}.md"
     if not path.exists():
