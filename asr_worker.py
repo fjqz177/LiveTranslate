@@ -2,10 +2,10 @@ import gc
 import inspect
 import logging
 import sys
-import traceback
-from typing import Any
 
 import numpy as np
+
+from asr_protocol import error_response, ok_response
 
 log = logging.getLogger("LiveTranslate.ASRWorker")
 
@@ -19,28 +19,6 @@ def _setup_logging():
     )
     logging.basicConfig(level=logging.INFO, handlers=[handler])
     logging.getLogger("LiveTranslate").setLevel(logging.DEBUG)
-
-
-def _error_response(msg_id: str | None, exc: BaseException, recoverable: bool) -> dict:
-    return {
-        "id": msg_id,
-        "ok": False,
-        "type": "error",
-        "error": {
-            "message": str(exc),
-            "traceback": traceback.format_exc(),
-            "recoverable": recoverable,
-        },
-    }
-
-
-def _ok_response(msg_id: str | None, response_type: str, payload: Any = None) -> dict:
-    return {
-        "id": msg_id,
-        "ok": True,
-        "type": response_type,
-        "payload": payload,
-    }
 
 
 def _parse_device(device: str) -> tuple[str, int]:
@@ -151,7 +129,7 @@ def worker_main(conn, config: dict):
         )
         engine = _load_engine(config)
         conn.send(
-            _ok_response(
+            ok_response(
                 None,
                 "ready",
                 {
@@ -164,7 +142,7 @@ def worker_main(conn, config: dict):
     except BaseException as exc:
         log.error(f"ASR worker load failed: {exc}", exc_info=True)
         try:
-            conn.send(_error_response(None, exc, recoverable=False))
+            conn.send(error_response(None, exc, recoverable=False))
         finally:
             _cleanup_engine(engine)
             conn.close()
@@ -188,7 +166,7 @@ def worker_main(conn, config: dict):
                 )
                 try:
                     conn.send(
-                        _error_response(
+                        error_response(
                             None,
                             ValueError(
                                 f"invalid message format: {type(msg).__name__}"
@@ -206,26 +184,26 @@ def worker_main(conn, config: dict):
 
             try:
                 if msg_type == "shutdown":
-                    conn.send(_ok_response(msg_id, "shutdown"))
+                    conn.send(ok_response(msg_id, "shutdown"))
                     break
                 if msg_type == "transcribe":
                     result = _transcribe(engine, payload)
-                    conn.send(_ok_response(msg_id, "result", result))
+                    conn.send(ok_response(msg_id, "result", result))
                     continue
                 if msg_type == "set_language":
                     if hasattr(engine, "set_language"):
                         engine.set_language(payload.get("language", "auto"))
-                    conn.send(_ok_response(msg_id, "ack"))
+                    conn.send(ok_response(msg_id, "ack"))
                     continue
                 if msg_type == "set_input_padding":
                     if hasattr(engine, "set_input_padding"):
                         engine.set_input_padding(payload.get("pad_seconds"))
-                    conn.send(_ok_response(msg_id, "ack"))
+                    conn.send(ok_response(msg_id, "ack"))
                     continue
                 raise ValueError(f"Unknown ASR worker command: {msg_type}")
             except Exception as exc:
                 log.error(f"ASR worker command failed: {msg_type}: {exc}", exc_info=True)
-                conn.send(_error_response(msg_id, exc, recoverable=True))
+                conn.send(error_response(msg_id, exc, recoverable=True))
     finally:
         _cleanup_engine(engine)
         try:
