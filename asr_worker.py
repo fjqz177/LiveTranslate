@@ -127,6 +127,32 @@ def _cleanup_engine(engine):
             engine.unload()
         except Exception:
             log.warning("ASR engine unload failed", exc_info=True)
+
+
+def handle_message(engine, msg: dict) -> dict:
+    """Execute one worker command and return the response frame.
+
+    Pure command dispatch (no pipe access) so every command path is
+    unit-testable with a fake engine. Raises on unknown commands; the
+    caller turns that into an error response.
+    """
+    msg_id = msg.get("id")
+    msg_type = msg.get("type")
+    payload = msg.get("payload") or {}
+
+    if msg_type == "shutdown":
+        return ok_response(msg_id, "shutdown")
+    if msg_type == "ping":
+        return ok_response(msg_id, "pong")
+    if msg_type == "transcribe":
+        return ok_response(msg_id, "result", _transcribe(engine, payload))
+    if msg_type == "set_language":
+        engine.set_language(payload.get("language", "auto"))
+        return ok_response(msg_id, "ack")
+    if msg_type == "set_input_padding":
+        engine.set_input_padding(payload.get("pad_seconds"))
+        return ok_response(msg_id, "ack")
+    raise ValueError(f"Unknown ASR worker command: {msg_type}")
     gc.collect()
     try:
         import torch
@@ -199,31 +225,16 @@ def worker_main(conn, config: dict):
 
             msg_id = msg.get("id")
             msg_type = msg.get("type")
-            payload = msg.get("payload") or {}
 
             try:
-                if msg_type == "shutdown":
-                    conn.send(ok_response(msg_id, "shutdown"))
-                    break
-                if msg_type == "ping":
-                    conn.send(ok_response(msg_id, "pong"))
-                    continue
-                if msg_type == "transcribe":
-                    result = _transcribe(engine, payload)
-                    conn.send(ok_response(msg_id, "result", result))
-                    continue
-                if msg_type == "set_language":
-                    engine.set_language(payload.get("language", "auto"))
-                    conn.send(ok_response(msg_id, "ack"))
-                    continue
-                if msg_type == "set_input_padding":
-                    engine.set_input_padding(payload.get("pad_seconds"))
-                    conn.send(ok_response(msg_id, "ack"))
-                    continue
-                raise ValueError(f"Unknown ASR worker command: {msg_type}")
+                response = handle_message(engine, msg)
             except Exception as exc:
                 log.error(f"ASR worker command failed: {msg_type}: {exc}", exc_info=True)
                 conn.send(error_response(msg_id, exc, recoverable=True))
+                continue
+            conn.send(response)
+            if msg_type == "shutdown":
+                break
     finally:
         _cleanup_engine(engine)
         try:

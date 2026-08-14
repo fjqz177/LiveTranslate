@@ -5,7 +5,7 @@ import pytest
 
 import asr_worker
 from asr_protocol import EngineCapabilities, TranscriptionResult
-from asr_worker import ConfigError, _load_engine, _transcribe
+from asr_worker import ConfigError, _load_engine, _transcribe, handle_message
 
 
 class _RecordingEngine:
@@ -63,6 +63,49 @@ class TestTranscribe:
     def test_rejects_invalid_payloads(self, audio):
         with pytest.raises((TypeError, ValueError)):
             _transcribe(_RecordingEngine(), {"audio": audio})
+
+
+class TestHandleMessage:
+    def test_ping(self):
+        r = handle_message(_RecordingEngine(), {"id": "1", "type": "ping"})
+        assert r == {"id": "1", "ok": True, "type": "pong", "payload": None}
+
+    def test_transcribe(self):
+        r = handle_message(
+            _RecordingEngine(), {"id": "2", "type": "transcribe", "payload": {"audio": _audio()}}
+        )
+        assert r["ok"] and r["type"] == "result"
+        assert r["payload"].text == "ok"
+
+    def test_set_language(self):
+        engine = _RecordingEngine()
+        r = handle_message(
+            engine, {"id": "3", "type": "set_language", "payload": {"language": "ja"}}
+        )
+        assert r["ok"] and r["type"] == "ack"
+        assert engine.language == "ja"
+
+    def test_set_input_padding(self):
+        engine = _RecordingEngine()
+        r = handle_message(
+            engine, {"id": "4", "type": "set_input_padding", "payload": {"pad_seconds": 0.25}}
+        )
+        assert r["ok"]
+        assert engine.pad_seconds == 0.25
+
+    def test_shutdown(self):
+        r = handle_message(_RecordingEngine(), {"id": "5", "type": "shutdown"})
+        assert r["ok"] and r["type"] == "shutdown"
+
+    def test_unknown_command_raises(self):
+        with pytest.raises(ValueError):
+            handle_message(_RecordingEngine(), {"id": "6", "type": "nonsense"})
+
+    def test_missing_payload_defaults_to_empty(self):
+        engine = _RecordingEngine()
+        r = handle_message(engine, {"id": "7", "type": "set_language"})
+        assert r["ok"]
+        assert engine.language == "auto"
 
 
 class TestLoadEngine:
