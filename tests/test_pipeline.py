@@ -1,0 +1,345 @@
+"""Tests for pipeline.py orchestration with fake components (no Qt, no audio)."""
+
+import queue
+import threading
+import time
+
+import numpy as np
+import pytest
+
+from asr_protocol import TranscriptionResult
+from pipeline import Pipeline
+
+
+class FakeCtl:
+    ready = True
+
+    def __init__(self, result=None):
+        self._result = result
+        self.kinds = []
+        self.shutdown_calls = 0
+        self.recycle_calls = 0
+        self.ping_calls = 0
+
+    def transcribe(self, audio, kind, **kwargs):
+        self.kinds.append(kind)
+        if self._result is None:
+            return None, 0.0
+        return self._result, 12.0
+
+    def maybe_recycle_worker(self):
+        self.recycle_calls += 1
+
+    def maybe_ping_worker(self):
+        self.ping_calls += 1
+
+    def shutdown_worker(self):
+        self.shutdown_calls += 1
+
+
+class FakeVAD:
+    def __init__(self):
+        self.chunks = []
+
+    def is_speaking(self):
+        return False
+
+    def effective_silence_limit(self):
+        return 25
+
+    def process_chunk(self, chunk):
+        self.chunks.append(chunk)
+        return None
+
+    def current_confidence(self):
+        return 0.0
+
+    def buffered_samples(self):
+        return 0
+
+    def peek_buffer(self):
+        return None
+
+    def force_flush(self):
+        return None
+
+    def flush(self):
+        return None
+
+    def reset(self):
+        pass
+
+    def update_settings(self, settings):
+        pass
+
+
+class FakeAudio:
+    def __init__(self):
+        self.started = False
+        self.stopped = False
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+    def get_audio(self, timeout=1.0):
+        return None  # eternal silence
+
+
+class FakeOverlay:
+    def __init__(self):
+        self.messages = []
+        self.translations = []
+        self.streaming = []
+        self.stats = []
+
+    def add_message(self, *args):
+        self.messages.append(args)
+
+    def update_translation(self, *args):
+        self.translations.append(args)
+
+    def update_streaming(self, *args):
+        self.streaming.append(args)
+
+    def update_stats(self, *args):
+        self.stats.append(args)
+
+    def update_monitor(self, *args):
+        pass
+
+    def message_count(self):
+        return len(self.messages)
+
+
+class FakePanel:
+    def __init__(self, asr_language="auto"):
+        self._settings = {"asr_language": asr_language}
+
+    def get_settings(self):
+        return dict(self._settings)
+
+
+class FakeTranscript:
+    def __init__(self):
+        self.originals = []
+        self.translations = []
+        self.finalized = []
+        self.closed = False
+
+    def write_original(self, *args):
+        self.originals.append(args)
+
+    def write_translation(self, *args):
+        self.translations.append(args)
+
+    def finalize_no_translation(self, *args):
+        self.finalized.append(args)
+
+    def close(self):
+        self.closed = True
+
+    def set_enabled(self, enabled):
+        pass
+
+
+class FakeSubwin:
+    def __init__(self, visible=False, languages=("zh",)):
+        self.visible = visible
+        self.languages = set(languages)
+        self.texts = []
+
+    def isVisible(self):
+        return self.visible
+
+    def get_target_languages(self):
+        return set(self.languages)
+
+    def update_text(self, *args):
+        self.texts.append(args)
+
+
+class FakeTranslator:
+    def __init__(self):
+        self.last_usage = (10, 5)
+        self.target_language = None
+
+    def translate_iter(self, text, source_lang):
+        yield "\u8bd1\u6587-partial"  # 译文-partial
+        yield "\u8bd1\u6587-final"
+
+    def translate(self, text, source_lang):
+        return "\u8bd1\u6587"
+
+    def with_target_language(self, lang):
+        return self
+
+    def set_target_language(self, lang):
+        self.target_language = lang
+
+    def set_timeout(self, timeout):
+        pass
+
+
+CONFIG = {
+    "translation": {"target_language": "zh"},
+    "audio": {"sample_rate": 16000, "chunk_duration": 0.032},
+}
+
+
+def _make(**overrides):
+    defaults = dict(
+        vad=FakeVAD(),
+        audio=FakeAudio(),
+        asr_ctl=FakeCtl(),
+        translator=FakeTranslator(),
+        transcript=FakeTranscript(),
+    )
+    defaults.update(overrides)
+    return Pipeline(CONFIG, **defaults)
+
+
+class TestSegmentText:
+    def test_same_language_skips_translation(self):
+        overlay, transcript = FakeOverlay(), FakeTranscript()
+        p = _make(transcript=transcript)
+        p.set_overlay(overlay)
+        p.set_panel(FakePanel())
+        p._process_segment_text("hello there", "zh")
+        assert len(overlay.messages) == 1
+        assert len(transcript.finalized) == 1
+        assert overlay.translations[0][1] == ""  # same-language marker
+        assert p.asr_count == 1
+
+    def test_different_language_submits_translation(self):
+        overlay, transcript = FakeOverlay(), FakeTranscript()
+        p = _make(transcript=transcript)
+        p.set_overlay(overlay)
+        p.set_panel(FakePanel())
+        p._process_segment_text("hello world", "en")
+        # Translation runs on the executor; wait for it to finish
+        deadline = time.monotonic() + 5
+        while not transcript.translations and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert transcript.translations, "translation was not submitted"
+        assert p.translate_count == 1
+
+    def test_language_filter_discards_mismatch(self):
+        overlay, transcript = FakeOverlay(), FakeTranscript()
+        p = _make(transcript=transcript)
+        p.set_overlay(overlay)
+        p.set_panel(FakePanel(asr_language="ja"))
+        p._process_segment_text("english text here", "en")
+        assert overlay.messages == []
+        assert p.asr_count == 0
+
+    def test_empty_text_ignored(self):
+        overlay = FakeOverlay()
+        p = _make()
+        p.set_overlay(overlay)
+        p._process_segment_text("   ...  ", "en")
+        assert overlay.messages == []
+
+
+class TestProcessSegment:
+    def test_transcribes_and_adds_message(self):
+        ctl = FakeCtl(result=TranscriptionResult(text="Hello world", language="en"))
+        overlay, transcript = FakeOverlay(), FakeTranscript()
+        p = _make(asr_ctl=ctl, transcript=transcript)
+        p.set_overlay(overlay)
+        p.set_panel(FakePanel())
+        audio = np.zeros(16000, dtype=np.float32)  # 1.0s
+        p._process_segment(audio)
+        assert ctl.kinds == ["segment"]
+        assert len(overlay.messages) == 1
+        assert overlay.messages[0][2] == "Hello world"
+
+    def test_noise_filter_discards_short_text_from_long_segment(self):
+        ctl = FakeCtl(result=TranscriptionResult(text="hi", language="en"))
+        overlay = FakeOverlay()
+        p = _make(asr_ctl=ctl)
+        p.set_overlay(overlay)
+        p.set_panel(FakePanel())
+        p._process_segment(np.zeros(3 * 16000, dtype=np.float32))  # 3s segment
+        assert overlay.messages == []
+
+    def test_no_result_is_ignored(self):
+        ctl = FakeCtl(result=None)
+        overlay = FakeOverlay()
+        p = _make(asr_ctl=ctl)
+        p.set_overlay(overlay)
+        p.set_panel(FakePanel())
+        p._process_segment(np.zeros(16000, dtype=np.float32))
+        assert overlay.messages == []
+
+
+class TestQueueHelpers:
+    def test_enqueue_drops_oldest_when_full(self):
+        p = _make()
+        for i in range(16):
+            p._enqueue_asr("interim", i)
+        p._enqueue_asr("vad_flush", "newest")
+        items = []
+        while not p._asr_queue.empty():
+            items.append(p._asr_queue.get_nowait())
+        assert items[0] == ("interim", 1)  # oldest interim dropped
+        assert items[-1] == ("vad_flush", "newest")
+
+    def test_drain_interim_duplicates_stops_at_non_interim(self):
+        p = _make()
+        for _ in range(3):
+            p._asr_queue.put(("interim", None))
+        p._asr_queue.put(("vad_flush", "seg"))
+        p._drain_interim_duplicates()
+        assert p._asr_queue.qsize() == 1
+        assert p._asr_queue.get_nowait() == ("vad_flush", "seg")
+
+
+class TestLifecycle:
+    def test_start_stop_runs_threads_and_shuts_down(self):
+        ctl = FakeCtl()
+        audio, transcript = FakeAudio(), FakeTranscript()
+        started, stopped = [], []
+        p = _make(
+            asr_ctl=ctl, audio=audio, transcript=transcript,
+            start_hook=lambda: started.append(True),
+            stop_hook=lambda: stopped.append(True),
+        )
+        p.start()
+        assert audio.started
+        assert p.running
+        # The ASR loop idles and performs recycle/ping maintenance
+        deadline = time.monotonic() + 3
+        while ctl.recycle_calls == 0 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert ctl.recycle_calls > 0
+        p.stop()
+        assert audio.stopped
+        assert not p.running
+        assert transcript.closed
+        assert ctl.shutdown_calls == 1
+        assert started == [True] and stopped == [True]
+
+    def test_pause_resume(self):
+        p = _make()
+        p.pause()
+        assert p._paused
+        p.resume()
+        assert not p._paused
+
+    def test_setters(self):
+        p = _make()
+        translator = FakeTranslator()
+        p.set_translator(translator)
+        assert p.translator is translator
+        p.set_prices(1.0, 2.0)
+        assert p._input_price == 1.0
+        p.set_target_language("ja")
+        assert p.target_language == "ja"
+        assert translator.target_language == "ja"
+        p.set_incremental(True)
+        p.set_interim_interval(3.0)
+        assert p._incremental_enabled is True
+        assert p._interim_interval == 3.0
