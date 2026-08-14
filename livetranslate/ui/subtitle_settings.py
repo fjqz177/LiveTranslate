@@ -4,7 +4,6 @@ Configures text lines, background, alignment for the subtitle window.
 """
 
 import os
-from pathlib import Path
 
 from PyQt6.QtCore import Qt, pyqtSignal, QTimer
 from PyQt6.QtGui import QColor, QFontDatabase
@@ -29,9 +28,8 @@ from PyQt6.QtWidgets import (
 )
 
 from livetranslate.core.i18n import t, LANGUAGES
-from subtitle_window import DEFAULT_SUBTITLE_WIN_SETTINGS
-
-_PROJECT_DIR = Path(__file__).parent
+from livetranslate.core.paths import PROJECT_ROOT
+from livetranslate.ui.subtitle_window import DEFAULT_SUBTITLE_WIN_SETTINGS
 
 
 class _ColorButton(QPushButton):
@@ -89,7 +87,7 @@ def _make_image_rows(current_path: str, on_change):
         )
         if path:
             try:
-                rel = os.path.relpath(path, _PROJECT_DIR)
+                rel = os.path.relpath(path, PROJECT_ROOT)
                 if not rel.startswith(".."):
                     path = rel.replace("\\", "/")
             except ValueError:

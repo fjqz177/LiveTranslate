@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (
 )
 
 from livetranslate.core.benchmark import run_benchmark
-from dialogs import (
+from livetranslate.ui.dialogs import (
     ModelEditDialog,
 )
 from livetranslate.modeling.manager import (
@@ -46,7 +46,7 @@ from livetranslate.modeling.manager import (
 )
 from livetranslate.modeling.registry import WHISPER_SIZES
 from livetranslate.core.i18n import t, LANGUAGES
-from subtitle_settings import SubtitleSettingsWidget
+from livetranslate.ui.subtitle_settings import SubtitleSettingsWidget
 from settings_store import SETTINGS_FILE, SettingsStore
 
 log = logging.getLogger("LiveTranslate.Panel")
@@ -948,7 +948,7 @@ class ControlPanel(QWidget):
     # ── Cache Tab ──
 
     def _create_changelog_tab(self):
-        from dialogs import _load_latest_changelog
+        from livetranslate.ui.dialogs import _load_latest_changelog
         widget = QWidget()
         layout = QVBoxLayout(widget)
         _, html = _load_latest_changelog()
@@ -1190,7 +1190,7 @@ class ControlPanel(QWidget):
         missing = [m for m in missing if m["type"] != "silero-vad"]
         if not missing:
             return
-        from dialogs import ModelDownloadDialog
+        from livetranslate.ui.dialogs import ModelDownloadDialog
 
         dlg = ModelDownloadDialog(missing, hub=hub, parent=self)
         if dlg.exec() == dlg.DialogCode.Accepted:

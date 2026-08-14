@@ -9,7 +9,7 @@ import logging
 import types
 
 from livetranslate.core.i18n import COMMON_LANG_CODES, LANGUAGES, t
-from hotkeys import HotkeyEventFilter, HotkeyManager, MOD_ALT, MOD_CONTROL
+from livetranslate.ui.hotkeys import HotkeyEventFilter, HotkeyManager, MOD_ALT, MOD_CONTROL
 from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import (

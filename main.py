@@ -39,7 +39,7 @@ from livetranslate.audio.capture import AudioCapture
 from livetranslate.audio.vad.processor import VADProcessor
 from livetranslate.asr.controller import AsrController
 from livetranslate.core.pipeline import Pipeline
-from app_shell import build_tray_shell
+from livetranslate.ui.app_shell import build_tray_shell
 from livetranslate.core.torch_env import check_variant
 from livetranslate.core.translator import Translator
 from livetranslate.core.transcript_writer import TranscriptWriter
@@ -55,12 +55,12 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtCore import QTimer, Qt
 
-from subtitle_overlay import SubtitleOverlay
-from subtitle_window import SubtitleWindow
-from log_window import LogWindow
+from livetranslate.ui.overlay import SubtitleOverlay
+from livetranslate.ui.subtitle_window import SubtitleWindow
+from livetranslate.ui.log_window import LogWindow
 from control_panel import ControlPanel
 from settings_store import SETTINGS_FILE, load_user_settings, save_user_settings
-from dialogs import (
+from livetranslate.ui.dialogs import (
     SetupWizardDialog,
     ModelDownloadDialog,
     _ModelLoadDialog,
@@ -781,7 +781,7 @@ def main():
         log.info("Setup wizard completed")
 
         # Prompt user to configure translation API
-        from dialogs import ModelEditDialog
+        from livetranslate.ui.dialogs import ModelEditDialog
 
         info = QMessageBox(
             QMessageBox.Icon.Information,

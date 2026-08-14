@@ -5,7 +5,7 @@ from ctypes import wintypes
 
 import pytest
 
-from hotkeys import WM_HOTKEY, HotkeyManager
+from livetranslate.ui.hotkeys import WM_HOTKEY, HotkeyManager
 
 if not hasattr(ctypes, "windll"):
     pytest.skip("Windows only", allow_module_level=True)
