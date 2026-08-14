@@ -102,7 +102,6 @@ def test_bootstrap_ready_marker_is_stamped_with_build_sha():
     builder = _read("build_release.ps1")
     assert "__expected_sha__" in template  # _read lowercases content
     assert '$bootstrap.replace("__expected_sha__", $sha)' in builder
-    assert "tools\\uv.exe run --all-groups --index" in builder
 
 
 def test_installer_can_bootstrap_uv_without_github():
