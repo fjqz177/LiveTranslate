@@ -89,6 +89,22 @@ from model_registry import (  # noqa: E402
     normalize_funasr_model_key,
 )
 
+# Filesystem cache detection lives in model_cache.py (models_dir
+# parameterized, unit-tested against historical cache-layout bugs).
+# Re-exported here for backward compatibility.
+from model_cache import (  # noqa: E402
+    _has_silero_pkg,
+    _ms_model_path,
+    get_local_model_path,
+    is_asr_cached,
+    is_faster_whisper_model_dir,
+    is_silero_cached,
+    list_local_faster_whisper_models,
+    local_faster_whisper_display_name,
+    qwen_weights_present,
+    resolve_custom_whisper_model,
+)
+
 # Backward-compatible surface: downstream modules historically import these
 # names from model_manager; keep them importable here.
 __all__ = [
@@ -104,105 +120,19 @@ __all__ = [
     "funasr_model_options",
     "funasr_profile",
     "funasr_supports_padding",
+    "get_local_model_path",
+    "is_asr_cached",
+    "is_faster_whisper_model_dir",
+    "is_silero_cached",
+    "list_local_faster_whisper_models",
+    "local_faster_whisper_display_name",
     "migrate_funasr_settings",
     "normalize_asr_engine_selection",
     "normalize_funasr_model_key",
+    "qwen_weights_present",
+    "resolve_custom_whisper_model",
 ]
 
-
-def _custom_whisper_path(value) -> Path | None:
-    if not value or value in _WHISPER_SIZES:
-        return None
-    path = Path(str(value)).expanduser()
-    if not path.is_absolute():
-        path = APP_DIR / path
-    return path
-
-
-def is_faster_whisper_model_dir(path) -> bool:
-    """True when path looks like a CTranslate2 faster-whisper model directory."""
-    if not path:
-        return False
-    path = Path(path)
-    return (
-        path.is_dir()
-        and (path / "model.bin").is_file()
-        and (path / "config.json").is_file()
-    )
-
-
-def resolve_custom_whisper_model(value) -> str | None:
-    path = _custom_whisper_path(value)
-    if path and is_faster_whisper_model_dir(path):
-        return str(path.resolve())
-    return None
-
-
-def _is_builtin_whisper_cache(path: Path) -> bool:
-    parts = set(path.parts)
-    return any(f"models--Systran--faster-whisper-{s}" in parts for s in _WHISPER_SIZES)
-
-
-def _hf_snapshot_name(path: Path) -> str | None:
-    """Return 'org/repo' for .../models--org--repo/snapshots/<hash>."""
-    if path.parent.name != "snapshots":
-        return None
-    repo_dir = path.parent.parent
-    if not repo_dir.name.startswith("models--"):
-        return None
-
-    encoded = repo_dir.name.removeprefix("models--")
-    parts = encoded.split("--", 1)
-    if len(parts) != 2 or not all(parts):
-        return None
-    return f"{parts[0]}/{parts[1]}"
-
-
-def list_local_faster_whisper_models() -> list[dict]:
-    """Scan ./models for user-provided faster-whisper model directories."""
-    if not MODELS_DIR.exists():
-        return []
-
-    entries = []
-    name_counts = {}
-    seen = set()
-    try:
-        model_bins = list(MODELS_DIR.rglob("model.bin"))
-    except (OSError, PermissionError):
-        return []
-
-    for model_bin in model_bins:
-        model_dir = model_bin.parent
-        if _is_builtin_whisper_cache(model_dir):
-            continue
-        if not is_faster_whisper_model_dir(model_dir):
-            continue
-        try:
-            resolved = str(model_dir.resolve())
-        except OSError:
-            continue
-        if resolved in seen:
-            continue
-        seen.add(resolved)
-
-        name = _hf_snapshot_name(model_dir) or model_dir.name
-        name_counts[name] = name_counts.get(name, 0) + 1
-        if name_counts[name] > 1:
-            name = f"{name} ({model_dir.name[:8]})"
-        entries.append({"name": name, "path": resolved})
-
-    entries.sort(key=lambda item: item["name"].lower())
-    return entries
-
-def local_faster_whisper_display_name(path) -> str | None:
-    """Return the same display name used by the local Whisper model selector."""
-    resolved = resolve_custom_whisper_model(path)
-    if not resolved:
-        return None
-    for item in list_local_faster_whisper_models():
-        if item["path"] == resolved:
-            return item["name"]
-    return _hf_snapshot_name(Path(resolved)) or Path(resolved).name
 
 def apply_cache_env():
     """Point all model caches to ./models/."""
@@ -211,133 +141,6 @@ def apply_cache_env():
     os.environ["HF_HOME"] = os.path.join(resolved, "huggingface")
     os.environ["TORCH_HOME"] = os.path.join(resolved, "torch")
     log.info(f"Cache env set: {resolved}")
-
-
-def _has_silero_pkg() -> bool:
-    """True when the silero-vad PyPI package (model bundled in wheel) is installed."""
-    import importlib.util
-
-    return importlib.util.find_spec("silero_vad") is not None
-
-
-def is_silero_cached() -> bool:
-    if _has_silero_pkg():
-        return True
-    torch_hub = MODELS_DIR / "torch" / "hub"
-    return any(torch_hub.glob("snakers4_silero-vad*")) if torch_hub.exists() else False
-
-
-def _ms_model_path(org, name):
-    """Return the first existing ModelScope cache path, or the default.
-
-    Layouts by SDK version: {org}/{name} = <=1.37 with explicit cache_dir;
-    models/{org}/{name} = 1.34~1.37 env-default cache, which >=1.38 keeps
-    reusing as legacy even when cache_dir is passed (dots in names written
-    as ___ by old SDKs); hub trees = older SDKs; models/{org}--{name}/
-    snapshots/{revision} = >=1.38 fresh cache.
-    """
-    ms_root = MODELS_DIR / "modelscope"
-    for sub in (
-        ms_root / org / name,
-        ms_root / "models" / org / name,
-        ms_root / "models" / org / name.replace(".", "___"),
-        ms_root / "hub" / "models" / org / name,
-        ms_root / "hub" / org / name,
-    ):
-        if sub.exists():
-            return sub
-    snap_root = ms_root / "models" / f"{org}--{name}" / "snapshots"
-    if snap_root.is_dir():
-        snaps = sorted(d for d in snap_root.iterdir() if d.is_dir())
-        if snaps:
-            return snaps[-1]
-    return ms_root / org / name
-
-
-def _hf_repo_complete(org: str, name: str, min_bytes: int = 50_000_000) -> bool:
-    """True if a HuggingFace repo cache exists AND finished downloading.
-
-    A killed/aborted download leaves snapshot entries pointing at missing blobs
-    (broken symlinks) or '.incomplete' blobs; treating that as cached makes the
-    model load hang. Validate a snapshot where every file resolves (stat follows
-    symlinks; a broken link raises) and the resolved bytes are substantial. This
-    ignores orphan '.incomplete' blobs left behind by an earlier interrupted run.
-    """
-    snap_root = MODELS_DIR / "huggingface" / "hub" / f"models--{org}--{name}" / "snapshots"
-    if not snap_root.exists():
-        return False
-    for snap in snap_root.iterdir():
-        if not snap.is_dir():
-            continue
-        total = 0
-        broken = False
-        for f in snap.rglob("*"):
-            if f.is_dir():
-                continue
-            try:
-                total += f.stat().st_size
-            except OSError:
-                broken = True
-                break
-        if not broken and total >= min_bytes:
-            return True
-    return False
-
-
-def is_asr_cached(engine_type, model_size="medium", hub="ms") -> bool:
-    if engine_type == "funasr" or engine_type in FUNASR_LEGACY_ENGINE_ALIASES:
-        model_key = (
-            FUNASR_LEGACY_ENGINE_ALIASES[engine_type]
-            if engine_type in FUNASR_LEGACY_ENGINE_ALIASES
-            else normalize_funasr_model_key(model_size)
-        )
-        # Accept cache from either hub to avoid redundant downloads; the repo
-        # namespace can differ between ModelScope and HuggingFace (SenseVoice).
-        ms_org, ms_name = funasr_model_id(model_key, "ms").split("/")
-        hf_org, hf_name = funasr_model_id(model_key, "hf").split("/")
-        if not (
-            _ms_model_path(ms_org, ms_name).exists()
-            or _hf_repo_complete(hf_org, hf_name)
-        ):
-            return False
-        # Nano's Qwen3-0.6B weights download separately; require them so the
-        # download flow (not the deadline-bound worker) pulls them up-front.
-        if funasr_profile(model_key)["family"] == "funasr-nano":
-            model_dir = get_local_model_path(engine_type, hub, funasr_model=model_size)
-            if not model_dir or not qwen_weights_present(model_dir):
-                return False
-        return True
-    if engine_type == "anime-whisper":
-        # HF-only (not published to ModelScope). Check that snapshots dir actually
-        # contains weight files; an .incomplete blob means a prior run aborted mid-download.
-        model_id = ASR_MODEL_IDS[engine_type]
-        org, name = model_id.split("/")
-        snap_root = (
-            MODELS_DIR / "huggingface" / "hub" / f"models--{org}--{name}" / "snapshots"
-        )
-        if not snap_root.exists():
-            return False
-        for snap in snap_root.iterdir():
-            if not snap.is_dir():
-                continue
-            has_weights = any(
-                (snap / fn).exists()
-                for fn in ("model.safetensors", "pytorch_model.bin")
-            )
-            has_config = (snap / "config.json").exists()
-            if has_weights and has_config:
-                return True
-        return False
-    elif engine_type == "whisper":
-        if model_size not in _WHISPER_SIZES:
-            return resolve_custom_whisper_model(model_size) is not None
-        min_bytes = int(
-            _MODEL_SIZE_BYTES.get(f"whisper-{model_size}", 50_000_000) * 0.5
-        )
-        return _hf_repo_complete(
-            "Systran", f"faster-whisper-{model_size}", min_bytes=min_bytes
-        )
-    return True
 
 
 def get_missing_models(engine, model_size, hub) -> list:
@@ -379,49 +182,6 @@ def get_missing_models(engine, model_size, hub) -> list:
             }
         )
     return missing
-
-
-def get_local_model_path(engine_type, hub="ms", funasr_model: str | None = None):
-    """Return local snapshot path if model is cached, else None.
-
-    Checks the preferred hub first, then falls back to the other hub.
-    """
-    if engine_type == "funasr" or engine_type in FUNASR_LEGACY_ENGINE_ALIASES:
-        model_key = (
-            FUNASR_LEGACY_ENGINE_ALIASES[engine_type]
-            if engine_type in FUNASR_LEGACY_ENGINE_ALIASES
-            else normalize_funasr_model_key(funasr_model)
-        )
-        ms_org, ms_name = funasr_model_id(model_key, "ms").split("/")
-        hf_org, hf_name = funasr_model_id(model_key, "hf").split("/")
-    elif engine_type in ASR_MODEL_IDS:
-        ms_org, ms_name = asr_model_id(engine_type, "ms").split("/")
-        hf_org, hf_name = asr_model_id(engine_type, "hf").split("/")
-    else:
-        return None
-
-    def _try_ms():
-        local = _ms_model_path(ms_org, ms_name)
-        return str(local) if local.exists() else None
-
-    def _try_hf():
-        snap_dir = (
-            MODELS_DIR
-            / "huggingface"
-            / "hub"
-            / f"models--{hf_org}--{hf_name}"
-            / "snapshots"
-        )
-        if snap_dir.exists():
-            snaps = sorted(snap_dir.iterdir())
-            if snaps:
-                return str(snaps[-1])
-        return None
-
-    if hub == "ms":
-        return _try_ms() or _try_hf()
-    else:
-        return _try_hf() or _try_ms()
 
 
 def download_silero(proxy: str = "system"):
@@ -472,18 +232,6 @@ def _load_silero_relaxed_ssl():
         )
     finally:
         ssl._create_default_https_context = original
-
-
-def qwen_weights_present(model_dir) -> bool:
-    """Whether a nano model's embedded Qwen3-0.6B weights are in place.
-
-    Nano repos ship the Qwen3-0.6B config but not its weights. A variant without
-    the subdir needs no Qwen weights, so absence of the subdir counts as present.
-    """
-    qwen_dir = Path(model_dir) / "Qwen3-0.6B"
-    if not qwen_dir.is_dir():
-        return True
-    return any(f.suffix in (".safetensors", ".bin") for f in qwen_dir.iterdir())
 
 
 def ensure_qwen_weights(model_dir, hub: str = "ms") -> None:
