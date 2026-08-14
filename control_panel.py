@@ -41,33 +41,15 @@ from model_manager import (
     format_size,
     get_cache_entries,
     list_local_faster_whisper_models,
-    migrate_funasr_settings,
     normalize_funasr_model_key,
     resolve_custom_whisper_model,
 )
 from model_registry import WHISPER_SIZES
 from i18n import t, LANGUAGES
 from subtitle_settings import SubtitleSettingsWidget
-from settings_store import SettingsStore, load_settings_from, save_settings_to
+from settings_store import SETTINGS_FILE, SettingsStore
 
 log = logging.getLogger("LiveTranslate.Panel")
-
-SETTINGS_FILE = Path(__file__).parent / "user_settings.json"
-
-
-# Legacy module-level helpers (still used by main.py and dialogs.py).
-# ControlPanel itself goes through SettingsStore.
-
-def _load_saved_settings() -> dict | None:
-    data = load_settings_from(SETTINGS_FILE)
-    if data is not None:
-        migrate_funasr_settings(data)
-        log.info(f"Loaded saved settings from {SETTINGS_FILE}")
-    return data
-
-
-def _save_settings(settings: dict):
-    save_settings_to(SETTINGS_FILE, settings)
 
 
 class ControlPanel(QWidget):
@@ -1314,7 +1296,8 @@ class ControlPanel(QWidget):
         self._bench_btn.setText(t("testing"))
         self._bench_output.clear()
 
-        from translator import DEFAULT_PROMPT, LANGUAGE_DISPLAY
+        from i18n import LANGUAGE_DISPLAY
+        from translator import DEFAULT_PROMPT
 
         src = LANGUAGE_DISPLAY.get(source_lang, source_lang)
         tgt = LANGUAGE_DISPLAY.get(target_lang, target_lang)

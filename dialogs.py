@@ -28,11 +28,9 @@ from PyQt6.QtWidgets import (
 
 from model_manager import download_asr, download_silero
 from i18n import t, get_lang
+from settings_store import save_user_settings
 
 log = logging.getLogger("LiveTranslate.Dialogs")
-
-SETTINGS_FILE = None  # set by control_panel on import
-_save_settings = None  # set by control_panel on import
 
 
 class _LogCapture(logging.Handler):
@@ -297,8 +295,6 @@ class SetupWizardDialog(QDialog):
 
         self._append_log(f"\n{t('download_complete')}")
         hub = "ms" if self._hub_combo.currentIndex() == 0 else "hf"
-        from control_panel import _save_settings
-
         settings = {
             "hub": hub,
             "download_proxy": self._proxy,
@@ -314,7 +310,7 @@ class SetupWizardDialog(QDialog):
             "asr_language": "auto",
             "target_language": "zh",
         }
-        _save_settings(settings)
+        save_user_settings(settings)
         QTimer.singleShot(500, self.accept)
 
 

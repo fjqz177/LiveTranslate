@@ -5,39 +5,9 @@ import time
 import httpx
 from openai import OpenAI
 
-log = logging.getLogger("LiveTranslate.TL")
+from i18n import LANGUAGE_DISPLAY
 
-LANGUAGE_DISPLAY = {
-    "en": "English",
-    "ja": "Japanese",
-    "zh": "Chinese",
-    "ko": "Korean",
-    "fr": "French",
-    "de": "German",
-    "es": "Spanish",
-    "ru": "Russian",
-    "pt": "Portuguese",
-    "it": "Italian",
-    "nl": "Dutch",
-    "pl": "Polish",
-    "tr": "Turkish",
-    "ar": "Arabic",
-    "th": "Thai",
-    "vi": "Vietnamese",
-    "id": "Indonesian",
-    "ms": "Malay",
-    "hi": "Hindi",
-    "uk": "Ukrainian",
-    "cs": "Czech",
-    "ro": "Romanian",
-    "el": "Greek",
-    "hu": "Hungarian",
-    "sv": "Swedish",
-    "da": "Danish",
-    "fi": "Finnish",
-    "no": "Norwegian",
-    "he": "Hebrew",
-}
+log = logging.getLogger("LiveTranslate.TL")
 
 DEFAULT_PROMPT = (
     "You are a real-time subtitle translator. Translate {source_lang} into {target_lang}.\n"

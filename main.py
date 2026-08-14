@@ -58,12 +58,8 @@ from PyQt6.QtCore import QTimer, Qt
 from subtitle_overlay import SubtitleOverlay
 from subtitle_window import SubtitleWindow
 from log_window import LogWindow
-from control_panel import (
-    ControlPanel,
-    SETTINGS_FILE,
-    _load_saved_settings,
-    _save_settings,
-)
+from control_panel import ControlPanel
+from settings_store import SETTINGS_FILE, load_user_settings, save_user_settings
 from dialogs import (
     SetupWizardDialog,
     ModelDownloadDialog,
@@ -725,7 +721,7 @@ def main():
     config.setdefault("asr", {})
     config["asr"].setdefault("asr_engine", "funasr")
     config["asr"].setdefault("funasr_model", DEFAULT_FUNASR_MODEL)
-    saved = _load_saved_settings()
+    saved = load_user_settings()
     migrate_funasr_settings(saved)
 
     # Warn when the installed torch build does not match the recorded
@@ -781,7 +777,7 @@ def main():
         wizard = SetupWizardDialog()
         if wizard.exec() != QDialog.DialogCode.Accepted:
             sys.exit(0)
-        saved = _load_saved_settings()
+        saved = load_user_settings()
         log.info("Setup wizard completed")
 
         # Prompt user to configure translation API
@@ -806,7 +802,7 @@ def main():
             if data.get("api_key"):
                 saved["models"] = [data]
                 saved["active_model"] = 0
-                _save_settings(saved)
+                save_user_settings(saved)
                 log.info(f"Translation API configured: {data['name']}")
         # If user skips, ControlPanel will create default placeholder from config.yaml
 

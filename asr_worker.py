@@ -153,6 +153,15 @@ def handle_message(engine, msg: dict) -> dict:
         engine.set_input_padding(payload.get("pad_seconds"))
         return ok_response(msg_id, "ack")
     raise ValueError(f"Unknown ASR worker command: {msg_type}")
+
+
+def _release_gpu_memory():
+    """Free GPU cache after an inference-heavy command.
+
+    Runs in the worker process after each transcribe. Best effort: CPU-only
+    installs skip the CUDA path and failures are never fatal. (This block
+    previously sat unreachably after `raise ValueError` in handle_message.)
+    """
     gc.collect()
     try:
         import torch
@@ -233,6 +242,8 @@ def worker_main(conn, config: dict):
                 conn.send(error_response(msg_id, exc, recoverable=True))
                 continue
             conn.send(response)
+            if msg_type == "transcribe":
+                _release_gpu_memory()
             if msg_type == "shutdown":
                 break
     finally:

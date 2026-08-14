@@ -38,6 +38,30 @@ def save_settings_to(path: Path, settings: dict):
         log.warning(f"Failed to save settings to {path}: {e}")
 
 
+# Canonical location of the user settings file. This constant replaces the
+# per-module SETTINGS_FILE definitions that used to live in control_panel.
+SETTINGS_FILE = Path(__file__).parent / "user_settings.json"
+
+
+def load_user_settings() -> dict | None:
+    """Load user_settings.json with legacy funasr settings migration applied.
+
+    Returns None when the file is missing or unreadable. Entry points
+    (main.py, dialogs.py) use this instead of reaching into control_panel's
+    module-level helpers.
+    """
+    data = load_settings_from(SETTINGS_FILE)
+    if data is not None:
+        migrate_funasr_settings(data)
+        log.info(f"Loaded saved settings from {SETTINGS_FILE}")
+    return data
+
+
+def save_user_settings(settings: dict):
+    """Persist the user settings dict atomically to user_settings.json."""
+    save_settings_to(SETTINGS_FILE, settings)
+
+
 class SettingsStore(QObject):
     """Owns the user settings dict and its persistence."""
 
