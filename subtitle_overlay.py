@@ -26,175 +26,13 @@ from PyQt6.QtWidgets import (
 _GWL_EXSTYLE = -20
 _WS_EX_TRANSPARENT = 0x20
 
-DEFAULT_STYLE = {
-    "preset": "default",
-    "bg_color": "#000000",
-    "bg_opacity": 240,
-    "header_color": "#1a1a2e",
-    "header_opacity": 230,
-    "border_radius": 8,
-    "original_font_family": "Microsoft YaHei",
-    "translation_font_family": "Microsoft YaHei",
-    "original_font_size": 11,
-    "translation_font_size": 14,
-    "original_color": "#cccccc",
-    "translation_color": "#ffffff",
-    "timestamp_color": "#888899",
-    "window_opacity": 95,
-}
-
-_BASE = DEFAULT_STYLE
-
-STYLE_PRESETS = {
-    "default": dict(_BASE),
-    "transparent": {
-        **_BASE,
-        "preset": "transparent",
-        "bg_opacity": 120,
-        "header_opacity": 120,
-        "window_opacity": 70,
-    },
-    "compact": {
-        **_BASE,
-        "preset": "compact",
-        "original_font_size": 9,
-        "translation_font_size": 11,
-    },
-    "light": {
-        **_BASE,
-        "preset": "light",
-        "bg_color": "#e8e8f0",
-        "bg_opacity": 230,
-        "header_color": "#c8c8d8",
-        "header_opacity": 220,
-        "original_color": "#333333",
-        "translation_color": "#111111",
-        "timestamp_color": "#666688",
-    },
-    "dracula": {
-        **_BASE,
-        "preset": "dracula",
-        "bg_color": "#282a36",
-        "bg_opacity": 235,
-        "header_color": "#44475a",
-        "header_opacity": 230,
-        "original_color": "#f8f8f2",
-        "translation_color": "#f8f8f2",
-        "timestamp_color": "#6272a4",
-    },
-    "nord": {
-        **_BASE,
-        "preset": "nord",
-        "bg_color": "#2e3440",
-        "bg_opacity": 235,
-        "header_color": "#3b4252",
-        "header_opacity": 230,
-        "original_color": "#d8dee9",
-        "translation_color": "#eceff4",
-        "timestamp_color": "#4c566a",
-    },
-    "monokai": {
-        **_BASE,
-        "preset": "monokai",
-        "bg_color": "#272822",
-        "bg_opacity": 235,
-        "header_color": "#3e3d32",
-        "header_opacity": 230,
-        "original_color": "#f8f8f2",
-        "translation_color": "#f8f8f2",
-        "timestamp_color": "#75715e",
-    },
-    "solarized": {
-        **_BASE,
-        "preset": "solarized",
-        "bg_color": "#002b36",
-        "bg_opacity": 235,
-        "header_color": "#073642",
-        "header_opacity": 230,
-        "original_color": "#839496",
-        "translation_color": "#eee8d5",
-        "timestamp_color": "#586e75",
-    },
-    "gruvbox": {
-        **_BASE,
-        "preset": "gruvbox",
-        "bg_color": "#282828",
-        "bg_opacity": 235,
-        "header_color": "#3c3836",
-        "header_opacity": 230,
-        "original_color": "#ebdbb2",
-        "translation_color": "#fbf1c7",
-        "timestamp_color": "#928374",
-    },
-    "tokyo_night": {
-        **_BASE,
-        "preset": "tokyo_night",
-        "bg_color": "#1a1b26",
-        "bg_opacity": 235,
-        "header_color": "#24283b",
-        "header_opacity": 230,
-        "original_color": "#a9b1d6",
-        "translation_color": "#c0caf5",
-        "timestamp_color": "#565f89",
-    },
-    "catppuccin": {
-        **_BASE,
-        "preset": "catppuccin",
-        "bg_color": "#1e1e2e",
-        "bg_opacity": 235,
-        "header_color": "#313244",
-        "header_opacity": 230,
-        "original_color": "#cdd6f4",
-        "translation_color": "#cdd6f4",
-        "timestamp_color": "#6c7086",
-    },
-    "one_dark": {
-        **_BASE,
-        "preset": "one_dark",
-        "bg_color": "#282c34",
-        "bg_opacity": 235,
-        "header_color": "#3e4452",
-        "header_opacity": 230,
-        "original_color": "#abb2bf",
-        "translation_color": "#e5c07b",
-        "timestamp_color": "#636d83",
-    },
-    "everforest": {
-        **_BASE,
-        "preset": "everforest",
-        "bg_color": "#2d353b",
-        "bg_opacity": 235,
-        "header_color": "#343f44",
-        "header_opacity": 230,
-        "original_color": "#d3c6aa",
-        "translation_color": "#d3c6aa",
-        "timestamp_color": "#859289",
-    },
-    "kanagawa": {
-        **_BASE,
-        "preset": "kanagawa",
-        "bg_color": "#1f1f28",
-        "bg_opacity": 235,
-        "header_color": "#2a2a37",
-        "header_opacity": 230,
-        "original_color": "#dcd7ba",
-        "translation_color": "#dcd7ba",
-        "timestamp_color": "#54546d",
-    },
-}
-
-
-def _hex_to_rgba(hex_color: str, opacity: int) -> str:
-    hex_color = hex_color.lstrip("#")
-    r, g, b = int(hex_color[0:2], 16), int(hex_color[2:4], 16), int(hex_color[4:6], 16)
-    return f"rgba({r},{g},{b},{opacity})"
+# Theme data lives in theme.py (single source of truth). DEFAULT_STYLE is
+# re-exported here for backward compatibility with existing importers.
+from theme import DEFAULT_STYLE, hex_to_rgba, migrate_style  # noqa: E402
 
 
 class ChatMessage(QWidget):
     """Single chat message widget with original + async translation."""
-
-    _current_style = DEFAULT_STYLE
-    _compact_mode = False
 
     def __init__(
         self,
@@ -203,6 +41,8 @@ class ChatMessage(QWidget):
         original: str,
         source_lang: str,
         asr_ms: float,
+        style: dict | None = None,
+        compact: bool = False,
         parent=None,
     ):
         super().__init__(parent)
@@ -213,11 +53,13 @@ class ChatMessage(QWidget):
         self._source_lang = source_lang
         self._asr_ms = asr_ms
         self._translate_ms = 0.0
+        self._style = dict(style) if style else dict(DEFAULT_STYLE)
+        self._compact = compact
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(8, 4, 8, 4)
         self._layout.setSpacing(2)
 
-        s = self._current_style
+        s = self._style
         self._header_label = QLabel(self._build_header_html(s))
         self._header_label.setFont(
             QFont(s["original_font_family"], s["original_font_size"])
@@ -239,7 +81,7 @@ class ChatMessage(QWidget):
         self._layout.addWidget(self._trans_label)
 
     def _build_header_html(self, s):
-        if self._compact_mode:
+        if self._compact:
             return (
                 f'<span style="color:#6cf;">[{self._source_lang}]</span> '
                 f'<span style="color:{s["original_color"]};">{_escape(self._original)}</span>'
@@ -268,7 +110,7 @@ class ChatMessage(QWidget):
         if text is None:
             return
         self._pending_streaming = None
-        s = self._current_style
+        s = self._style
         self._trans_label.setText(
             f'<span style="color:{s["translation_color"]};">&gt; {_escape(text)}</span>'
         )
@@ -280,9 +122,9 @@ class ChatMessage(QWidget):
         if hasattr(self, "_streaming_timer"):
             self._streaming_timer.stop()
             self._pending_streaming = None
-        s = self._current_style
+        s = self._style
         if translated:
-            if self._compact_mode:
+            if self._compact:
                 self._trans_label.setText(
                     f'<span style="color:{s["translation_color"]};">&gt; {_escape(translated)}</span>'
                 )
@@ -297,6 +139,7 @@ class ChatMessage(QWidget):
             )
 
     def apply_style(self, s: dict):
+        self._style = dict(s)
         self._header_label.setText(self._build_header_html(s))
         self._header_label.setFont(
             QFont(s["original_font_family"], s["original_font_size"])
@@ -305,7 +148,7 @@ class ChatMessage(QWidget):
             QFont(s["translation_font_family"], s["translation_font_size"])
         )
         if self._translated:
-            if self._compact_mode:
+            if self._compact:
                 self._trans_label.setText(
                     f'<span style="color:{s["translation_color"]};">&gt; {_escape(self._translated)}</span>'
                 )
@@ -314,6 +157,10 @@ class ChatMessage(QWidget):
                     f'<span style="color:{s["translation_color"]};">&gt; {_escape(self._translated)}</span> '
                     f'<span style="color:#db8; font-size:9pt;">TL {self._translate_ms:.0f}ms</span>'
                 )
+
+    def set_compact(self, compact: bool):
+        self._compact = bool(compact)
+        self.apply_style(self._style)
 
     def contextMenuEvent(self, event):
         menu = QMenu(self)
@@ -911,6 +758,9 @@ class SubtitleOverlay(QWidget):
         self._click_through = False
         self._height_before_compact = None
         self._mode_anim = None
+        # Per-overlay theme state (was ChatMessage class state before)
+        self._style = dict(DEFAULT_STYLE)
+        self._compact_mode = False
         self._pos_save_timer = QTimer(self)
         self._pos_save_timer.setSingleShot(True)
         self._pos_save_timer.setInterval(500)
@@ -1096,10 +946,9 @@ class SubtitleOverlay(QWidget):
     def _on_mode_changed(self, mode: str):
         compact = mode == "compact"
         self._monitor.setVisible(not compact)
-        ChatMessage._compact_mode = compact
-        s = ChatMessage._current_style
+        self._compact_mode = compact
         for msg in self._messages.values():
-            msg.apply_style(s)
+            msg.set_compact(compact)
         self.mode_changed.emit(mode)
 
         # Animate window height
@@ -1146,7 +995,15 @@ class SubtitleOverlay(QWidget):
 
     @pyqtSlot(int, str, str, str, float)
     def _on_add_message(self, msg_id, timestamp, original, source_lang, asr_ms):
-        msg = ChatMessage(msg_id, timestamp, original, source_lang, asr_ms)
+        msg = ChatMessage(
+            msg_id,
+            timestamp,
+            original,
+            source_lang,
+            asr_ms,
+            style=self._style,
+            compact=self._compact_mode,
+        )
         self._messages[msg_id] = msg
         self._msg_layout.addWidget(msg)
 
@@ -1184,23 +1041,19 @@ class SubtitleOverlay(QWidget):
         sb.setValue(sb.maximum())
 
     def apply_style(self, style: dict):
-        s = {**DEFAULT_STYLE, **style}
-        # Migrate old single font_family to split fields
-        if "font_family" in s and "original_font_family" not in style:
-            s["original_font_family"] = s["font_family"]
-            s["translation_font_family"] = s["font_family"]
+        s = migrate_style(style)
         # Container background
-        bg_rgba = _hex_to_rgba(s["bg_color"], s["bg_opacity"])
+        bg_rgba = hex_to_rgba(s["bg_color"], s["bg_opacity"])
         self._container.setStyleSheet(
             f"background-color: {bg_rgba}; border-radius: {s['border_radius']}px;"
         )
         # Header background
-        hdr_rgba = _hex_to_rgba(s["header_color"], s["header_opacity"])
+        hdr_rgba = hex_to_rgba(s["header_color"], s["header_opacity"])
         self._handle.setStyleSheet(f"background: {hdr_rgba}; border-radius: 4px;")
         # Window opacity
         self.setWindowOpacity(s["window_opacity"] / 100.0)
         # Update all existing messages
-        ChatMessage._current_style = s
+        self._style = s
         for msg in self._messages.values():
             msg.apply_style(s)
 

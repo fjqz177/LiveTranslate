@@ -14,6 +14,8 @@ from pathlib import Path
 
 import json
 
+from theme import hex_to_rgba
+
 from PyQt6.QtCore import (
     Qt, QPoint, QRect, pyqtSignal, pyqtSlot, pyqtProperty,
     QPropertyAnimation, QParallelAnimationGroup, QEasingCurve, QTimer,
@@ -107,14 +109,6 @@ def _merge_settings(base, override):
         else:
             result[k] = v
     return result
-
-
-def _hex_to_rgba(hex_color: str, opacity: int) -> str:
-    hex_color = hex_color.lstrip("#")
-    r = int(hex_color[0:2], 16)
-    g = int(hex_color[2:4], 16)
-    b = int(hex_color[4:6], 16)
-    return f"rgba({r},{g},{b},{opacity})"
 
 
 class _SubtitleTextWidget(QWidget):
@@ -616,7 +610,7 @@ class SubtitleWindow(QWidget):
             if opacity == 0:
                 self._content.setStyleSheet("background: transparent;")
             else:
-                rgba = _hex_to_rgba(color, opacity)
+                rgba = hex_to_rgba(color, opacity)
                 radius = s.get("border_radius", 8)
                 self._content.setStyleSheet(f"background: {rgba}; border-radius: {radius}px;")
         self.update()

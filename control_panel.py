@@ -615,7 +615,7 @@ class ControlPanel(QWidget):
     # ── Style Tab ──
 
     def _create_style_tab(self):
-        from subtitle_overlay import DEFAULT_STYLE
+        from theme import DEFAULT_STYLE, PRESET_NAMES
 
         widget = QWidget()
         layout = QVBoxLayout(widget)
@@ -625,22 +625,10 @@ class ControlPanel(QWidget):
         preset_group = QGroupBox(t("group_preset"))
         preset_layout = QHBoxLayout(preset_group)
         self._style_preset = QComboBox()
-        preset_names = [
-            ("default", t("preset_default")),
-            ("transparent", t("preset_transparent")),
-            ("compact", t("preset_compact")),
-            ("light", t("preset_light")),
-            ("dracula", t("preset_dracula")),
-            ("nord", t("preset_nord")),
-            ("monokai", t("preset_monokai")),
-            ("solarized", t("preset_solarized")),
-            ("gruvbox", t("preset_gruvbox")),
-            ("tokyo_night", t("preset_tokyo_night")),
-            ("catppuccin", t("preset_catppuccin")),
-            ("one_dark", t("preset_one_dark")),
-            ("everforest", t("preset_everforest")),
-            ("kanagawa", t("preset_kanagawa")),
-            ("custom", t("preset_custom")),
+        # Preset list is derived from the theme registry (single source of
+        # truth); the display label comes from a per-preset i18n key.
+        preset_names = [(k, t(f"preset_{k}")) for k in PRESET_NAMES] + [
+            ("custom", t("preset_custom"))
         ]
         self._preset_keys = [k for k, _ in preset_names]
         for _, label in preset_names:
@@ -649,7 +637,7 @@ class ControlPanel(QWidget):
         if current_preset in self._preset_keys:
             self._style_preset.setCurrentIndex(self._preset_keys.index(current_preset))
         else:
-            self._style_preset.setCurrentIndex(5)  # custom
+            self._style_preset.setCurrentIndex(len(self._preset_keys) - 1)  # custom
         self._style_preset.currentIndexChanged.connect(self._on_preset_changed)
         preset_layout.addWidget(self._style_preset, 1)
         reset_btn = QPushButton(t("btn_reset_style"))
@@ -881,7 +869,7 @@ class ControlPanel(QWidget):
         self._window_opacity.setValue(s["window_opacity"])
 
     def _on_preset_changed(self, index):
-        from subtitle_overlay import STYLE_PRESETS
+        from theme import STYLE_PRESETS
 
         key = self._preset_keys[index]
         if key == "custom":
@@ -904,7 +892,7 @@ class ControlPanel(QWidget):
         self._auto_save()
 
     def _reset_style(self):
-        from subtitle_overlay import DEFAULT_STYLE
+        from theme import DEFAULT_STYLE
 
         self._style_preset.blockSignals(True)
         self._style_preset.setCurrentIndex(0)  # default
