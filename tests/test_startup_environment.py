@@ -49,12 +49,18 @@ def test_updater_syncs_with_uv():
 
 def test_portable_launcher_uses_bundled_uv_and_repairs_interrupted_bootstraps():
     # The ready marker gates launch, and bootstrap re-runs uv sync (idempotent)
-    # whenever the marker is missing.
+    # whenever the marker is missing. Launcher scripts live as template files
+    # (release_templates/*.tpl) that the builder injects into the zip.
+    start_tpl = _read("release_templates/start.bat.tpl")
+    bootstrap_tpl = _read("release_templates/bootstrap.ps1.tpl")
     builder = _read("build_release.ps1")
-    assert "tools\\uv.exe" in builder
-    assert "uv sync" in builder
-    assert ".venv\\.livetranslate-ready" in builder
-    assert builder.rindex("set-content -literalpath $ready") > builder.rindex("uv sync")
+    assert "tools\\uv.exe" in start_tpl
+    assert "uv sync" in bootstrap_tpl
+    assert ".venv\\.livetranslate-ready" in start_tpl
+    assert bootstrap_tpl.rindex("set-content -literalpath $ready") > bootstrap_tpl.rindex("uv sync")
+    # Builder consumes the templates instead of embedding the scripts
+    assert "release_templates" in builder
+    assert "get-content -raw" in builder
 
 
 def test_launcher_preserves_the_installed_torch_variant():
@@ -82,9 +88,20 @@ def test_updater_keeps_variant_and_avoids_lock_conflicts():
 
 
 def test_portable_launcher_records_and_replays_torch_variant():
+    start_tpl = _read("release_templates/start.bat.tpl")
+    bootstrap_tpl = _read("release_templates/bootstrap.ps1.tpl")
+    assert ".venv\\.torch-index" in bootstrap_tpl
+    assert "pytorch=https://download.pytorch.org/whl/%torchidx%" in start_tpl
+    assert bootstrap_tpl.rindex("set-content -literalpath $ready") > bootstrap_tpl.rindex(".torch-index")
+
+
+def test_bootstrap_ready_marker_is_stamped_with_build_sha():
+    # The builder injects the commit sha into the ready marker so a code /
+    # environment mismatch from a zip-overwrite upgrade is detectable.
+    template = _read("release_templates/bootstrap.ps1.tpl")
     builder = _read("build_release.ps1")
-    assert ".venv\\.torch-index" in builder
-    assert builder.rindex("set-content -literalpath $ready") > builder.rindex(".torch-index")
+    assert "__expected_sha__" in template  # _read lowercases content
+    assert '$bootstrap.replace("__expected_sha__", $sha)' in builder
     assert "tools\\uv.exe run --all-groups --index" in builder
 
 

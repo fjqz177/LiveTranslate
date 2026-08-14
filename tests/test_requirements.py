@@ -31,7 +31,14 @@ def test_numpy_numba_versions_support_python_312_resolution():
 def test_install_entrypoints_sync_dependencies_via_uv(path: str):
     installer = Path(path).read_text(encoding="utf-8").lower()
 
-    # update.bat addresses uv as %uvcmd% (PATH or the .\tools copy)
+    # update.bat addresses uv as %uvcmd% (PATH or the .\tools copy); the
+    # release builder delegates its `uv sync` to the bootstrap template.
+    if path == "build_release.ps1":
+        bootstrap = Path("release_templates/bootstrap.ps1.tpl").read_text(
+            encoding="utf-8"
+        ).lower()
+        assert "uv sync" in bootstrap
+        return
     assert "uv sync" in installer or "%uvcmd% sync" in installer
     assert "-r requirements.txt" not in installer
 

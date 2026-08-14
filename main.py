@@ -40,6 +40,7 @@ from vad_processor import VADProcessor
 from asr_controller import AsrController
 from pipeline import Pipeline
 from app_shell import build_tray_shell
+from torch_env import check_variant
 from translator import Translator
 from transcript_writer import TranscriptWriter
 
@@ -726,6 +727,18 @@ def main():
     config["asr"].setdefault("funasr_model", DEFAULT_FUNASR_MODEL)
     saved = _load_saved_settings()
     migrate_funasr_settings(saved)
+
+    # Warn when the installed torch build does not match the recorded
+    # variant: a stray `uv run`/`uv sync` without the index flag silently
+    # reinstalls torch and changes the variant.
+    recorded_variant, installed_cuda, variant_ok = check_variant()
+    if not variant_ok:
+        log.warning(
+            f"torch variant mismatch: recorded='{recorded_variant}', "
+            f"installed cuda={installed_cuda}. Re-run install.bat/update.bat "
+            f"or `uv sync --index pytorch=https://download.pytorch.org/whl/<variant>` "
+            f"to restore the recorded variant."
+        )
 
     # Log actual effective config
     _asr_eng = (saved or {}).get("asr_engine", config["asr"].get("asr_engine", "funasr"))
