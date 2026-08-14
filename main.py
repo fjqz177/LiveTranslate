@@ -74,6 +74,7 @@ from dialogs import (
     _ModelLoadDialog,
 )
 from i18n import t, set_lang, LANGUAGES, COMMON_LANG_CODES
+from hotkeys import HotkeyManager, HotkeyEventFilter, MOD_CONTROL, MOD_ALT
 
 
 def setup_logging():
@@ -1754,7 +1755,31 @@ def main():
     # --- Quit ---
     quit_action = QAction(t("quit"))
 
+    hotkeys = HotkeyManager()
+    app.installNativeEventFilter(HotkeyEventFilter(hotkeys))
+
+    def _register_hotkeys():
+        # Ctrl+Alt+P pause/resume, H overlay, S subtitle window, C clear
+        hotkeys.register("pause", MOD_CONTROL | MOD_ALT, ord("P"))
+        hotkeys.register("overlay", MOD_CONTROL | MOD_ALT, ord("H"))
+        hotkeys.register("subtitle", MOD_CONTROL | MOD_ALT, ord("S"))
+        hotkeys.register("clear", MOD_CONTROL | MOD_ALT, ord("C"))
+
+    def _on_hotkey(name):
+        if name == "pause":
+            on_toggle_pause()
+        elif name == "overlay":
+            on_toggle_overlay()
+        elif name == "subtitle":
+            subwin_toggle_action.setChecked(not subwin_toggle_action.isChecked())
+        elif name == "clear":
+            overlay.clear()
+
+    hotkeys.triggered.connect(_on_hotkey)
+    QTimer.singleShot(500, _register_hotkeys)
+
     def on_quit():
+        hotkeys.unregister_all()
         live_trans.stop()
         app.quit()
 
