@@ -14,10 +14,20 @@ def test_funasr_uses_published_dependency_metadata():
     """Install a current FunASR normally instead of copying its dependencies."""
     deps = _pyproject()
 
-    assert "funasr>=1.3.28" in deps
+    assert "funasr==1.4.1" in deps
     assert "hydra-core>=1.3.2" in deps
     assert "soundfile>=0.12.1" in deps
     assert "editdistance-s" not in deps
+
+
+def test_critical_dependency_pins():
+    """torch/torchaudio stay a matched pair; major-version drift is blocked."""
+    deps = _pyproject()
+
+    assert "torch==2.11.0" in deps
+    assert "torchaudio==2.11.0" in deps
+    assert "transformers>=5.0,<6" in deps
+    assert "openai>=1.40.0,<4" in deps
 
 
 def test_numpy_numba_versions_support_python_312_resolution():

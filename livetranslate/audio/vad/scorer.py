@@ -51,10 +51,10 @@ class SileroConfidenceScorer:
         # (the segmenter runs in the capture thread of the GUI process).
         torch.set_num_threads(1)
 
-        # Silero v5 ships its model inside the `silero-vad` PyPI package, so load
-        # it from there (zero network). Only fall back to the torch.hub cache
-        # (pinned branch -> offline when already cached) if the package is
-        # missing, since torch.hub otherwise probes/downloads from GitHub.
+        # silero-vad (6.x) ships the VAD model inside its wheel (torch JIT,
+        # zero network). Only fall back to the torch.hub cache (pinned branch
+        # -> offline when already cached) if the package is missing, since
+        # torch.hub otherwise probes/downloads from GitHub.
         try:
             from silero_vad import load_silero_vad
         except ImportError:
