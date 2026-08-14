@@ -58,7 +58,7 @@ from PyQt6.QtCore import QTimer, Qt
 from livetranslate.ui.overlay import SubtitleOverlay
 from livetranslate.ui.subtitle_window import SubtitleWindow
 from livetranslate.ui.log_window import LogWindow
-from control_panel import ControlPanel
+from livetranslate.ui.panel.panel import ControlPanel
 from livetranslate.core.settings import (
     SETTINGS_FILE,
     load_user_settings,
