@@ -97,7 +97,9 @@ class ChatMessage(QWidget):
         """Update translation label with partial streaming text (throttled)."""
         self._pending_streaming = partial_text
         if not hasattr(self, "_streaming_timer"):
-            self._streaming_timer = QTimer()
+            # Parented to self so it dies with the widget (no dangling timer
+            # firing on a deleted C++ object after clear() / message eviction).
+            self._streaming_timer = QTimer(self)
             self._streaming_timer.setSingleShot(True)
             self._streaming_timer.setInterval(50)
             self._streaming_timer.timeout.connect(self._flush_streaming)
@@ -293,11 +295,25 @@ class MonitorBar(QWidget):
 
         layout.addLayout(row1)
 
+        # Cost is shown in its own label so long counters can never push it
+        # out of view; the stats label must not drive the window width.
+        self._cost_label = QLabel()
+        self._cost_label.setFont(QFont("Consolas", 8))
+        self._cost_label.setStyleSheet("color: #fa5; background: transparent;")
+        self._cost_label.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        layout.addWidget(self._cost_label, 0, Qt.AlignmentFlag.AlignRight)
+
         self._stats_label = QLabel()
         self._stats_label.setFont(QFont("Consolas", 8))
         self._stats_label.setStyleSheet("color: #888; background: transparent;")
         self._stats_label.setTextFormat(Qt.TextFormat.RichText)
         self._stats_label.setWordWrap(True)
+        # Ignored horizontally: the label wraps instead of widening the window.
+        self._stats_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         layout.addWidget(self._stats_label)
 
         self._proc = psutil.Process(os.getpid())
@@ -311,6 +327,8 @@ class MonitorBar(QWidget):
         self._prompt_tokens = 0
         self._completion_tokens = 0
         self._cost = 0.0
+        self._last_stats_text = None
+        self._last_cost_text = None
 
         self._sys_timer = QTimer(self)
         self._sys_timer.timeout.connect(self._update_system)
@@ -360,9 +378,31 @@ class MonitorBar(QWidget):
             self._gpu_text = "N/A"
         self._refresh_stats()
 
+    @staticmethod
+    def _fmt_count(value: int) -> str:
+        """Compact token count: 1234 -> 1.2k, 1_500_000 -> 1.5M."""
+        if value >= 1_000_000:
+            return f"{value / 1_000_000:.1f}M"
+        if value >= 1_000:
+            return f"{value / 1_000:.1f}k"
+        return str(int(value))
+
+    @staticmethod
+    def _fmt_cost(value: float) -> str:
+        """Cost with adaptive precision so it stays short (<= 8 chars)."""
+        if value >= 10_000:
+            return f"{value:.0f}"
+        if value >= 1_000:
+            return f"{value:.1f}"
+        if value >= 100:
+            return f"{value:.2f}"
+        if value >= 1:
+            return f"{value:.3f}"
+        return f"{value:.4f}"
+
     def _refresh_stats(self):
         total = self._prompt_tokens + self._completion_tokens
-        tokens_str = f"{total / 1000:.1f}k" if total >= 1000 else str(total)
+        tokens_str = self._fmt_count(total)
         dev_str = ""
         if self._asr_device:
             dev_color = "#4ec9b0" if "cuda" in self._asr_device.lower() else "#dcdcaa"
@@ -370,12 +410,19 @@ class MonitorBar(QWidget):
                 f'<span style="color:{dev_color};">{self._asr_device}</span> '
                 f'<span style="color:#555;">|</span> '
             )
-        cost_str = ""
+        # Cost label: always rendered, even at 0, so its space is reserved and
+        # it can never be pushed out by growing counters.
+        from livetranslate.core.i18n import get_lang
+        symbol = "¥" if get_lang() == "zh" else "$"
         if self._cost > 0:
-            from livetranslate.core.i18n import get_lang
-            symbol = "¥" if get_lang() == "zh" else "$"
-            cost_str = f' <span style="color:#fa5;">{symbol}{self._cost:.4f}</span>'
-        self._stats_label.setText(
+            cost_text = f"{symbol}{self._fmt_cost(self._cost)}"
+        else:
+            cost_text = f"{symbol}0.0000"
+        if cost_text != self._last_cost_text:
+            self._last_cost_text = cost_text
+            self._cost_label.setText(cost_text)
+            self._cost_label.setToolTip(f"{symbol}{self._cost:.6f}")
+        stats_text = (
             f"{dev_str}"
             f'<span style="color:#6cf;">CPU</span> {self._cpu}% '
             f'<span style="color:#6cf;">RAM</span> {self._ram_mb:.0f}MB '
@@ -384,9 +431,13 @@ class MonitorBar(QWidget):
             f'<span style="color:#8b8;">ASR</span> {self._asr_count} '
             f'<span style="color:#db8;">TL</span> {self._tl_count} '
             f'<span style="color:#c9c;">Tok</span> {tokens_str} '
-            f'<span style="color:#666;">({self._prompt_tokens}\u2191{self._completion_tokens}\u2193)</span>'
-            f'{cost_str}'
+            f'<span style="color:#666;">({self._fmt_count(self._prompt_tokens)}'
+            f'\u2191{self._fmt_count(self._completion_tokens)}\u2193)</span>'
         )
+        # Skip the per-second relayout when nothing changed
+        if stats_text != self._last_stats_text:
+            self._last_stats_text = stats_text
+            self._stats_label.setText(stats_text)
 
 
 class _DragArea(QWidget):

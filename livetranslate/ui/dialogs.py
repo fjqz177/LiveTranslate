@@ -277,12 +277,35 @@ class SetupWizardDialog(QDialog):
             self._error = str(e)
             log.error(f"Download failed: {e}", exc_info=True)
 
+    def _cleanup_capture(self):
+        """Restore stderr and detach the log handler (idempotent).
+
+        Runs both on completion and when the dialog is closed early, so the
+        root logger never keeps a handler bound to a deleted dialog and
+        sys.stderr never stays replaced.
+        """
+        handler = getattr(self, "_log_handler", None)
+        if handler is not None:
+            logging.getLogger().removeHandler(handler)
+            self._log_handler = None
+        orig = getattr(self, "_orig_stderr", None)
+        if orig is not None and isinstance(sys.stderr, _StderrCapture):
+            sys.stderr = orig
+            self._orig_stderr = None
+
+    def closeEvent(self, event):
+        for attr in ("_poll_timer", "_auto_timer"):
+            timer = getattr(self, attr, None)
+            if timer is not None:
+                timer.stop()
+        self._cleanup_capture()
+        super().closeEvent(event)
+
     def _check_done(self):
         if self._download_thread.is_alive():
             return
         self._poll_timer.stop()
-        sys.stderr = self._orig_stderr
-        logging.getLogger().removeHandler(self._log_handler)
+        self._cleanup_capture()
 
         if self._error:
             self._append_log(f"\n{t('download_failed').format(error=self._error)}")
@@ -411,12 +434,29 @@ class ModelDownloadDialog(QDialog):
             self._error = str(e)
             log.error(f"Download failed: {e}", exc_info=True)
 
+    def _cleanup_capture(self):
+        """Restore stderr and detach the log handler (idempotent)."""
+        handler = getattr(self, "_log_handler", None)
+        if handler is not None:
+            logging.getLogger().removeHandler(handler)
+            self._log_handler = None
+        orig = getattr(self, "_orig_stderr", None)
+        if orig is not None and isinstance(sys.stderr, _StderrCapture):
+            sys.stderr = orig
+            self._orig_stderr = None
+
+    def closeEvent(self, event):
+        timer = getattr(self, "_poll_timer", None)
+        if timer is not None:
+            timer.stop()
+        self._cleanup_capture()
+        super().closeEvent(event)
+
     def _check_done(self):
         if self._download_thread.is_alive():
             return
         self._poll_timer.stop()
-        sys.stderr = self._orig_stderr
-        logging.getLogger().removeHandler(self._log_handler)
+        self._cleanup_capture()
 
         if self._error:
             self._append_log(f"\n{t('download_failed').format(error=self._error)}")
