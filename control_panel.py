@@ -1420,6 +1420,10 @@ class ControlPanel(QWidget):
             self._prompt_preset.setCurrentIndex(matched)
             self._prompt_preset.blockSignals(False)
 
+    def apply_settings(self):
+        """Public alias used by the app shell's deferred init."""
+        self._apply_settings()
+
     def _apply_settings(self):
         self._current_settings["asr_language"] = self._get_asr_lang_code()
         engine_map = {
