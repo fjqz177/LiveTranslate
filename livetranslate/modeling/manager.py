@@ -89,6 +89,7 @@ from livetranslate.modeling.registry import (  # noqa: E402
     migrate_funasr_settings,
     normalize_asr_engine_selection,
     normalize_funasr_model_key,
+    whisper_model_id,
 )
 
 # Filesystem cache detection lives in model_cache.py (models_dir
@@ -98,6 +99,7 @@ from livetranslate.modeling.cache import (  # noqa: E402
     _has_silero_pkg,
     _ms_model_path,
     get_local_model_path,
+    get_whisper_local_path,
     is_asr_cached,
     is_faster_whisper_model_dir,
     is_silero_cached,
@@ -123,6 +125,7 @@ __all__ = [
     "funasr_profile",
     "funasr_supports_padding",
     "get_local_model_path",
+    "get_whisper_local_path",
     "is_asr_cached",
     "is_faster_whisper_model_dir",
     "is_silero_cached",
@@ -298,11 +301,17 @@ def download_asr(engine, model_size="medium", hub="ms", proxy="system"):
         elif engine == "whisper":
             if model_size not in _WHISPER_SIZES:
                 raise ValueError(f"Invalid local faster-whisper model: {model_size}")
-            from huggingface_hub import snapshot_download
+            model_id = whisper_model_id(model_size)
+            if hub == "ms":
+                from modelscope import snapshot_download
 
-            model_id = f"Systran/faster-whisper-{model_size}"
-            log.info(f"Downloading {model_id} from HuggingFace...")
-            snapshot_download(repo_id=model_id, cache_dir=hf_cache)
+                log.info(f"Downloading {model_id} from ModelScope...")
+                snapshot_download(model_id=model_id, cache_dir=ms_cache)
+            else:
+                from huggingface_hub import snapshot_download
+
+                log.info(f"Downloading {model_id} from HuggingFace...")
+                snapshot_download(repo_id=model_id, cache_dir=hf_cache)
     log.info(f"ASR model downloaded: {engine}")
 
 
@@ -370,7 +379,11 @@ def get_cache_entries():
             entries.append((f"{name} (HuggingFace)", hf_path))
 
     for size in _WHISPER_SIZES:
+        org, model = whisper_model_id(size).split("/")
+        ms_path = _ms_model_path(org, model)
         hf_path = hf_base / f"models--Systran--faster-whisper-{size}"
+        if ms_path.exists() and is_asr_cached("whisper", size, "ms"):
+            entries.append((f"Whisper {size} (ModelScope)", ms_path))
         if hf_path.exists() and is_asr_cached("whisper", size, "hf"):
             entries.append((f"Whisper {size}", hf_path))
 

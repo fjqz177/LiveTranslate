@@ -86,6 +86,10 @@ MODEL_SIZE_BYTES = {
 
 WHISPER_SIZES = ["tiny", "base", "small", "medium", "large-v3"]
 
+# faster-whisper CTranslate2 repos. ModelScope mirrors them under the same
+# Systran namespace (verified: config.json/model.bin/tokenizer present).
+WHISPER_MODEL_ORG = "Systran"
+
 # Cache tab scan list: (display_name, engine) or (display_name, engine, model_key)
 CACHE_MODELS = [
     ("SenseVoice Small", "funasr", "sensevoice-small"),
@@ -167,3 +171,8 @@ def asr_model_id(
     if hub == "hf" and engine_type in ASR_MODEL_IDS_HF:
         return ASR_MODEL_IDS_HF[engine_type]
     return ASR_MODEL_IDS[engine_type]
+
+
+def whisper_model_id(model_size: str) -> str:
+    """Repo id for a builtin faster-whisper size (same id on both hubs)."""
+    return f"{WHISPER_MODEL_ORG}/faster-whisper-{model_size}"

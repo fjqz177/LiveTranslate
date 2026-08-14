@@ -19,6 +19,7 @@ from livetranslate.modeling.registry import (
     funasr_model_id,
     funasr_profile,
     normalize_funasr_model_key,
+    whisper_model_id,
 )
 
 log = logging.getLogger("LiveTranslate.ModelCache")
@@ -72,7 +73,17 @@ def resolve_custom_whisper_model(value, models_dir=None) -> str | None:
 
 def _is_builtin_whisper_cache(path: Path) -> bool:
     parts = set(path.parts)
-    return any(f"models--Systran--faster-whisper-{s}" in parts for s in WHISPER_SIZES)
+    if any(f"models--Systran--faster-whisper-{s}" in parts for s in WHISPER_SIZES):
+        return True
+    # ModelScope cache layouts: Systran/faster-whisper-{s} flat dir, or the
+    # >=1.38 models/Systran--faster-whisper-{s}/snapshots/{rev} tree.
+    if "modelscope" not in parts:
+        return False
+    return any(
+        p == f"faster-whisper-{s}" or p == f"Systran--faster-whisper-{s}"
+        for p in parts
+        for s in WHISPER_SIZES
+    )
 
 
 def _hf_snapshot_name(path: Path) -> str | None:
@@ -166,6 +177,23 @@ def _ms_model_path(org, name, models_dir=None):
     return ms_root / org / name
 
 
+def _dir_complete(d: Path, min_bytes: int) -> bool:
+    """True when a model dir has substantial, readable files (no broken links).
+
+    '.incomplete' blobs from an aborted download are ignored; a dir containing
+    only those counts as incomplete.
+    """
+    total = 0
+    for f in d.rglob("*"):
+        if f.is_dir() or f.name.endswith(".incomplete"):
+            continue
+        try:
+            total += f.stat().st_size
+        except OSError:
+            return False
+    return total >= min_bytes
+
+
 def _hf_repo_complete(org: str, name: str, min_bytes: int = 50_000_000, models_dir=None) -> bool:
     """True if a HuggingFace repo cache exists AND finished downloading.
 
@@ -185,22 +213,32 @@ def _hf_repo_complete(org: str, name: str, min_bytes: int = 50_000_000, models_d
     if not snap_root.exists():
         return False
     for snap in snap_root.iterdir():
-        if not snap.is_dir():
-            continue
-        total = 0
-        broken = False
-        for f in snap.rglob("*"):
-            if f.is_dir():
-                continue
-            if f.name.endswith(".incomplete"):
-                # Partial blob from an aborted download: never counts.
-                continue
-            try:
-                total += f.stat().st_size
-            except OSError:
-                broken = True
-                break
-        if not broken and total >= min_bytes:
+        if snap.is_dir() and _dir_complete(snap, min_bytes):
+            return True
+    return False
+
+
+def _ms_repo_complete(org: str, name: str, min_bytes: int = 50_000_000, models_dir=None) -> bool:
+    """True if a ModelScope cache for org/name exists AND finished downloading.
+
+    Mirrors _hf_repo_complete across the historical ModelScope cache layouts
+    handled by _ms_model_path: any complete dir wins, an aborted download
+    (partial or missing files) does not count.
+    """
+    ms_root = _dir(models_dir) / "modelscope"
+    snap_root = ms_root / "models" / f"{org}--{name}" / "snapshots"
+    if snap_root.is_dir():
+        for snap in snap_root.iterdir():
+            if snap.is_dir() and _dir_complete(snap, min_bytes):
+                return True
+    for d in (
+        ms_root / org / name,
+        ms_root / "models" / org / name,
+        ms_root / "models" / org / name.replace(".", "___"),
+        ms_root / "hub" / "models" / org / name,
+        ms_root / "hub" / org / name,
+    ):
+        if d.is_dir() and _dir_complete(d, min_bytes):
             return True
     return False
 
@@ -274,9 +312,13 @@ def is_asr_cached(engine_type, model_size="medium", hub="ms", models_dir=None) -
         min_bytes = int(
             MODEL_SIZE_BYTES.get(f"whisper-{model_size}", 50_000_000) * 0.5
         )
-        return _hf_repo_complete(
-            "Systran", f"faster-whisper-{model_size}", min_bytes=min_bytes,
-            models_dir=models_dir,
+        # Accept cache from either hub (like funasr) to avoid re-downloading
+        # the same weights when the user switches the download source.
+        org, name = whisper_model_id(model_size).split("/")
+        return _ms_repo_complete(
+            org, name, min_bytes, models_dir=models_dir
+        ) or _hf_repo_complete(
+            org, name, min_bytes=min_bytes, models_dir=models_dir
         )
     return True
 
@@ -319,6 +361,62 @@ def get_local_model_path(
             snaps = sorted(snap_dir.iterdir())
             if snaps:
                 return str(snaps[-1])
+        return None
+
+    if hub == "ms":
+        return _try_ms() or _try_hf()
+    else:
+        return _try_hf() or _try_ms()
+
+
+def get_whisper_local_path(model_size, hub="ms", models_dir=None) -> str | None:
+    """Return a local dir loadable by faster-whisper for a builtin size.
+
+    faster-whisper accepts a local directory directly (no network). ModelScope
+    caches are flat model dirs, so they load as-is; for HuggingFace the
+    snapshot dir is returned. Prefers the configured hub, falls back to the
+    other, and only returns dirs that pass the same completeness check as
+    is_asr_cached.
+    """
+    if model_size not in WHISPER_SIZES:
+        return None
+    models_dir = _dir(models_dir)
+    min_bytes = int(
+        MODEL_SIZE_BYTES.get(f"whisper-{model_size}", 50_000_000) * 0.5
+    )
+    org, name = whisper_model_id(model_size).split("/")
+
+    def _try_ms():
+        ms_root = models_dir / "modelscope"
+        snap_root = ms_root / "models" / f"{org}--{name}" / "snapshots"
+        if snap_root.is_dir():
+            for snap in sorted(snap_root.iterdir()):
+                if snap.is_dir() and _dir_complete(snap, min_bytes):
+                    return str(snap)
+        for d in (
+            ms_root / org / name,
+            ms_root / "models" / org / name,
+            ms_root / "models" / org / name.replace(".", "___"),
+            ms_root / "hub" / "models" / org / name,
+            ms_root / "hub" / org / name,
+        ):
+            if d.is_dir() and _dir_complete(d, min_bytes):
+                return str(d)
+        return None
+
+    def _try_hf():
+        snap_root = (
+            models_dir
+            / "huggingface"
+            / "hub"
+            / f"models--{org}--{name}"
+            / "snapshots"
+        )
+        if not snap_root.exists():
+            return None
+        for snap in sorted(snap_root.iterdir()):
+            if snap.is_dir() and _dir_complete(snap, min_bytes):
+                return str(snap)
         return None
 
     if hub == "ms":

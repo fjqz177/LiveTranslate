@@ -33,7 +33,10 @@ def _parse_device(device: str) -> tuple[str, int]:
 
 
 def _load_whisper(config: dict):
-    from livetranslate.modeling.manager import MODELS_DIR
+    from livetranslate.modeling.manager import (
+        MODELS_DIR,
+        get_whisper_local_path,
+    )
 
     from livetranslate.asr.engines.whisper import ASREngine
 
@@ -44,8 +47,16 @@ def _load_whisper(config: dict):
     download_root = config.get("download_root")
     if not download_root:
         download_root = str((MODELS_DIR / "huggingface" / "hub").resolve())
+    model_size = config["model_size"]
+    # Load builtin sizes straight from the local cache (ModelScope or HF) so
+    # faster-whisper never falls back to its own HuggingFace download; custom
+    # model paths pass through untouched.
+    local_path = get_whisper_local_path(model_size, hub=config.get("hub", "ms"))
+    if local_path:
+        log.info(f"Loading Whisper from local cache: {local_path}")
+        model_size = local_path
     return ASREngine(
-        model_size=config["model_size"],
+        model_size=model_size,
         device=parsed_device,
         device_index=device_index,
         compute_type=compute_type,

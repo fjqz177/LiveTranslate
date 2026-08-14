@@ -10,10 +10,13 @@ from pathlib import Path
 
 import pytest
 
+import livetranslate.modeling.cache as cache_module
 from livetranslate.modeling.cache import (
     _hf_repo_complete,
     _ms_model_path,
+    _ms_repo_complete,
     get_local_model_path,
+    get_whisper_local_path,
     is_asr_cached,
     list_local_faster_whisper_models,
     qwen_weights_present,
@@ -184,6 +187,125 @@ class TestAnimeWhisper:
         assert not is_asr_cached("anime-whisper", hub="hf", models_dir=tmp_path)
 
 
+# ── Whisper ModelScope cache (hub-aware download/caching) ──
+
+
+@pytest.fixture
+def tiny_min_bytes(monkeypatch):
+    """Shrink the whisper-tiny size table so tests only write tiny files."""
+    monkeypatch.setattr(
+        cache_module,
+        "MODEL_SIZE_BYTES",
+        {"whisper-tiny": 20},  # min_bytes = 10
+    )
+
+
+class TestWhisperMsCache:
+    def test_cached_via_modelscope_flat(self, tmp_path, tiny_min_bytes):
+        _write(
+            tmp_path / "modelscope" / "Systran" / "faster-whisper-tiny" / "model.bin",
+            b"x" * 20,
+        )
+        assert is_asr_cached("whisper", "tiny", "ms", models_dir=tmp_path)
+
+    def test_cached_via_ms_138_snapshot_layout(self, tmp_path, tiny_min_bytes):
+        snap = (
+            tmp_path
+            / "modelscope"
+            / "models"
+            / "Systran--faster-whisper-tiny"
+            / "snapshots"
+            / "abc123"
+        )
+        _write(snap / "model.bin", b"x" * 20)
+        assert is_asr_cached("whisper", "tiny", "ms", models_dir=tmp_path)
+
+    def test_not_cached_when_ms_partial(self, tmp_path, tiny_min_bytes):
+        _write(
+            tmp_path / "modelscope" / "Systran" / "faster-whisper-tiny" / "model.bin",
+            b"x" * 5,
+        )
+        assert not is_asr_cached("whisper", "tiny", "ms", models_dir=tmp_path)
+
+    def test_cached_via_hf_still_works(self, tmp_path, tiny_min_bytes):
+        _write(
+            tmp_path
+            / "huggingface"
+            / "hub"
+            / "models--Systran--faster-whisper-tiny"
+            / "snapshots"
+            / "s1"
+            / "model.bin",
+            b"x" * 20,
+        )
+        assert is_asr_cached("whisper", "tiny", "hf", models_dir=tmp_path)
+
+    def test_ms_cache_accepted_regardless_of_hub(self, tmp_path, tiny_min_bytes):
+        # Either hub's cache counts, so switching download source never
+        # triggers a duplicate download (same policy as funasr).
+        _write(
+            tmp_path / "modelscope" / "Systran" / "faster-whisper-tiny" / "model.bin",
+            b"x" * 20,
+        )
+        assert is_asr_cached("whisper", "tiny", "hf", models_dir=tmp_path)
+        assert is_asr_cached("whisper", "tiny", "ms", models_dir=tmp_path)
+
+    def test_custom_model_size_still_resolves(self, tmp_path):
+        # Custom paths resolve relative to models_dir.parent (the app root).
+        app = tmp_path / "app"
+        _write(app / "my-whisper" / "model.bin")
+        _write(app / "my-whisper" / "config.json")
+        assert is_asr_cached(
+            "whisper", "my-whisper", "ms", models_dir=app / "models"
+        )
+
+    def test_ms_repo_complete_direct(self, tmp_path):
+        _write(
+            tmp_path / "modelscope" / "Systran" / "faster-whisper-tiny" / "model.bin",
+            b"x" * 15,
+        )
+        assert _ms_repo_complete(
+            "Systran", "faster-whisper-tiny", min_bytes=10, models_dir=tmp_path
+        )
+        assert not _ms_repo_complete(
+            "Systran", "faster-whisper-tiny", min_bytes=50, models_dir=tmp_path
+        )
+
+
+class TestGetWhisperLocalPath:
+    def test_ms_preferred(self, tmp_path, tiny_min_bytes):
+        ms = tmp_path / "modelscope" / "Systran" / "faster-whisper-tiny"
+        _write(ms / "model.bin", b"x" * 20)
+        result = get_whisper_local_path("tiny", hub="ms", models_dir=tmp_path)
+        assert Path(result) == ms
+
+    def test_hf_fallback(self, tmp_path, tiny_min_bytes):
+        snap = (
+            tmp_path
+            / "huggingface"
+            / "hub"
+            / "models--Systran--faster-whisper-tiny"
+            / "snapshots"
+            / "s1"
+        )
+        _write(snap / "model.bin", b"x" * 20)
+        result = get_whisper_local_path("tiny", hub="ms", models_dir=tmp_path)
+        assert Path(result) == snap
+
+    def test_none_when_missing(self, tmp_path, tiny_min_bytes):
+        assert get_whisper_local_path("tiny", hub="ms", models_dir=tmp_path) is None
+
+    def test_none_for_custom_path(self, tmp_path, tiny_min_bytes):
+        assert get_whisper_local_path("my-whisper", hub="ms", models_dir=tmp_path) is None
+
+    def test_incomplete_ms_dir_ignored(self, tmp_path, tiny_min_bytes):
+        _write(
+            tmp_path / "modelscope" / "Systran" / "faster-whisper-tiny" / "model.bin",
+            b"x" * 5,
+        )
+        assert get_whisper_local_path("tiny", hub="ms", models_dir=tmp_path) is None
+
+
 # ── get_local_model_path ──
 
 
@@ -258,6 +380,14 @@ class TestLocalWhisperDiscovery:
             / "s1"
             / "config.json"
         )
+        assert list_local_faster_whisper_models(tmp_path) == []
+
+    def test_ignores_modelscope_builtin_cache(self, tmp_path):
+        # ModelScope downloads of builtin sizes must not show up as user
+        # "local" whisper models in the size combo.
+        ms = tmp_path / "modelscope" / "Systran" / "faster-whisper-tiny"
+        _write(ms / "model.bin")
+        _write(ms / "config.json")
         assert list_local_faster_whisper_models(tmp_path) == []
 
     def test_requires_both_bin_and_config(self, tmp_path):

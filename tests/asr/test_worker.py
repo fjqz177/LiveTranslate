@@ -136,6 +136,68 @@ def test_factory_registry_covers_expected_engines():
     }
 
 
+# ── _load_whisper local-cache resolution ──
+
+
+def _fake_whisper_engine_module(monkeypatch, captured):
+    """Stub livetranslate.asr.engines.whisper without importing faster_whisper."""
+    import sys
+    import types
+
+    class FakeASREngine:
+        def __init__(self, model_size, **kwargs):
+            captured.update(model_size=model_size, kwargs=kwargs)
+
+        def set_language(self, language):
+            pass
+
+        def unload(self):
+            pass
+
+    module = types.ModuleType("livetranslate.asr.engines.whisper")
+    module.ASREngine = FakeASREngine
+    monkeypatch.setitem(sys.modules, "livetranslate.asr.engines.whisper", module)
+    return FakeASREngine
+
+
+class TestLoadWhisperLocalPath:
+    def test_uses_local_cache_path_when_present(self, monkeypatch):
+        import livetranslate.modeling.manager as model_manager
+
+        monkeypatch.setattr(
+            model_manager,
+            "get_whisper_local_path",
+            lambda size, hub="ms": f"C:/fake/ms-{size}",
+        )
+        captured = {}
+        _fake_whisper_engine_module(monkeypatch, captured)
+        asr_worker._load_whisper({"model_size": "tiny", "hub": "ms"})
+        assert captured["model_size"] == "C:/fake/ms-tiny"
+
+    def test_keeps_builtin_size_when_no_cache(self, monkeypatch):
+        import livetranslate.modeling.manager as model_manager
+
+        monkeypatch.setattr(model_manager, "get_whisper_local_path", lambda *a, **k: None)
+        captured = {}
+        _fake_whisper_engine_module(monkeypatch, captured)
+        asr_worker._load_whisper({"model_size": "tiny", "hub": "hf"})
+        assert captured["model_size"] == "tiny"
+
+    def test_hub_forwarded_to_resolver(self, monkeypatch):
+        import livetranslate.modeling.manager as model_manager
+
+        seen = {}
+        monkeypatch.setattr(
+            model_manager,
+            "get_whisper_local_path",
+            lambda size, hub="ms": seen.update(hub=hub) or None,
+        )
+        captured = {}
+        _fake_whisper_engine_module(monkeypatch, captured)
+        asr_worker._load_whisper({"model_size": "tiny", "hub": "hf"})
+        assert seen == {"hub": "hf"}
+
+
 # ── End-to-end protocol round-trip through a real spawn worker process ──
 
 
