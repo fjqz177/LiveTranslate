@@ -749,6 +749,12 @@ class SubtitleOverlay(QWidget):
     subtitle_toggled = pyqtSignal()
     mode_changed = pyqtSignal(str)  # "full" or "compact"
     position_changed = pyqtSignal()
+    # Re-exported header checkbox toggles (tray menu subscribes to these
+    # instead of reaching into the private DragHandle).
+    click_through_toggled = pyqtSignal(bool)
+    topmost_toggled = pyqtSignal(bool)
+    auto_scroll_toggled = pyqtSignal(bool)
+    taskbar_toggled = pyqtSignal(bool)
 
     def __init__(self, config):
         super().__init__()
@@ -815,6 +821,11 @@ class SubtitleOverlay(QWidget):
         self._handle.click_through_toggled.connect(self._set_click_through)
         self._handle.topmost_toggled.connect(self._set_topmost)
         self._handle.taskbar_toggled.connect(self._set_taskbar)
+        # Forward header checkbox toggles for external consumers (tray menu).
+        self._handle.click_through_toggled.connect(self.click_through_toggled.emit)
+        self._handle.topmost_toggled.connect(self.topmost_toggled.emit)
+        self._handle.auto_scroll_toggled.connect(self.auto_scroll_toggled.emit)
+        self._handle.taskbar_toggled.connect(self.taskbar_toggled.emit)
         self._handle.target_language_changed.connect(self.target_language_changed.emit)
         self._handle.source_language_changed.connect(self.source_language_changed.emit)
         self._handle.model_changed.connect(self.model_switch_requested.emit)
@@ -978,6 +989,29 @@ class SubtitleOverlay(QWidget):
 
     def set_subtitle_checked(self, checked: bool):
         self._handle.set_subtitle_checked(checked)
+
+    # --- Public checkbox setters (tray sync; blockSignals guards echo) ---
+
+    @staticmethod
+    def _set_check_quietly(check, value):
+        check.blockSignals(True)
+        check.setChecked(value)
+        check.blockSignals(False)
+
+    def set_click_through_checked(self, value: bool):
+        self._set_check_quietly(self._handle._ct_check, value)
+
+    def set_topmost_checked(self, value: bool):
+        self._set_check_quietly(self._handle._topmost_check, value)
+
+    def set_auto_scroll_checked(self, value: bool):
+        self._set_check_quietly(self._handle._auto_scroll, value)
+
+    def set_taskbar_checked(self, value: bool):
+        self._set_check_quietly(self._handle._taskbar_check, value)
+
+    def message_count(self) -> int:
+        return len(self._messages)
 
     @pyqtSlot(float, float, object)
     def _on_update_monitor(self, rms: float, vad_conf: float, mic_rms):

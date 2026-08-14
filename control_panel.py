@@ -1,4 +1,3 @@
-import json
 import logging
 import os
 import threading
@@ -49,34 +48,26 @@ from model_manager import (
 from model_registry import WHISPER_SIZES
 from i18n import t, LANGUAGES
 from subtitle_settings import SubtitleSettingsWidget
+from settings_store import SettingsStore, load_settings_from, save_settings_to
 
 log = logging.getLogger("LiveTranslate.Panel")
 
 SETTINGS_FILE = Path(__file__).parent / "user_settings.json"
 
 
+# Legacy module-level helpers (still used by main.py and dialogs.py).
+# ControlPanel itself goes through SettingsStore.
+
 def _load_saved_settings() -> dict | None:
-    try:
-        if SETTINGS_FILE.exists():
-            data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-            migrate_funasr_settings(data)
-            log.info(f"Loaded saved settings from {SETTINGS_FILE}")
-            return data
-    except Exception as e:
-        log.warning(f"Failed to load settings: {e}")
-    return None
+    data = load_settings_from(SETTINGS_FILE)
+    if data is not None:
+        migrate_funasr_settings(data)
+        log.info(f"Loaded saved settings from {SETTINGS_FILE}")
+    return data
 
 
 def _save_settings(settings: dict):
-    try:
-        tmp = SETTINGS_FILE.with_suffix(".tmp")
-        tmp.write_text(
-            json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8"
-        )
-        tmp.replace(SETTINGS_FILE)
-        log.info(f"Settings saved to {SETTINGS_FILE}")
-    except Exception as e:
-        log.warning(f"Failed to save settings: {e}")
+    save_settings_to(SETTINGS_FILE, settings)
 
 
 class ControlPanel(QWidget):
@@ -86,6 +77,7 @@ class ControlPanel(QWidget):
     model_changed = pyqtSignal(dict)
     models_list_changed = pyqtSignal(list, int)
     subtitle_settings_changed = pyqtSignal(dict)
+    asr_language_changed = pyqtSignal(str)
     _bench_result = pyqtSignal(str)
     _cache_result = pyqtSignal(list)
     reset_positions = pyqtSignal()
@@ -97,9 +89,15 @@ class ControlPanel(QWidget):
         self.setMinimumSize(480, 560)
         self.resize(520, 650)
 
-        saved = migrate_funasr_settings(saved_settings) or _load_saved_settings()
+        # SettingsStore is the single source of truth; _current_settings is
+        # a direct reference to its dict (transitional in-place collection).
+        self._store = SettingsStore(SETTINGS_FILE, parent=self)
+        if saved_settings is not None:
+            saved = self._store.seed(saved_settings)
+        else:
+            saved = self._store.load()
         if saved:
-            self._current_settings = saved
+            self._current_settings = self._store.data
         else:
             tc = config["translation"]
             self._current_settings = {
@@ -232,6 +230,7 @@ class ControlPanel(QWidget):
         asr_layout.addWidget(QLabel(t("label_language_hint")), 1, 0)
         asr_layout.addWidget(self._asr_lang, 1, 1)
         self._asr_lang.currentIndexChanged.connect(self._auto_save)
+        self._asr_lang.currentIndexChanged.connect(self._on_asr_lang_combo_changed)
 
         self._asr_device = QComboBox()
         devices = ["cuda", "cpu"]
@@ -533,7 +532,7 @@ class ControlPanel(QWidget):
         self._model_list = QListWidget()
         self._model_list.setFont(QFont("Consolas", 9))
         self._model_list.itemDoubleClicked.connect(self._on_model_double_clicked)
-        self._refresh_model_list()
+        self.refresh_model_list()
         models_layout.addWidget(self._model_list)
 
         btn_row = QHBoxLayout()
@@ -1219,7 +1218,7 @@ class ControlPanel(QWidget):
 
     # ── Model Management ──
 
-    def _refresh_model_list(self):
+    def refresh_model_list(self):
         self._model_list.clear()
         active = self._current_settings.get("active_model", 0)
         for i, m in enumerate(self._current_settings.get("models", [])):
@@ -1247,8 +1246,8 @@ class ControlPanel(QWidget):
             data = dlg.get_data()
             if data["name"] and data["model"]:
                 self._current_settings.setdefault("models", []).append(data)
-                self._refresh_model_list()
-                _save_settings(self._current_settings)
+                self.refresh_model_list()
+                self._store.save()
                 self._emit_models_list_changed()
 
     def _edit_model(self):
@@ -1261,8 +1260,8 @@ class ControlPanel(QWidget):
             data = dlg.get_data()
             if data["name"] and data["model"]:
                 models[row] = data
-                self._refresh_model_list()
-                _save_settings(self._current_settings)
+                self.refresh_model_list()
+                self._store.save()
                 self._emit_models_list_changed()
                 # Re-apply if editing the active model
                 active = self._current_settings.get("active_model", 0)
@@ -1277,8 +1276,8 @@ class ControlPanel(QWidget):
         dup = dict(models[row])
         dup["name"] = dup["name"] + " (copy)"
         models.append(dup)
-        self._refresh_model_list()
-        _save_settings(self._current_settings)
+        self.refresh_model_list()
+        self._store.save()
         self._emit_models_list_changed()
 
     def _remove_model(self):
@@ -1290,9 +1289,9 @@ class ControlPanel(QWidget):
         active = self._current_settings.get("active_model", 0)
         if active >= len(models):
             self._current_settings["active_model"] = len(models) - 1
-        self._refresh_model_list()
+        self.refresh_model_list()
         self._model_list.setCurrentRow(min(row, len(models) - 1))
-        _save_settings(self._current_settings)
+        self._store.save()
         self._emit_models_list_changed()
 
     def _on_model_double_clicked(self, item):
@@ -1372,7 +1371,7 @@ class ControlPanel(QWidget):
     def _on_ui_lang_changed(self, index):
         lang = "en" if index == 0 else "zh"
         self._current_settings["ui_lang"] = lang
-        _save_settings(self._current_settings)
+        self._store.save()
         from i18n import set_lang
 
         set_lang(lang)
@@ -1390,7 +1389,7 @@ class ControlPanel(QWidget):
 
     def _do_auto_save(self):
         self._apply_settings()
-        _save_settings(self._current_settings)
+        self._store.save()
 
     def _on_prompt_preset_changed(self, index):
         from translator import DEFAULT_PROMPT, PROMPT_PRESETS
@@ -1408,7 +1407,7 @@ class ControlPanel(QWidget):
             active = self.get_active_model()
             if active:
                 self.model_changed.emit(active)
-            _save_settings(self._current_settings)
+            self._store.save()
             log.info("System prompt updated")
             # Update preset combo to reflect current state
             from translator import PROMPT_PRESETS
@@ -1487,6 +1486,41 @@ class ControlPanel(QWidget):
 
     def get_settings(self):
         return dict(self._current_settings)
+
+    # --- Public settings API (replaces cross-module dict writes) ---
+
+    @property
+    def store(self) -> SettingsStore:
+        return self._store
+
+    def update_settings(self, items: dict):
+        """Merge + persist several settings keys through the store."""
+        self._store.update(items)
+
+    def _on_asr_lang_combo_changed(self, _index):
+        self.asr_language_changed.emit(self._asr_lang.currentData() or "auto")
+
+    def set_asr_language(self, code: str):
+        """Update the ASR language setting and sync the panel combo."""
+        self._store.update({"asr_language": code})
+        idx = self._asr_lang.findData(code)
+        if idx >= 0:
+            self._asr_lang.blockSignals(True)
+            self._asr_lang.setCurrentIndex(idx)
+            self._asr_lang.blockSignals(False)
+
+    def set_subtitle_click_through(self, checked: bool):
+        """Update the subtitle click-through setting and sync the settings
+        tab checkbox (the tray action calls this instead of reaching into
+        private widgets)."""
+        sm = dict(self._current_settings.get("subtitle_mode") or {})
+        sm["click_through"] = bool(checked)
+        self._store.update({"subtitle_mode": sm})
+        w = self._subtitle_widget
+        w._click_through_check.blockSignals(True)
+        w._click_through_check.setChecked(checked)
+        w._click_through_check.blockSignals(False)
+        w._settings["click_through"] = checked
 
     def get_active_model(self) -> dict | None:
         models = self._current_settings.get("models", [])

@@ -318,11 +318,7 @@ class LiveTranslateApp:
         if self._translator:
             self._translator.set_target_language(lang)
         if self._panel:
-            settings = self._panel.get_settings()
-            settings["target_language"] = lang
-            from control_panel import _save_settings
-
-            _save_settings(settings)
+            self._panel.update_settings({"target_language": lang})
 
     def _on_model_changed(self, model_config: dict):
         log.info(
@@ -609,7 +605,7 @@ class LiveTranslateApp:
                 gpu_reserved_mb = torch.cuda.memory_reserved() / 1024 / 1024
         except Exception:
             pass
-        msgs = len(self._overlay._messages) if self._overlay else 0
+        msgs = self._overlay.message_count() if self._overlay else 0
         vad_buf = self._vad.buffered_samples()
         return {
             "rss": rss_mb,
@@ -1480,33 +1476,24 @@ def main():
 
     # --- Subtitle window toggle ---
     def _save_overlay_pos():
-        settings = panel.get_settings()
         pos = overlay.pos()
         size = overlay.size()
-        settings["overlay_x"] = pos.x()
-        settings["overlay_y"] = pos.y()
-        settings["overlay_w"] = size.width()
-        settings["overlay_h"] = size.height()
-        panel._current_settings.update({
+        panel.update_settings({
             "overlay_x": pos.x(), "overlay_y": pos.y(),
             "overlay_w": size.width(), "overlay_h": size.height(),
         })
-        _save_settings(settings)
 
     overlay.position_changed.connect(_save_overlay_pos)
 
     subwin_toggle_action = QAction(t("subwin_show"), checkable=True)
 
     def _save_subwin_state():
-        settings = panel.get_settings()
-        sm = settings.get("subtitle_mode") or {}
+        sm = dict(panel.get_settings().get("subtitle_mode") or {})
         sm["enabled"] = subwin.isVisible()
         pos = subwin.pos()
         sm["window_x"] = pos.x()
         sm["window_y"] = pos.y()
-        settings["subtitle_mode"] = sm
-        panel._current_settings["subtitle_mode"] = sm
-        _save_settings(settings)
+        panel.update_settings({"subtitle_mode": sm})
 
     _subwin_notified = [False]
 
@@ -1553,17 +1540,7 @@ def main():
 
     def on_toggle_subwin_ct(checked):
         subwin.set_click_through(checked)
-        settings = panel.get_settings()
-        sm = settings.get("subtitle_mode") or {}
-        sm["click_through"] = checked
-        settings["subtitle_mode"] = sm
-        panel._current_settings["subtitle_mode"] = sm
-        _save_settings(settings)
-        w = panel._subtitle_widget
-        w._click_through_check.blockSignals(True)
-        w._click_through_check.setChecked(checked)
-        w._click_through_check.blockSignals(False)
-        w._settings["click_through"] = checked
+        panel.set_subtitle_click_through(checked)
 
     subwin_ct_action.toggled.connect(on_toggle_subwin_ct)
     menu.addAction(subwin_ct_action)
@@ -1631,24 +1608,18 @@ def main():
     taskbar_action = QAction(t("taskbar"), checkable=True)
 
     # Tray → overlay sync
-    ct_action.toggled.connect(lambda v: overlay._handle._ct_check.setChecked(v))
-    topmost_action.toggled.connect(
-        lambda v: overlay._handle._topmost_check.setChecked(v)
-    )
-    autoscroll_action.toggled.connect(
-        lambda v: overlay._handle._auto_scroll.setChecked(v)
-    )
-    taskbar_action.toggled.connect(
-        lambda v: overlay._handle._taskbar_check.setChecked(v)
-    )
+    ct_action.toggled.connect(overlay.set_click_through_checked)
+    topmost_action.toggled.connect(overlay.set_topmost_checked)
+    autoscroll_action.toggled.connect(overlay.set_auto_scroll_checked)
+    taskbar_action.toggled.connect(overlay.set_taskbar_checked)
 
     # Overlay → tray sync
-    overlay._handle.click_through_toggled.connect(lambda v: ct_action.setChecked(v))
-    overlay._handle.topmost_toggled.connect(lambda v: topmost_action.setChecked(v))
-    overlay._handle.auto_scroll_toggled.connect(
+    overlay.click_through_toggled.connect(lambda v: ct_action.setChecked(v))
+    overlay.topmost_toggled.connect(lambda v: topmost_action.setChecked(v))
+    overlay.auto_scroll_toggled.connect(
         lambda v: autoscroll_action.setChecked(v)
     )
-    overlay._handle.taskbar_toggled.connect(lambda v: taskbar_action.setChecked(v))
+    overlay.taskbar_toggled.connect(lambda v: taskbar_action.setChecked(v))
 
     overlay_menu.addAction(ct_action)
     overlay_menu.addAction(topmost_action)
@@ -1680,26 +1651,16 @@ def main():
     def _on_tray_model_switch(index):
         models = panel.get_settings().get("models", [])
         if 0 <= index < len(models):
-            from control_panel import _save_settings
-
-            settings = panel.get_settings()
-            settings["active_model"] = index
-            panel._current_settings["active_model"] = index
-            _save_settings(settings)
-            panel._refresh_model_list()
+            panel.update_settings({"active_model": index})
+            panel.refresh_model_list()
             live_trans._on_model_changed(models[index])
             overlay.set_models(models, index)
 
     def on_overlay_model_switch(index):
         models = panel.get_settings().get("models", [])
         if 0 <= index < len(models):
-            from control_panel import _save_settings
-
-            settings = panel.get_settings()
-            settings["active_model"] = index
-            panel._current_settings["active_model"] = index
-            _save_settings(settings)
-            panel._refresh_model_list()
+            panel.update_settings({"active_model": index})
+            panel.refresh_model_list()
             live_trans._on_model_changed(models[index])
         _rebuild_model_menu()
 
@@ -1734,12 +1695,7 @@ def main():
     def _on_tray_lang_switch(lang_code):
         overlay.set_target_language(lang_code)
         live_trans._on_target_language_changed(lang_code)
-        from control_panel import _save_settings
-
-        settings = panel.get_settings()
-        settings["target_language"] = lang_code
-        panel._current_settings["target_language"] = lang_code
-        _save_settings(settings)
+        panel.update_settings({"target_language": lang_code})
 
     # Overlay → tray lang sync
     def _on_overlay_lang_changed(lang_code):
@@ -1775,19 +1731,8 @@ def main():
         _asr_lang_actions[current_asr_lang].setChecked(True)
 
     def _on_tray_asr_lang(code):
-        from control_panel import _save_settings
-
-        live_trans._set_asr_language(code)
-        settings = panel.get_settings()
-        settings["asr_language"] = code
-        panel._current_settings["asr_language"] = code
-        _save_settings(settings)
-        # Sync control panel combo
-        idx = panel._asr_lang.findData(code)
-        if idx >= 0:
-            panel._asr_lang.blockSignals(True)
-            panel._asr_lang.setCurrentIndex(idx)
-            panel._asr_lang.blockSignals(False)
+        live_trans._asr_ctl.set_language(code)
+        panel.set_asr_language(code)
 
     menu.addMenu(asr_lang_menu)
     menu.addSeparator()
@@ -1825,13 +1770,12 @@ def main():
         _on_tray_asr_lang(code)
         overlay.set_source_language(code)
 
-    def _on_panel_asr_lang_changed(_index):
+    def _on_panel_asr_lang_changed(code):
         """Panel ASR language combo → sync to overlay."""
-        code = panel._asr_lang.currentData() or "auto"
         overlay.set_source_language(code)
 
     overlay.source_language_changed.connect(_on_overlay_source_lang)
-    panel._asr_lang.currentIndexChanged.connect(_on_panel_asr_lang_changed)
+    panel.asr_language_changed.connect(_on_panel_asr_lang_changed)
     overlay.model_switch_requested.connect(on_overlay_model_switch)
     overlay.start_requested.connect(on_resume)
     overlay.stop_requested.connect(on_pause)
