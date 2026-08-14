@@ -3,9 +3,9 @@
 import numpy as np
 import pytest
 
-from asr_client import ASRWorkerError, ASRWorkerExited
-from asr_controller import AsrController
-from asr_protocol import TranscriptionResult
+from livetranslate.asr.client import ASRWorkerError, ASRWorkerExited
+from livetranslate.asr.controller import AsrController
+from livetranslate.asr.protocol import TranscriptionResult
 
 
 class FakeClient:

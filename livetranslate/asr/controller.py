@@ -13,8 +13,13 @@ import logging
 import threading
 import time
 
-from asr_client import ASRClient, ASRWorkerError, ASRWorkerExited, ASRWorkerTimeout
-from asr_remote import RemoteASRError
+from livetranslate.asr.client import (
+    ASRClient,
+    ASRWorkerError,
+    ASRWorkerExited,
+    ASRWorkerTimeout,
+)
+from livetranslate.asr.remote import RemoteASRError
 
 log = logging.getLogger("LiveTranslate.ASR")
 
@@ -236,7 +241,7 @@ class AsrController:
         worker subprocess (ASRClient); remote-whisper is a thin in-process HTTP client
         that needs no subprocess isolation (no native deps, no GPU model to load)."""
         if config.get("engine_type") == "remote-whisper":
-            from asr_remote import RemoteASREngine
+            from livetranslate.asr.remote import RemoteASREngine
 
             url = config.get("remote_asr_url") or "http://127.0.0.1:8765"
             engine = RemoteASREngine(server_url=url)

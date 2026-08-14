@@ -5,7 +5,7 @@ import os
 import numpy as np
 from faster_whisper import WhisperModel
 
-from asr_protocol import (
+from livetranslate.asr.protocol import (
     ASREngineBase,
     EngineCapabilities,
     TranscriptionResult,

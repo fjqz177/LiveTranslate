@@ -7,12 +7,12 @@ import re
 import numpy as np
 import torch
 
-from asr_protocol import ASREngineBase, TranscriptionResult
+from livetranslate.asr.protocol import ASREngineBase, TranscriptionResult
 
 log = logging.getLogger("LiveTranslate.FunASR-Nano")
 
 # Add bundled code to path so model.py can resolve its imports (ctc, tools.utils)
-_NANO_DIR = os.path.join(os.path.dirname(__file__), "funasr_nano")
+_NANO_DIR = os.path.join(os.path.dirname(__file__), "vendor", "funasr_nano")
 
 
 class FunASRNanoEngine(ASREngineBase):

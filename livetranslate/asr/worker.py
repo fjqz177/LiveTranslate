@@ -4,7 +4,7 @@ import sys
 
 import numpy as np
 
-from asr_protocol import error_response, ok_response
+from livetranslate.asr.protocol import error_response, ok_response
 
 log = logging.getLogger("LiveTranslate.ASRWorker")
 
@@ -35,7 +35,7 @@ def _parse_device(device: str) -> tuple[str, int]:
 def _load_whisper(config: dict):
     from livetranslate.modeling.manager import MODELS_DIR
 
-    from asr_engine import ASREngine
+    from livetranslate.asr.engines.whisper import ASREngine
 
     parsed_device, device_index = _parse_device(config.get("device", "cpu"))
     compute_type = config.get("compute_type", "float16")
@@ -55,7 +55,7 @@ def _load_whisper(config: dict):
 
 
 def _load_funasr(config: dict):
-    from asr_funasr import FunASREngine
+    from livetranslate.asr.engines.funasr import FunASREngine
 
     return FunASREngine(
         model_key=config.get("funasr_model"),
@@ -66,7 +66,7 @@ def _load_funasr(config: dict):
 
 
 def _load_anime_whisper(config: dict):
-    from asr_anime_whisper import AnimeWhisperEngine
+    from livetranslate.asr.engines.anime_whisper import AnimeWhisperEngine
 
     parsed_device, device_index = _parse_device(config.get("device", "cpu"))
     worker_device = parsed_device if parsed_device == "cpu" else f"cuda:{device_index}"

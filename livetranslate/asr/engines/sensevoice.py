@@ -6,7 +6,7 @@ from contextlib import nullcontext
 import numpy as np
 import torch
 
-from asr_protocol import ASREngineBase, EngineCapabilities, TranscriptionResult
+from livetranslate.asr.protocol import ASREngineBase, EngineCapabilities, TranscriptionResult
 
 log = logging.getLogger("LiveTranslate.SenseVoice")
 

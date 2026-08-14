@@ -1,4 +1,4 @@
-from asr_protocol import (
+from livetranslate.asr.protocol import (
     PROTOCOL_VERSION,
     ASREngineBase,
     EngineCapabilities,

@@ -1,7 +1,7 @@
 import logging
 import numpy as np
 
-from asr_protocol import ASREngineBase, TranscriptionResult
+from livetranslate.asr.protocol import ASREngineBase, TranscriptionResult
 
 log = logging.getLogger("LiveTranslate.AnimeWhisper")
 

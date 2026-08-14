@@ -4,7 +4,7 @@ import struct
 import httpx
 import numpy as np
 
-from asr_protocol import TranscriptionResult
+from livetranslate.asr.protocol import TranscriptionResult
 
 log = logging.getLogger("LiveTranslate.ASR.Remote")
 

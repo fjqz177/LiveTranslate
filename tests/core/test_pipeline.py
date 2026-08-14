@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 
-from asr_protocol import TranscriptionResult
+from livetranslate.asr.protocol import TranscriptionResult
 from livetranslate.core.pipeline import Pipeline
 
 

@@ -37,7 +37,7 @@ import torch  # noqa: F401
 
 from livetranslate.audio.capture import AudioCapture
 from livetranslate.audio.vad.processor import VADProcessor
-from asr_controller import AsrController
+from livetranslate.asr.controller import AsrController
 from livetranslate.core.pipeline import Pipeline
 from app_shell import build_tray_shell
 from livetranslate.core.torch_env import check_variant

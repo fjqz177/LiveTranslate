@@ -3,9 +3,9 @@
 import numpy as np
 import pytest
 
-import asr_worker
-from asr_protocol import EngineCapabilities, TranscriptionResult
-from asr_worker import ConfigError, _load_engine, _transcribe, handle_message
+import livetranslate.asr.worker as asr_worker
+from livetranslate.asr.protocol import EngineCapabilities, TranscriptionResult
+from livetranslate.asr.worker import ConfigError, _load_engine, _transcribe, handle_message
 
 
 class _RecordingEngine:
@@ -142,7 +142,7 @@ def test_factory_registry_covers_expected_engines():
 def _fake_worker_main(conn):
     """Runs inside a spawned subprocess: installs a fake engine factory and
     serves the real worker_main command loop."""
-    from asr_protocol import EngineCapabilities, TranscriptionResult
+    from livetranslate.asr.protocol import EngineCapabilities, TranscriptionResult
 
     class FakeEngine:
         capabilities = EngineCapabilities()

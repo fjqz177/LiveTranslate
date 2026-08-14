@@ -82,7 +82,7 @@ torchaudio = [{ index = "pytorch" }]
 
 [tool.ruff]
 # funasr_nano/ is third-party code vendored from the FunASR Nano model repo.
-exclude = ["funasr_nano"]
+exclude = ["livetranslate/asr/vendor/funasr_nano"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W"]
