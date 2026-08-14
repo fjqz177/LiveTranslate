@@ -36,7 +36,6 @@ from dialogs import (
 from model_manager import (
     DEFAULT_FUNASR_MODEL,
     MODELS_DIR,
-    _WHISPER_SIZES,
     dir_size,
     funasr_model_options,
     funasr_supports_padding,
@@ -47,6 +46,7 @@ from model_manager import (
     normalize_funasr_model_key,
     resolve_custom_whisper_model,
 )
+from model_registry import WHISPER_SIZES
 from i18n import t, LANGUAGES
 from subtitle_settings import SubtitleSettingsWidget
 
@@ -1144,7 +1144,7 @@ class ControlPanel(QWidget):
 
     def _populate_whisper_models(self, saved_value: str):
         self._whisper_size_combo.clear()
-        for size in _WHISPER_SIZES:
+        for size in WHISPER_SIZES:
             self._whisper_size_combo.addItem(size, size)
 
         local_prefix = t("whisper_local_prefix")
@@ -1172,11 +1172,12 @@ class ControlPanel(QWidget):
             self._whisper_size_combo.setCurrentIndex(idx)
 
     def _update_whisper_size_label(self):
-        from model_manager import is_asr_cached, _MODEL_SIZE_BYTES
+        from model_manager import is_asr_cached
+        from model_registry import MODEL_SIZE_BYTES
 
         size = self._selected_whisper_model()
         cached = is_asr_cached("whisper", size, self._current_settings.get("hub", "ms"))
-        if size not in _WHISPER_SIZES:
+        if size not in WHISPER_SIZES:
             if cached:
                 self._whisper_status.setText(t("whisper_local_ready"))
                 self._whisper_status.setStyleSheet("color: #4a4; font-size: 11px;")
@@ -1190,7 +1191,7 @@ class ControlPanel(QWidget):
             self._whisper_status.setStyleSheet("color: #4a4; font-size: 11px;")
             self._whisper_dl_btn.setEnabled(False)
         else:
-            est = _MODEL_SIZE_BYTES.get(f"whisper-{size}", 0)
+            est = MODEL_SIZE_BYTES.get(f"whisper-{size}", 0)
             self._whisper_status.setText(f"~{format_size(est)}")
             self._whisper_status.setStyleSheet("color: #888; font-size: 11px;")
             self._whisper_dl_btn.setEnabled(True)
@@ -1211,7 +1212,7 @@ class ControlPanel(QWidget):
         from model_manager import is_asr_cached, get_missing_models
 
         size = self._selected_whisper_model()
-        if size not in _WHISPER_SIZES:
+        if size not in WHISPER_SIZES:
             return
         hub = self._current_settings.get("hub", "ms")
         if is_asr_cached("whisper", size, hub):
