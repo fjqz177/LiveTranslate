@@ -25,38 +25,55 @@ Linter: `uv run ruff check --select F,E,W --ignore E501,E402 *.py` (config lives
 
 ## Architecture
 
-The pipeline runs in a background thread: **Audio Capture (32ms chunks) -> VAD -> ASR -> Translation (async) -> Overlay**
+The pipeline runs in background threads: **Audio Capture (32ms chunks) -> VAD -> ASR -> Translation (async) -> Overlay**
 
 ```
-main.py (LiveTranslateApp)
-  |-- model_manager.py     Centralized model detection, download, cache utils
-  |-- audio_capture.py     WASAPI loopback via pyaudiowpatch, auto-reconnects on device change
-  |-- vad_processor.py     Silero VAD / energy-based / disabled modes, progressive silence + backtrack split
-  |-- asr_client.py        Main-process ASR worker manager (spawn, Pipe IPC, timeouts)
-  |-- asr_worker.py        ASR subprocess entrypoint; loads and owns one backend/model
-  |-- asr_engine.py        faster-whisper (Whisper) backend
-  |-- asr_sensevoice.py    FunASR SenseVoice backend (better for Japanese)
-  |-- asr_funasr_nano.py   FunASR Nano backend
+main.py                  Startup sequencing: setup wizard, model download, window creation
+  |-- app_shell.py       Tray menu, hotkeys and overlay/subtitle/panel cross-sync (build_tray_shell)
+  |-- pipeline.py        Pipeline: capture/ASR threads, incremental-ASR state machine,
+  |                      segment processing, translation dispatch, message/stat counters
+  |-- asr_controller.py  AsrController: ASR worker lifecycle (switch/recover/recycle/ping state machine)
+  |-- asr_client.py      Main-process ASR worker manager (spawn, Pipe IPC, timeouts, ping)
+  |-- asr_worker.py      ASR subprocess entrypoint; ENGINE_FACTORIES registry + handle_message dispatch
+  |-- asr_protocol.py    Wire frames + TranscriptionResult/EngineCapabilities/ASREngineBase contract
+  |-- asr_engine.py      faster-whisper (Whisper) backend
+  |-- asr_sensevoice.py  FunASR SenseVoice backend (better for Japanese)
+  |-- asr_funasr.py      FunASR facade (sensevoice / nano family dispatch)
+  |-- asr_funasr_nano.py FunASR Nano backend
   |-- asr_anime_whisper.py Anime-Whisper backend (litagin/anime-whisper, ja anime/galgame)
-  |-- translator.py        OpenAI-compatible API client, streaming, JSON schema, context history
-  |-- subtitle_overlay.py  PyQt6 transparent overlay (2-row header: controls + model/lang combos)
-  |-- subtitle_window.py   Standalone subtitle window for OBS capture (outlined text, animations)
+  |-- asr_remote.py      Remote Whisper HTTP client (RemoteASRError -> recovery path)
+  |-- audio_capture.py   WASAPI loopback via pyaudiowpatch; command queue drives device switches
+  |-- vad_processor.py   VADProcessor facade (mode -> scorer selection)
+  |-- vad_scorer.py      ConfidenceScorer protocol: Silero / energy / always-speech
+  |-- vad_segmenter.py   SpeechSegmenter: pure VAD state machine (locked, torch-free)
+  |-- segment_text.py    Pure text logic: sentence split, overlap strip, short-utterance check
+  |-- translator.py      OpenAI-compatible API client, streaming, JSON schema, context history
+  |-- transcript_writer.py Session transcripts (original / translation / all)
+  |-- settings_store.py  SettingsStore: single source of truth, atomic writes, changed() signals
+  |-- theme.py           DEFAULT_STYLE / STYLE_PRESETS / migrate_style (single source of truth)
+  |-- model_registry.py  Pure model tables + normalize/migrate/alias helpers
+  |-- model_cache.py     Filesystem cache detection (models_dir parameterized)
+  |-- model_manager.py   Downloads + re-exports of registry/cache (backward-compatible surface)
+  |-- torch_env.py       .venv/.torch-index vs installed torch build validation
+  |-- hotkeys.py         Global hotkeys (Win32 RegisterHotKey + native event filter)
+  |-- subtitle_overlay.py PyQt6 transparent overlay (2-row header: controls + model/lang combos)
+  |-- subtitle_window.py Standalone subtitle window for OBS capture (outlined text, animations)
   |-- subtitle_settings.py Subtitle window settings UI (grid layout, text line editor)
-  |-- control_panel.py     Settings UI (7 tabs: VAD/ASR, Translation, Style, Subtitle, Benchmark, Cache, Changelog)
-  |-- dialogs.py           Setup wizard, model download/load dialogs, ModelEditDialog
-  |-- benchmark.py         Translation benchmark (BENCH_SENTENCES, run_benchmark())
-  |-- log_window.py        Real-time log viewer
+  |-- control_panel.py   Settings UI (7 tabs: VAD/ASR, Translation, Style, Subtitle, Benchmark, Cache, Changelog)
+  |-- dialogs.py         Setup wizard, model download/load dialogs, ModelEditDialog
+  |-- benchmark.py       Translation benchmark (BENCH_SENTENCES, run_benchmark())
+  |-- log_window.py      Real-time log viewer
 ```
 
 ### Threading / Process Model
 
 - **Main thread**: Qt event loop (all UI)
-- **Capture thread**: `_capture_loop` in `LiveTranslateApp` reads audio and runs VAD
-- **ASR queue thread**: `_asr_loop` drains VAD segments and calls `ASRClient.transcribe()`
+- **Capture thread**: `Pipeline._capture_loop` reads audio and runs VAD
+- **ASR queue thread**: `Pipeline._asr_loop` drains VAD segments and calls `AsrController.transcribe()`
 - **ASR worker process**: `asr_worker.py` owns the concrete ASR backend/model and runs inference over `multiprocessing.Pipe`
-- **ASR loading**: `_switch_asr_engine()` stops the current worker, then starts the target worker in a background thread; if target loading fails, it restarts the previous worker from its saved config
+- **ASR loading**: `_switch_asr_engine()` (app layer) stops the current worker, then starts the target worker in a background thread; if target loading fails, it restarts the previous worker from its saved config. All lifecycle state lives in `AsrController`
 - Cross-thread UI updates use **Qt signals** (e.g., `add_message_signal`, `update_translation_signal`)
-- ASR readiness tracked by `_asr_ready` flag; pipeline drops segments while no ready worker exists
+- ASR readiness tracked by `AsrController.ready`; the pipeline drops segments while no ready worker exists
 
 ### Configuration
 
@@ -102,12 +119,12 @@ DragHandle is a 2-row header bar:
 MonitorBar displays: ASR device, CPU/RAM/GPU usage, ASR/TL counts, token usage with cost estimation (¥/$ based on UI language).
 
 Style system:
-- `DEFAULT_STYLE` and `STYLE_PRESETS` defined in `subtitle_overlay.py` — 14 presets including terminal themes (Dracula, Nord, Monokai, Solarized, Gruvbox, Tokyo Night, Catppuccin, One Dark, Everforest, Kanagawa)
+- `DEFAULT_STYLE` and `STYLE_PRESETS` defined in `theme.py` — 14 presets including terminal themes (Dracula, Nord, Monokai, Solarized, Gruvbox, Tokyo Night, Catppuccin, One Dark, Everforest, Kanagawa); `PRESET_NAMES` drives the settings preset combo
 - Default style is high-contrast (pure black background, white translation text, 14pt)
 - Original and translation text have independent `font_family` fields (`original_font_family`, `translation_font_family`)
-- `SubtitleOverlay.apply_style(style)` updates container/header backgrounds, window opacity, and rebuilds all message HTML
+- `SubtitleOverlay.apply_style(style)` updates container/header backgrounds, window opacity, and rebuilds all message HTML; messages hold per-instance style/compact state (no class-level globals)
 - Style dict stored in `user_settings.json` under `"style"` key; forwarded via `settings_changed` signal → `main.py` → `overlay.apply_style()`
-- Backward compat: old `font_family` key auto-migrated to split fields in `apply_style()`
+- Backward compat: old `font_family` key auto-migrated to split fields by `theme.migrate_style()`
 
 Key overlay features:
 - **Top-most**: Toggles `WindowStaysOnTopHint`; requires `setWindowFlags()` + `show()` to take effect
@@ -138,7 +155,7 @@ Key overlay features:
 
 ### Incremental ASR
 
-Continuous speech is processed incrementally to reduce latency (enabled by `incremental_asr` setting):
+Continuous speech is processed incrementally to reduce latency (enabled by `incremental_asr` setting). All logic lives in `pipeline.py` with pure text helpers in `segment_text.py`:
 
 - **Pipeline loop** checks `_do_interim_asr()` every ~1s while VAD is accumulating speech (buffer > `interim_interval`)
 - **Sentence splitting** via `pysbd` library (rule-based, 23 languages, ~0.08ms/call), with comma fallback:
@@ -147,7 +164,7 @@ Continuous speech is processed incrementally to reduce latency (enabled by `incr
   - Western comma `,，;；` fallback at 60-char threshold for long unsplit sentences
   - Both fallbacks require `before > 15 chars` and `after > 3 chars` to avoid fragments
 - **Trim with safety margin**: After committing sentences, proportional audio trim + 0.3s margin to reduce echo; keeps ≥0.5s remainder
-- **Echo dedup**: `_strip_committed_overlap()` removes re-recognized text by matching committed tail against new text prefix
+- **Echo dedup**: `segment_text.strip_committed_overlap()` removes re-recognized text by matching committed tail against new text prefix
 - **Short utterance buffering**: Fragments ≤8 alnum chars buffered in `_interim_pending`, prepended to next sentence
 
 ### VAD Behavior
