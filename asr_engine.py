@@ -5,6 +5,12 @@ import os
 import numpy as np
 from faster_whisper import WhisperModel
 
+from asr_protocol import (
+    ASREngineBase,
+    EngineCapabilities,
+    TranscriptionResult,
+    WordTiming,
+)
 from translator import LANGUAGE_DISPLAY
 
 log = logging.getLogger("LiveTranslate.ASR")
@@ -16,8 +22,10 @@ PAD_SECONDS_ENV = "LIVETRANS_WHISPER_PAD_SECONDS"
 LANGUAGE_NAMES = {**LANGUAGE_DISPLAY, "auto": "auto"}
 
 
-class ASREngine:
+class ASREngine(ASREngineBase):
     """Speech-to-text using faster-whisper."""
+
+    capabilities = EngineCapabilities(word_timestamps=True, input_padding=True)
 
     def __init__(
         self,
@@ -25,11 +33,10 @@ class ASREngine:
         device="cuda",
         device_index=0,
         compute_type="float16",
-        language="auto",
         download_root=None,
         pad_seconds=None,
     ):
-        self.language = language if language != "auto" else None
+        self.language = None
         self._model = WhisperModel(
             model_size,
             device=device,
@@ -82,10 +89,6 @@ class ASREngine:
         if self._pad_quantum != old_quantum:
             self._log_input_padding()
 
-    def to_device(self, device: str):
-        # ctranslate2 doesn't support device migration; must reload
-        return False
-
     def unload(self):
         model = self._model
         self._model = None
@@ -115,7 +118,9 @@ class ASREngine:
         log.debug(f"Whisper input padded: {original_samples} -> {padded_samples} samples")
         return padded
 
-    def transcribe(self, audio: np.ndarray, word_timestamps: bool = False) -> dict | None:
+    def transcribe(
+        self, audio: np.ndarray, word_timestamps: bool = False
+    ) -> TranscriptionResult | None:
         """Transcribe audio segment.
 
         Args:
@@ -123,7 +128,7 @@ class ASREngine:
             word_timestamps: if True, include per-word timestamps in result
 
         Returns:
-            dict with 'text', 'language', 'language_name' (and 'words' if word_timestamps) or None.
+            TranscriptionResult or None when no speech was detected.
         """
         audio_input = self._prepare_audio_input(audio)
         segments, info = self._model.transcribe(
@@ -140,18 +145,18 @@ class ASREngine:
             text_parts.append(seg.text.strip())
             if word_timestamps and seg.words:
                 for w in seg.words:
-                    words.append({"word": w.word, "start": w.start, "end": w.end})
+                    words.append(
+                        WordTiming(word=w.word, start=w.start, end=w.end)
+                    )
 
         full_text = " ".join(text_parts).strip()
         if not full_text:
             return None
 
         detected_lang = info.language
-        result = {
-            "text": full_text,
-            "language": detected_lang,
-            "language_name": LANGUAGE_NAMES.get(detected_lang, detected_lang),
-        }
-        if word_timestamps and words:
-            result["words"] = words
-        return result
+        return TranscriptionResult(
+            text=full_text,
+            language=detected_lang,
+            language_name=LANGUAGE_NAMES.get(detected_lang, detected_lang),
+            words=tuple(words),
+        )

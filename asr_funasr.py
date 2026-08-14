@@ -2,12 +2,13 @@ import logging
 
 import numpy as np
 
+from asr_protocol import ASREngineBase, EngineCapabilities
 from model_manager import funasr_profile, normalize_funasr_model_key
 
 log = logging.getLogger("LiveTranslate.FunASR")
 
 
-class FunASREngine:
+class FunASREngine(ASREngineBase):
     """Unified FunASR engine that dispatches to model-family adapters."""
 
     def __init__(
@@ -20,11 +21,16 @@ class FunASREngine:
         self.model_key = normalize_funasr_model_key(model_key)
         self.profile = funasr_profile(self.model_key)
         self.family = self.profile["family"]
+        self.capabilities = EngineCapabilities(
+            input_padding=bool(self.profile.get("supports_padding"))
+        )
 
         if self.family == "sensevoice":
             from asr_sensevoice import SenseVoiceEngine
 
-            self._engine = SenseVoiceEngine(device=device, hub=hub, pad_seconds=pad_seconds)
+            self._engine = SenseVoiceEngine(
+                device=device, hub=hub, pad_seconds=pad_seconds
+            )
         elif self.family == "funasr-nano":
             from asr_funasr_nano import FunASRNanoEngine
 
@@ -42,23 +48,14 @@ class FunASREngine:
         )
 
     def set_language(self, language: str):
-        if hasattr(self._engine, "set_language"):
-            self._engine.set_language(language)
+        self._engine.set_language(language)
 
     def set_input_padding(self, pad_seconds):
-        if self.profile.get("supports_padding") and hasattr(
-            self._engine, "set_input_padding"
-        ):
+        if self.capabilities.input_padding:
             self._engine.set_input_padding(pad_seconds)
 
-    def to_device(self, device: str):
-        if hasattr(self._engine, "to_device"):
-            return self._engine.to_device(device)
-        return False
-
     def unload(self):
-        if hasattr(self._engine, "unload"):
-            self._engine.unload()
+        self._engine.unload()
 
-    def transcribe(self, audio: np.ndarray) -> dict | None:
+    def transcribe(self, audio: np.ndarray):
         return self._engine.transcribe(audio)

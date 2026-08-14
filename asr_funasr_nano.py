@@ -7,13 +7,15 @@ import re
 import numpy as np
 import torch
 
+from asr_protocol import ASREngineBase, TranscriptionResult
+
 log = logging.getLogger("LiveTranslate.FunASR-Nano")
 
 # Add bundled code to path so model.py can resolve its imports (ctc, tools.utils)
 _NANO_DIR = os.path.join(os.path.dirname(__file__), "funasr_nano")
 
 
-class FunASRNanoEngine:
+class FunASRNanoEngine(ASREngineBase):
     """Speech-to-text using Fun-ASR-Nano-2512 or Fun-ASR-MLT-Nano-2512."""
 
     def __init__(self, device="cuda", hub="ms", engine_type="funasr-nano"):
@@ -61,10 +63,6 @@ class FunASRNanoEngine:
         self.language = language if language != "auto" else None
         log.info(f"Fun-ASR-Nano language: {old} -> {self.language}")
 
-    def to_device(self, device: str):
-        self._model.model.to(device)
-        log.info(f"Fun-ASR-Nano moved to {device}")
-
     def unload(self):
         if hasattr(self, "_model") and self._model is not None:
             try:
@@ -73,7 +71,7 @@ class FunASRNanoEngine:
                 pass
             self._model = None
 
-    def transcribe(self, audio: np.ndarray) -> dict | None:
+    def transcribe(self, audio: np.ndarray) -> TranscriptionResult | None:
         """Transcribe audio segment (float32, 16kHz mono)."""
         tmp = tempfile.mktemp(suffix=".wav")
         try:
@@ -111,11 +109,11 @@ class FunASRNanoEngine:
         detected_lang = self.language or self._guess_language(text)
 
         log.debug(f"ASR: {text}")
-        return {
-            "text": text,
-            "language": detected_lang,
-            "language_name": detected_lang,
-        }
+        return TranscriptionResult(
+            text=text,
+            language=detected_lang,
+            language_name=detected_lang,
+        )
 
     def _guess_language(self, text: str) -> str:
         cjk = sum(1 for c in text if "\u4e00" <= c <= "\u9fff")

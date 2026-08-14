@@ -20,7 +20,6 @@ from model_manager import (
     DEFAULT_FUNASR_MODEL,
     apply_cache_env,
     funasr_display_name,
-    funasr_supports_padding,
     get_missing_models,
     is_asr_cached,
     ASR_DISPLAY_NAMES,
@@ -203,6 +202,8 @@ class LiveTranslateApp:
         self._asr_restart_max = 3
         self._asr_generation = 0
         self._asr_recycling = False
+        # Idle liveness probe: detects a worker that died while no audio flows.
+        self._last_asr_ping = 0.0
         # Proactively recycle the worker once its RSS grows this far past the
         # post-load baseline, to bound native-side (FunASR/CTranslate2) leaks that
         # accumulate in the long-lived worker process.
@@ -380,7 +381,7 @@ class LiveTranslateApp:
         with self._asr_pending_lock:
             self._asr_pending_padding[engine_type] = pad_seconds
 
-    def _apply_pending_asr_settings(self, client, asr_type, funasr_key):
+    def _apply_pending_asr_settings(self, client, asr_type):
         """Apply deferred language/padding on the ASR thread, just before a transcribe.
         A pending value is cleared only once delivered; worker-death exceptions
         propagate with the pending intact so the restarted worker re-applies it. The
@@ -397,12 +398,13 @@ class LiveTranslateApp:
             self._update_restart_config(language=language)
             self._clear_pending_language(language)
         if pad_seconds is not _NO_PENDING:
-            if not (asr_type == "funasr" and not funasr_supports_padding(funasr_key)):
-                try:
-                    client.set_input_padding(pad_seconds)
-                except ASRWorkerError as exc:
-                    log.warning(f"ASR padding update failed: {exc}")
-                self._update_restart_config(pad_seconds=pad_seconds)
+            # Unsupporting engines no-op inside the worker (base-class default),
+            # so no client-side capability judgment is needed here.
+            try:
+                client.set_input_padding(pad_seconds)
+            except ASRWorkerError as exc:
+                log.warning(f"ASR padding update failed: {exc}")
+            self._update_restart_config(pad_seconds=pad_seconds)
             self._clear_pending_padding(asr_type, pad_seconds)
 
     def _clear_pending_language(self, language):
@@ -847,9 +849,8 @@ class LiveTranslateApp:
                 return None, 0.0
             client = self._asr
             asr_type = self._asr_type
-            funasr_key = self._funasr_model_key
         try:
-            self._apply_pending_asr_settings(client, asr_type, funasr_key)
+            self._apply_pending_asr_settings(client, asr_type)
             result = client.transcribe(audio, **kwargs)
         except (ASRWorkerExited, ASRWorkerTimeout, RemoteASRError) as exc:
             # Worker/remote-server death: recover via the restart machinery.
@@ -1039,6 +1040,26 @@ class LiveTranslateApp:
             log.error("ASR worker recycle failed to restart")
             if self._asr is None and self._overlay:
                 self._overlay.update_asr_device("ASR unavailable")
+
+    def _maybe_ping_asr_worker(self):
+        """Detect a worker that died while idle instead of waiting for the next
+        60s transcribe timeout to expose it. Runs on the ASR thread."""
+        now = time.monotonic()
+        if now - self._last_asr_ping < 5.0:
+            return
+        self._last_asr_ping = now
+        with self._asr_lock:
+            client = self._asr
+            ready = self._asr_ready
+        if not ready or client is None or not isinstance(client, ASRClient):
+            return  # remote engine has no worker process to probe
+        try:
+            client.ping()
+        except (ASRWorkerExited, ASRWorkerTimeout) as exc:
+            log.warning(f"ASR worker ping failed: {exc}")
+            self._recover_asr_worker(client, str(exc))
+        except ASRWorkerError:
+            pass  # recoverable engine error; the transcribe path counts these
 
     def _check_memory_threshold(self, rss_mb: float):
         if self._mem_warned or rss_mb < self._mem_threshold_mb:
@@ -1268,11 +1289,11 @@ class LiveTranslateApp:
         if result is None:
             return
 
-        original_text = result["text"].strip()
+        original_text = result.text.strip()
         # Skip empty or punctuation-only ASR results
         if not original_text or not any(c.isalnum() for c in original_text):
             log.debug(
-                f"ASR returned empty/punctuation-only, skipping: '{result['text']}'"
+                f"ASR returned empty/punctuation-only, skipping: '{result.text}'"
             )
             return
 
@@ -1284,7 +1305,7 @@ class LiveTranslateApp:
             )
             return
 
-        source_lang = result["language"]
+        source_lang = result.language
         asr_lang_setting = self._panel.get_settings().get("asr_language", "auto") if self._panel else "auto"
         if asr_lang_setting != "auto" and source_lang != asr_lang_setting:
             log.info(
@@ -1362,14 +1383,8 @@ class LiveTranslateApp:
         if duration < 1.5:
             return False
 
-        # Word timestamp alignment is expensive for repeated interim passes.
-        # The proportional trim path below is less exact but keeps long runs stable.
-        use_word_ts = False
-
         try:
-            result, asr_ms = self._run_asr(
-                audio, "interim", word_timestamps=use_word_ts
-            ) if use_word_ts else self._run_asr(audio, "interim")
+            result, asr_ms = self._run_asr(audio, "interim")
         except Exception as e:
             log.error(f"Interim ASR error: {e}", exc_info=True)
             return False
@@ -1380,7 +1395,7 @@ class LiveTranslateApp:
         if result is None:
             return False
 
-        full_text = result["text"].strip()
+        full_text = result.text.strip()
         if not full_text or not any(c.isalnum() for c in full_text):
             return False
 
@@ -1390,11 +1405,11 @@ class LiveTranslateApp:
             return False
 
         split_start = time.perf_counter()
-        sentences = split_sentences(full_text, result["language"])
+        sentences = split_sentences(full_text, result.language)
         split_ms = (time.perf_counter() - split_start) * 1000
         if len(sentences) <= 1:
             return False
-        log.debug(f"Interim split [{result['language']}] ({split_ms:.1f}ms): {len(sentences)} parts -> {sentences}")
+        log.debug(f"Interim split [{result.language}] ({split_ms:.1f}ms): {len(sentences)} parts -> {sentences}")
 
         # All but last are complete; last is still being spoken
         complete = sentences[:-1]
@@ -1406,34 +1421,20 @@ class LiveTranslateApp:
         if not committed_text.strip():
             return False
 
-        # Determine trim point
+        # Determine trim point: proportional trim with safety margin to
+        # reduce echo (word-timestamp alignment was never enabled — it is
+        # expensive for repeated interim passes).
         total_samples = len(audio)
-        if use_word_ts and result.get("words"):
-            words = result["words"]
-            committed_lower = committed_text.lower().rstrip()
-            char_pos = 0
-            last_word_end = 0.0
-            for w in words:
-                word_text = w["word"].strip()
-                idx = committed_lower.find(word_text.lower(), char_pos)
-                if idx >= 0:
-                    char_pos = idx + len(word_text)
-                    last_word_end = w["end"]
-                if char_pos >= len(committed_lower):
-                    break
-            trim_samples = int(last_word_end * 16000)
-        else:
-            # Proportional trim with safety margin to reduce echo
-            ratio = len(committed_text) / max(len(full_text), 1)
-            margin = int(0.3 * 16000)  # 0.3s extra trim to avoid re-recognition
-            trim_samples = int(ratio * total_samples) + margin
-            # Don't over-trim: keep at least 0.5s for the remaining sentence
-            max_trim = total_samples - int(0.5 * 16000)
-            trim_samples = min(trim_samples, max(max_trim, 0))
-            # Minimum trim to prevent re-recognition loops
-            min_trim = int(0.3 * 16000)
-            if trim_samples < min_trim and trim_samples > 0:
-                trim_samples = min(min_trim, total_samples // 2)
+        ratio = len(committed_text) / max(len(full_text), 1)
+        margin = int(0.3 * 16000)  # 0.3s extra trim to avoid re-recognition
+        trim_samples = int(ratio * total_samples) + margin
+        # Don't over-trim: keep at least 0.5s for the remaining sentence
+        max_trim = total_samples - int(0.5 * 16000)
+        trim_samples = min(trim_samples, max(max_trim, 0))
+        # Minimum trim to prevent re-recognition loops
+        min_trim = int(0.3 * 16000)
+        if trim_samples < min_trim and trim_samples > 0:
+            trim_samples = min(min_trim, total_samples // 2)
 
         # Output committed sentences
         actually_committed = False
@@ -1450,7 +1451,7 @@ class LiveTranslateApp:
                 text = self._interim_pending + text
                 self._interim_pending = ""
 
-            self._process_segment_text(text, result["language"], asr_ms)
+            self._process_segment_text(text, result.language, asr_ms)
             actually_committed = True
 
         if not actually_committed:
@@ -1539,7 +1540,7 @@ class LiveTranslateApp:
                 self._process_segment_text(text, lang)
             return
 
-        original_text = result["text"].strip()
+        original_text = result.text.strip()
 
         # Strip echo from previous commit's overlap
         original_text = strip_committed_overlap(
@@ -1560,7 +1561,7 @@ class LiveTranslateApp:
             log.debug(f"Noise filter: {seg_len:.1f}s segment produced only '{original_text}', skipping")
             return
 
-        self._process_segment_text(original_text, result["language"], asr_ms)
+        self._process_segment_text(original_text, result.language, asr_ms)
 
     def _capture_loop(self):
         silence_chunk = np.zeros(
@@ -1633,13 +1634,13 @@ class LiveTranslateApp:
             try:
                 item = self._asr_queue.get(timeout=1.0)
             except queue.Empty:
-                # Idle moment: recycle a bloated worker while no audio is waiting.
-                # Guarded so an unexpected error can never kill this thread (which
-                # would itself silence ASR permanently).
+                # Idle moment: recycle a bloated worker and probe liveness
+                # while no audio is waiting.
                 try:
                     self._maybe_recycle_asr_worker()
+                    self._maybe_ping_asr_worker()
                 except Exception:
-                    log.error("ASR worker recycle check failed", exc_info=True)
+                    log.error("ASR worker idle maintenance failed", exc_info=True)
                 continue
 
             if item is None:

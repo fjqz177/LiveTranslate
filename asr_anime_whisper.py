@@ -1,12 +1,14 @@
 import logging
 import numpy as np
 
+from asr_protocol import ASREngineBase, TranscriptionResult
+
 log = logging.getLogger("LiveTranslate.AnimeWhisper")
 
 MODEL_ID = "litagin/anime-whisper"
 
 
-class AnimeWhisperEngine:
+class AnimeWhisperEngine(ASREngineBase):
     """Speech-to-text using litagin/anime-whisper (kotoba-whisper-v2.0 fine-tune).
 
     Japanese-only, specialized for anime / galgame speech (sighs, breaths, etc.).
@@ -44,23 +46,6 @@ class AnimeWhisperEngine:
             log.info(f"AnimeWhisper is Japanese-only, ignoring language={language}")
         self.language = "ja"
 
-    def to_device(self, device: str):
-        try:
-            import torch
-
-            model = self._pipe.model
-            if device == "cpu":
-                model.to("cpu", dtype=torch.float32)
-            else:
-                model.to(device, dtype=torch.float16)
-            self._pipe.device = model.device
-            self._device = device
-            log.info(f"AnimeWhisper moved to {device}")
-            return True
-        except Exception as e:
-            log.warning(f"AnimeWhisper to_device failed: {e}")
-            return False
-
     def unload(self):
         if hasattr(self, "_pipe") and self._pipe is not None:
             try:
@@ -69,7 +54,7 @@ class AnimeWhisperEngine:
                 pass
             self._pipe = None
 
-    def transcribe(self, audio: np.ndarray) -> dict | None:
+    def transcribe(self, audio: np.ndarray) -> TranscriptionResult | None:
         """Transcribe audio segment (float32, 16kHz mono)."""
         if audio.dtype != np.float32:
             audio = audio.astype(np.float32)
@@ -94,8 +79,8 @@ class AnimeWhisperEngine:
         if not text:
             return None
 
-        return {
-            "text": text,
-            "language": "ja",
-            "language_name": "ja",
-        }
+        return TranscriptionResult(
+            text=text,
+            language="ja",
+            language_name="ja",
+        )

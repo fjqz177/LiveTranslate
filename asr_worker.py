@@ -1,5 +1,4 @@
 import gc
-import inspect
 import logging
 import sys
 
@@ -8,6 +7,10 @@ import numpy as np
 from asr_protocol import error_response, ok_response
 
 log = logging.getLogger("LiveTranslate.ASRWorker")
+
+
+class ConfigError(ValueError):
+    """Invalid ASR worker configuration."""
 
 
 def _setup_logging():
@@ -29,54 +32,71 @@ def _parse_device(device: str) -> tuple[str, int]:
     return device, 0
 
 
+def _load_whisper(config: dict):
+    from model_manager import MODELS_DIR
+
+    from asr_engine import ASREngine
+
+    parsed_device, device_index = _parse_device(config.get("device", "cpu"))
+    compute_type = config.get("compute_type", "float16")
+    if parsed_device == "cpu" and compute_type == "float16":
+        compute_type = "int8"
+    download_root = config.get("download_root")
+    if not download_root:
+        download_root = str((MODELS_DIR / "huggingface" / "hub").resolve())
+    return ASREngine(
+        model_size=config["model_size"],
+        device=parsed_device,
+        device_index=device_index,
+        compute_type=compute_type,
+        download_root=download_root,
+        pad_seconds=config.get("pad_seconds"),
+    )
+
+
+def _load_funasr(config: dict):
+    from asr_funasr import FunASREngine
+
+    return FunASREngine(
+        model_key=config.get("funasr_model"),
+        device=config.get("device", "cpu"),
+        hub=config.get("hub", "ms"),
+        pad_seconds=config.get("pad_seconds"),
+    )
+
+
+def _load_anime_whisper(config: dict):
+    from asr_anime_whisper import AnimeWhisperEngine
+
+    parsed_device, device_index = _parse_device(config.get("device", "cpu"))
+    worker_device = parsed_device if parsed_device == "cpu" else f"cuda:{device_index}"
+    return AnimeWhisperEngine(device=worker_device, hub=config.get("hub", "ms"))
+
+
+_ENGINE_FACTORIES = {
+    "whisper": _load_whisper,
+    "funasr": _load_funasr,
+    "anime-whisper": _load_anime_whisper,
+}
+
+
 def _load_engine(config: dict):
-    from model_manager import MODELS_DIR, apply_cache_env
+    engine_type = config.get("engine_type")
+    try:
+        factory = _ENGINE_FACTORIES[engine_type]
+    except KeyError:
+        raise ConfigError(
+            f"Unknown ASR engine type: {engine_type!r} "
+            f"(expected one of {sorted(_ENGINE_FACTORIES)})"
+        ) from None
+
+    from model_manager import apply_cache_env
 
     apply_cache_env()
 
-    engine_type = config["engine_type"]
-    device = config.get("device", "cpu")
-    hub = config.get("hub", "ms")
-    language = config.get("language", "auto")
-    pad_seconds = config.get("pad_seconds")
-
-    parsed_device, device_index = _parse_device(device)
-
-    if engine_type == "funasr":
-        from asr_funasr import FunASREngine
-
-        engine = FunASREngine(
-            model_key=config.get("funasr_model"),
-            device=device,
-            hub=hub,
-            pad_seconds=pad_seconds,
-        )
-    elif engine_type == "anime-whisper":
-        from asr_anime_whisper import AnimeWhisperEngine
-
-        worker_device = parsed_device if parsed_device == "cpu" else f"cuda:{device_index}"
-        engine = AnimeWhisperEngine(device=worker_device, hub=hub)
-    else:
-        from asr_engine import ASREngine
-
-        compute_type = config.get("compute_type", "float16")
-        if parsed_device == "cpu" and compute_type == "float16":
-            compute_type = "int8"
-        download_root = config.get("download_root")
-        if not download_root:
-            download_root = str((MODELS_DIR / "huggingface" / "hub").resolve())
-        engine = ASREngine(
-            model_size=config["model_size"],
-            device=parsed_device,
-            device_index=device_index,
-            compute_type=compute_type,
-            language=language,
-            download_root=download_root,
-            pad_seconds=pad_seconds,
-        )
-
-    if hasattr(engine, "set_language"):
-        engine.set_language(language)
+    engine = factory(config)
+    # Base-class guarantee: every engine has set_language.
+    engine.set_language(config.get("language", "auto"))
     return engine
 
 
@@ -96,14 +116,13 @@ def _transcribe(engine, payload: dict):
         raise ValueError("transcribe payload audio is empty")
 
     kwargs = {}
-    signature = inspect.signature(engine.transcribe)
-    if "word_timestamps" in signature.parameters:
+    if engine.capabilities.word_timestamps:
         kwargs["word_timestamps"] = bool(payload.get("word_timestamps", False))
     return engine.transcribe(audio, **kwargs)
 
 
 def _cleanup_engine(engine):
-    if engine is not None and hasattr(engine, "unload"):
+    if engine is not None:
         try:
             engine.unload()
         except Exception:
@@ -186,18 +205,19 @@ def worker_main(conn, config: dict):
                 if msg_type == "shutdown":
                     conn.send(ok_response(msg_id, "shutdown"))
                     break
+                if msg_type == "ping":
+                    conn.send(ok_response(msg_id, "pong"))
+                    continue
                 if msg_type == "transcribe":
                     result = _transcribe(engine, payload)
                     conn.send(ok_response(msg_id, "result", result))
                     continue
                 if msg_type == "set_language":
-                    if hasattr(engine, "set_language"):
-                        engine.set_language(payload.get("language", "auto"))
+                    engine.set_language(payload.get("language", "auto"))
                     conn.send(ok_response(msg_id, "ack"))
                     continue
                 if msg_type == "set_input_padding":
-                    if hasattr(engine, "set_input_padding"):
-                        engine.set_input_padding(payload.get("pad_seconds"))
+                    engine.set_input_padding(payload.get("pad_seconds"))
                     conn.send(ok_response(msg_id, "ack"))
                     continue
                 raise ValueError(f"Unknown ASR worker command: {msg_type}")

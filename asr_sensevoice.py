@@ -6,6 +6,8 @@ from contextlib import nullcontext
 import numpy as np
 import torch
 
+from asr_protocol import ASREngineBase, EngineCapabilities, TranscriptionResult
+
 log = logging.getLogger("LiveTranslate.SenseVoice")
 
 SAMPLE_RATE = 16000
@@ -22,8 +24,10 @@ LANG_MAP = {
 }
 
 
-class SenseVoiceEngine:
+class SenseVoiceEngine(ASREngineBase):
     """Speech-to-text using FunASR SenseVoice."""
+
+    capabilities = EngineCapabilities(input_padding=True)
 
     def __init__(self, model_name=None, device="cuda", hub="ms", pad_seconds=None):
         from funasr import AutoModel
@@ -141,17 +145,6 @@ class SenseVoiceEngine:
         if self._pad_quantum != old_quantum:
             self._log_input_padding()
 
-    def to_device(self, device: str):
-        self._set_precision(device)
-        if self._use_fp16:
-            self._apply_model_precision()
-            self._model.model.to(device)
-        else:
-            self._model.model.to(device)
-            self._apply_model_precision()
-        self._update_runtime_kwargs(device)
-        log.info(f"SenseVoice moved to {device} (precision={self._precision})")
-
     def unload(self):
         if hasattr(self, "_model") and self._model is not None:
             try:
@@ -160,14 +153,14 @@ class SenseVoiceEngine:
                 pass
             self._model = None
 
-    def transcribe(self, audio: np.ndarray) -> dict | None:
+    def transcribe(self, audio: np.ndarray) -> TranscriptionResult | None:
         """Transcribe audio segment.
 
         Args:
             audio: float32 numpy array, 16kHz mono
 
         Returns:
-            dict with 'text', 'language', 'language_name' or None.
+            TranscriptionResult or None when no speech was detected.
         """
         cache = {}
         try:
@@ -206,8 +199,8 @@ class SenseVoiceEngine:
             return None
 
         log.debug(f"Raw: {raw_text}")
-        return {
-            "text": text,
-            "language": detected_lang,
-            "language_name": detected_lang,
-        }
+        return TranscriptionResult(
+            text=text,
+            language=detected_lang,
+            language_name=detected_lang,
+        )

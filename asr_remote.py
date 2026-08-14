@@ -4,6 +4,8 @@ import struct
 import httpx
 import numpy as np
 
+from asr_protocol import TranscriptionResult
+
 log = logging.getLogger("LiveTranslate.ASR.Remote")
 
 
@@ -75,18 +77,13 @@ class RemoteASREngine:
         self.language = language if language != "auto" else None
         log.info(f"Remote ASR language: {old} -> {self.language}")
 
-    def to_device(self, device: str):
-        # Remote server handles device management
-        log.info(f"Remote ASR ignores device change (server-side): {device}")
-        return True
-
     def unload(self):
         self._client.close()
         log.info("Remote ASR connection closed")
 
     def transcribe(
         self, audio: np.ndarray, word_timestamps: bool = False, **kwargs
-    ) -> dict | None:
+    ) -> TranscriptionResult | None:
         """Send audio to remote server and return transcription."""
         if audio.dtype != np.float32:
             audio = audio.astype(np.float32)
@@ -112,8 +109,8 @@ class RemoteASREngine:
         log.debug(f"Remote ASR: {elapsed:.2f}s -> {text[:60]}")
 
         detected_lang = data.get("language", "unknown")
-        return {
-            "text": text,
-            "language": detected_lang,
-            "language_name": detected_lang,
-        }
+        return TranscriptionResult(
+            text=text,
+            language=detected_lang,
+            language_name=detected_lang,
+        )

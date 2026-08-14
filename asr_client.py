@@ -123,6 +123,10 @@ class ASRClient:
             timeout=min(10.0, self.request_timeout),
         )
 
+    def ping(self):
+        """Cheap liveness probe so idle worker death is detected early."""
+        self._request("ping", {}, timeout=min(2.0, self.request_timeout))
+
     def shutdown(self):
         with self._lock:
             if self._process is None:
