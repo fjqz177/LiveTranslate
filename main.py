@@ -41,8 +41,7 @@ import torch  # noqa: F401
 
 from audio_capture import AudioCapture
 from vad_processor import VADProcessor
-from asr_client import ASRClient, ASRWorkerError, ASRWorkerExited, ASRWorkerTimeout
-from asr_remote import RemoteASRError
+from asr_controller import AsrController
 from translator import Translator, RepetitionError
 from transcript_writer import TranscriptWriter
 from segment_text import is_short_utterance, split_sentences, strip_committed_overlap
@@ -75,8 +74,6 @@ from dialogs import (
     _ModelLoadDialog,
 )
 from i18n import t, set_lang, LANGUAGES, COMMON_LANG_CODES
-
-_NO_PENDING = object()
 
 
 def setup_logging():
@@ -161,7 +158,19 @@ class LiveTranslateApp:
         self._config = config
         self._running = False
         self._paused = False
-        self._asr_ready = False  # True when ASR model is loaded
+
+        # All ASR worker lifecycle state lives in the controller now.
+        self._asr_ctl = AsrController(
+            initial_device=config["asr"]["device"],
+            initial_whisper_model_size=config["asr"]["model_size"],
+            initial_funasr_model_key=normalize_funasr_model_key(
+                config["asr"].get("funasr_model", DEFAULT_FUNASR_MODEL)
+            ),
+            status_cb=self._update_asr_status_label,
+            is_running_cb=lambda: self._running,
+            release_memory_cb=self._release_memory_caches,
+            mem_cb=self._log_mem_after_asr,
+        )
 
         self._audio = AudioCapture(
             device=config["audio"].get("device"),
@@ -175,40 +184,6 @@ class LiveTranslateApp:
             max_speech_duration=config["asr"]["max_speech_duration"],
             chunk_duration=config["audio"]["chunk_duration"],
         )
-        self._asr_type = None
-        self._asr = None
-        self._asr_signature = None
-        self._asr_config = None
-        self._asr_error_count = 0
-        self._asr_device = config["asr"]["device"]
-        self._whisper_model_size = config["asr"]["model_size"]
-        self._funasr_model_key = normalize_funasr_model_key(
-            config["asr"].get("funasr_model", DEFAULT_FUNASR_MODEL)
-        )
-        self._asr_lock = threading.RLock()
-        # Settings changed from the Qt thread are deferred here and applied by the
-        # ASR thread before its next transcribe, so the UI never blocks on the
-        # worker pipe (which may be busy with an in-flight cross-process call).
-        # Padding is keyed by engine_type because one settings save updates both
-        # the funasr and whisper padding and they must not clobber each other.
-        self._asr_pending_lock = threading.Lock()
-        self._asr_pending_language = _NO_PENDING
-        self._asr_pending_padding = {}
-        # Auto-restart bookkeeping for a worker that dies mid-session. _asr_generation
-        # is bumped on every (de)activation so a slow background (re)start can detect
-        # that a newer engine switch superseded it and discard its stale worker.
-        self._asr_restart_state = None
-        self._asr_restart_count = 0
-        self._asr_restart_max = 3
-        self._asr_generation = 0
-        self._asr_recycling = False
-        # Idle liveness probe: detects a worker that died while no audio flows.
-        self._last_asr_ping = 0.0
-        # Proactively recycle the worker once its RSS grows this far past the
-        # post-load baseline, to bound native-side (FunASR/CTranslate2) leaks that
-        # accumulate in the long-lived worker process.
-        self._asr_worker_baseline_mb = None
-        self._asr_recycle_delta_mb = 2048
         self._target_language = config["translation"]["target_language"]
         self._translator = Translator(
             api_base=config["translation"]["api_base"],
@@ -279,6 +254,11 @@ class LiveTranslateApp:
         panel.model_changed.connect(self._on_model_changed)
         panel.models_list_changed.connect(self._on_models_list_changed)
 
+    def _update_asr_status_label(self, text: str):
+        """Callback used by AsrController to push status into the overlay."""
+        if self._overlay:
+            self._overlay.update_asr_device(text)
+
     def _on_models_list_changed(self, models: list, active_idx: int):
         if self._overlay:
             self._overlay.set_models(models, active_idx)
@@ -288,11 +268,11 @@ class LiveTranslateApp:
         if "style" in settings and self._overlay:
             self._overlay.apply_style(settings["style"])
         if "asr_language" in settings:
-            self._set_asr_language(settings["asr_language"])
+            self._asr_ctl.set_language(settings["asr_language"])
         if "sensevoice_pad_seconds" in settings:
-            self._set_asr_padding("funasr", settings["sensevoice_pad_seconds"])
+            self._asr_ctl.set_padding("funasr", settings["sensevoice_pad_seconds"])
         if "whisper_pad_seconds" in settings:
-            self._set_asr_padding("whisper", settings["whisper_pad_seconds"])
+            self._asr_ctl.set_padding("whisper", settings["whisper_pad_seconds"])
         if any(
             key in settings
             for key in (
@@ -306,7 +286,8 @@ class LiveTranslateApp:
             self._switch_asr_engine(
                 settings.get(
                     "asr_engine",
-                    self._asr_type or self._config["asr"].get("asr_engine", "funasr"),
+                    self._asr_ctl.type
+                    or self._config["asr"].get("asr_engine", "funasr"),
                 )
             )
         if "audio_device" in settings:
@@ -330,125 +311,6 @@ class LiveTranslateApp:
             self._translator.set_timeout(settings["timeout"])
         if "auto_save_transcript" in settings:
             self._transcript.set_enabled(settings["auto_save_transcript"])
-
-    def _mark_asr_unavailable(self, reason: str, client=None):
-        with self._asr_lock:
-            current = client or self._asr
-            if client is not None and self._asr is not client:
-                return
-            self._asr_ready = False
-            self._asr = None
-            self._asr_type = None
-            self._asr_signature = None
-            self._asr_config = None
-            self._asr_error_count = 0
-            self._asr_restart_state = None
-            self._asr_worker_baseline_mb = None
-            self._asr_generation += 1
-        if current is not None:
-            try:
-                current.shutdown()
-            except Exception:
-                try:
-                    current.terminate()
-                except Exception:
-                    pass
-        log.warning(f"ASR worker unavailable: {reason}")
-        if self._overlay:
-            self._overlay.update_asr_device("ASR unavailable")
-
-    def _shutdown_asr_worker(self):
-        with self._asr_lock:
-            client = self._asr
-            self._asr = None
-            self._asr_ready = False
-            self._asr_type = None
-            self._asr_signature = None
-            self._asr_config = None
-            self._asr_error_count = 0
-            self._asr_restart_state = None
-            self._asr_worker_baseline_mb = None
-            self._asr_generation += 1
-        if client is not None:
-            log.info(f"Shutting down ASR worker: pid={client.pid}")
-            client.shutdown()
-
-    def _set_asr_language(self, language: str):
-        with self._asr_pending_lock:
-            self._asr_pending_language = language
-
-    def _set_asr_padding(self, engine_type: str, pad_seconds):
-        with self._asr_pending_lock:
-            self._asr_pending_padding[engine_type] = pad_seconds
-
-    def _apply_pending_asr_settings(self, client, asr_type):
-        """Apply deferred language/padding on the ASR thread, just before a transcribe.
-        A pending value is cleared only once delivered; worker-death exceptions
-        propagate with the pending intact so the restarted worker re-applies it. The
-        applied value is written back into the restart config so an auto-restart or
-        recycle does not revert a runtime override to the engine-switch-time value."""
-        with self._asr_pending_lock:
-            language = self._asr_pending_language
-            pad_seconds = self._asr_pending_padding.get(asr_type, _NO_PENDING)
-        if language is not _NO_PENDING:
-            try:
-                client.set_language(language)
-            except ASRWorkerError as exc:
-                log.warning(f"ASR language update failed: {exc}")
-            self._update_restart_config(language=language)
-            self._clear_pending_language(language)
-        if pad_seconds is not _NO_PENDING:
-            # Unsupporting engines no-op inside the worker (base-class default),
-            # so no client-side capability judgment is needed here.
-            try:
-                client.set_input_padding(pad_seconds)
-            except ASRWorkerError as exc:
-                log.warning(f"ASR padding update failed: {exc}")
-            self._update_restart_config(pad_seconds=pad_seconds)
-            self._clear_pending_padding(asr_type, pad_seconds)
-
-    def _clear_pending_language(self, language):
-        with self._asr_pending_lock:
-            if self._asr_pending_language is language:
-                self._asr_pending_language = _NO_PENDING
-
-    def _clear_pending_padding(self, asr_type, pad_seconds):
-        with self._asr_pending_lock:
-            if self._asr_pending_padding.get(asr_type) == pad_seconds:
-                del self._asr_pending_padding[asr_type]
-
-    def _update_restart_config(self, **kwargs):
-        with self._asr_lock:
-            if self._asr_restart_state and self._asr_restart_state.get("config"):
-                self._asr_restart_state["config"].update(kwargs)
-
-    def _load_engine_client(self, config: dict):
-        """Build the ASR backend for a worker config. Local engines run in an isolated
-        worker subprocess (ASRClient); remote-whisper is a thin in-process HTTP client
-        that needs no subprocess isolation (no native deps, no GPU model to load)."""
-        if config.get("engine_type") == "remote-whisper":
-            from asr_remote import RemoteASREngine
-
-            url = config.get("remote_asr_url") or "http://127.0.0.1:8765"
-            engine = RemoteASREngine(server_url=url)
-            language = config.get("language")
-            if language:
-                engine.set_language(language)
-            return engine
-        return self._load_asr_client(config)
-
-    def _load_asr_client(self, worker_config: dict) -> ASRClient:
-        # request_timeout bounds how long a hung worker can stall the realtime path
-        # before it is killed and auto-restarted. VAD caps segments at a few seconds,
-        # so 60s is generous for a healthy transcribe yet far below the old 120s.
-        client = ASRClient(worker_config, request_timeout=60.0)
-        try:
-            client.start()
-            client.wait_ready()
-            return client
-        except Exception:
-            client.shutdown()
-            raise
 
     def _on_target_language_changed(self, lang: str):
         self._target_language = lang
@@ -499,11 +361,12 @@ class LiveTranslateApp:
         self._output_price = model_config.get("output_price", 0)
 
     def _switch_asr_engine(self, engine_type: str):
+        ctl = self._asr_ctl
         settings = self._panel.get_settings() if self._panel else {}
         engine_type, funasr_model = normalize_asr_engine_selection(
-            engine_type, settings.get("funasr_model", self._funasr_model_key)
+            engine_type, settings.get("funasr_model", ctl.funasr_model_key)
         )
-        device = settings.get("asr_device", self._asr_device)
+        device = settings.get("asr_device", ctl.device)
         hub = "ms"
         download_proxy = "system"
         if self._panel:
@@ -539,19 +402,11 @@ class LiveTranslateApp:
             signature_model = engine_type
         signature = (engine_type, signature_model, device, hub, compute)
 
-        with self._asr_lock:
-            current_asr = self._asr
-            current_ready = (
-                self._asr_ready
-                and current_asr is not None
-                and current_asr.status == "ready"
-            )
-            if current_ready and self._asr_signature == signature:
-                return
-            if not current_ready:
-                self._asr_ready = False
+        if ctl.is_ready_with_signature(signature):
+            return
+        ctl.refresh_ready()
 
-        log.info(f"Switching ASR worker: {self._asr_type} -> {engine_type}")
+        log.info(f"Switching ASR worker: {ctl.type} -> {engine_type}")
         # Reset interim state for the engine boundary. The active worker is
         # stopped before the target worker starts loading.
         self._interim_active = False
@@ -610,10 +465,10 @@ class LiveTranslateApp:
             "device": device,
             "funasr_model_key": funasr_model
             if engine_type == "funasr"
-            else self._funasr_model_key,
+            else ctl.funasr_model_key,
             "whisper_model_size": model_size
             if engine_type == "whisper"
-            else self._whisper_model_size,
+            else ctl.whisper_model_size,
             "config": worker_config,
             "display_name": display_name,
             "device_label": (
@@ -630,38 +485,10 @@ class LiveTranslateApp:
                 )
                 if dlg.exec() != QDialog.DialogCode.Accepted:
                     log.info(f"Download cancelled/failed: {engine_type}")
-                    with self._asr_lock:
-                        self._asr_ready = (
-                            self._asr is not None and self._asr.status == "ready"
-                        )
+                    ctl.refresh_ready()
                     return
 
-        with self._asr_lock:
-            old_asr = self._asr
-            old_config = dict(self._asr_config) if self._asr_config else None
-            old_state = {
-                "type": self._asr_type,
-                "signature": self._asr_signature,
-                "device": self._asr_device,
-                "funasr_model_key": self._funasr_model_key,
-                "whisper_model_size": self._whisper_model_size,
-                "config": old_config,
-                "display_name": (old_config or {}).get("display_name"),
-                "device_label": (
-                    (old_config or {}).get("remote_asr_url")
-                    if self._asr_type == "remote-whisper"
-                    else self._asr_device
-                ),
-            }
-            self._asr = None
-            self._asr_ready = False
-            self._asr_type = None
-            self._asr_signature = None
-            self._asr_config = None
-            self._asr_error_count = 0
-            self._asr_restart_state = None
-            self._asr_worker_baseline_mb = None
-            self._asr_generation += 1
+        old_asr, old_state = ctl.detach_current()
 
         dlg = _ModelLoadDialog(
             t("loading_model").format(name=display_name), parent=parent
@@ -678,7 +505,7 @@ class LiveTranslateApp:
                 old_asr.shutdown()
                 self._release_memory_caches()
             try:
-                new_asr[0] = self._load_engine_client(worker_config)
+                new_asr[0] = ctl.load_engine_client(worker_config)
             except Exception as e:
                 load_error[0] = str(e)
                 # A remote server that is simply down is an expected, user-actionable
@@ -687,10 +514,10 @@ class LiveTranslateApp:
                 log.error(
                     f"Failed to load ASR worker: {e}", exc_info=not expected
                 )
-                if old_config:
+                if old_state and old_state.get("config"):
                     try:
                         log.info("Restoring previous ASR worker after switch failure")
-                        restored_asr[0] = self._load_engine_client(old_config)
+                        restored_asr[0] = ctl.load_engine_client(old_state["config"])
                     except Exception as restore_exc:
                         restore_error[0] = str(restore_exc)
                         log.error(
@@ -715,38 +542,20 @@ class LiveTranslateApp:
         dlg.exec()
         poll_timer.stop()
 
-        def _activate_asr(client, state):
-            with self._asr_lock:
-                self._asr = client
-                self._asr_type = state["type"]
-                self._asr_signature = state["signature"]
-                self._asr_device = state["device"]
-                self._asr_config = dict(state["config"]) if state["config"] else None
-                self._funasr_model_key = state["funasr_model_key"]
-                self._whisper_model_size = state["whisper_model_size"]
-                self._asr_ready = True
-                self._asr_error_count = 0
-                self._asr_restart_state = dict(state)
-                self._asr_restart_count = 0
-                self._asr_worker_baseline_mb = None
-                self._asr_generation += 1
-
         if new_asr[0] is not None:
-            _activate_asr(new_asr[0], target_state)
-            if self._overlay:
-                self._overlay.update_asr_device(
-                    f"{display_name} [{target_state['device_label']}]"
-                )
+            ctl.activate(new_asr[0], target_state)
+            self._update_asr_status_label(
+                f"{display_name} [{target_state['device_label']}]"
+            )
             log.info(f"ASR worker ready: {engine_type} on {device}")
             return
 
         if restored_asr[0] is not None:
-            _activate_asr(restored_asr[0], old_state)
+            ctl.activate(restored_asr[0], old_state)
             restored_name = old_state.get("display_name") or old_state.get("type")
-            if self._overlay:
-                self._overlay.update_asr_device(
-                    f"{restored_name} [{old_state.get('device_label', old_state['device'])}]"
-                )
+            self._update_asr_status_label(
+                f"{restored_name} [{old_state.get('device_label', old_state['device'])}]"
+            )
             QMessageBox.warning(
                 parent,
                 t("error_title"),
@@ -775,15 +584,14 @@ class LiveTranslateApp:
             t("error_load_asr").format(error=error),
         )
 
-        if self._overlay:
-            self._overlay.update_asr_device("ASR unavailable")
+        self._update_asr_status_label("ASR unavailable")
 
     def _mem_snapshot(self) -> dict:
         rss_mb = self._mem_proc.memory_info().rss / 1024 / 1024
         # The ASR model (and its native-side leak) lives in the worker process now,
         # so sample its RSS too; the main process holds only VAD + Qt.
         worker_rss_mb = 0.0
-        client = self._asr
+        client = self._asr_ctl.client
         if client is not None and client.pid is not None:
             try:
                 import psutil
@@ -836,230 +644,6 @@ class LiveTranslateApp:
                 torch.cuda.empty_cache()
         except Exception:
             pass
-
-    def _run_asr(self, audio: np.ndarray, kind: str, **kwargs):
-        audio_seconds = len(audio) / 16000
-        asr_start = time.perf_counter()
-        # Snapshot the active client under the lock, then release it: the blocking
-        # cross-process transcribe must not hold _asr_lock, or a slow/hung worker
-        # would freeze the Qt thread on every settings change. ASRClient serializes
-        # its own pipe access, and only this (single) ASR thread calls transcribe.
-        with self._asr_lock:
-            if not self._asr_ready or self._asr is None:
-                return None, 0.0
-            client = self._asr
-            asr_type = self._asr_type
-        try:
-            self._apply_pending_asr_settings(client, asr_type)
-            result = client.transcribe(audio, **kwargs)
-        except (ASRWorkerExited, ASRWorkerTimeout, RemoteASRError) as exc:
-            # Worker/remote-server death: recover via the restart machinery.
-            asr_ms = (time.perf_counter() - asr_start) * 1000
-            self._log_mem_after_asr(f"{kind}:error", audio_seconds, asr_ms)
-            self._recover_asr_worker(client, str(exc))
-            raise
-        except ASRWorkerError as exc:
-            asr_ms = (time.perf_counter() - asr_start) * 1000
-            self._log_mem_after_asr(f"{kind}:error", audio_seconds, asr_ms)
-            fatal = False
-            with self._asr_lock:
-                if self._asr is client:
-                    self._asr_error_count += 1
-                    fatal = not exc.recoverable or self._asr_error_count >= 3
-            if fatal:
-                self._mark_asr_unavailable(str(exc), client)
-            raise
-        except Exception:
-            asr_ms = (time.perf_counter() - asr_start) * 1000
-            self._log_mem_after_asr(f"{kind}:error", audio_seconds, asr_ms)
-            raise
-        with self._asr_lock:
-            if self._asr is client:
-                self._asr_error_count = 0
-                self._asr_restart_count = 0
-        asr_ms = (time.perf_counter() - asr_start) * 1000
-        self._log_mem_after_asr(kind, audio_seconds, asr_ms)
-        return result, asr_ms
-
-    def _start_worker_from_state(self, state: dict, expected_gen: int) -> bool:
-        """Load a worker from a saved state and activate it only if no newer engine
-        switch happened in the meantime (generation guard). Runs on the ASR thread;
-        the load is intentionally done outside _asr_lock. Returns True on activation."""
-        try:
-            client = self._load_engine_client(state["config"])
-        except Exception as e:
-            log.error(f"ASR worker (re)start failed: {e}", exc_info=True)
-            return False
-        stale = None
-        with self._asr_lock:
-            if self._asr_generation != expected_gen or not self._running:
-                stale = client
-            else:
-                self._asr = client
-                self._asr_type = state["type"]
-                self._asr_signature = state["signature"]
-                self._asr_device = state["device"]
-                self._asr_config = dict(state["config"]) if state["config"] else None
-                self._funasr_model_key = state["funasr_model_key"]
-                self._whisper_model_size = state["whisper_model_size"]
-                self._asr_ready = True
-                self._asr_error_count = 0
-                self._asr_restart_state = dict(state)
-                self._asr_worker_baseline_mb = None
-                self._asr_generation += 1
-        if stale is not None:
-            log.info("Discarding superseded ASR worker (newer switch won the race)")
-            try:
-                stale.shutdown()
-            except Exception:
-                pass
-            return False
-        name = state.get("display_name") or state.get("type")
-        if self._overlay:
-            self._overlay.update_asr_device(
-                f"{name} [{state.get('device_label', state['device'])}]"
-            )
-        return True
-
-    def _recover_asr_worker(self, dead_client, reason: str):
-        """Auto-restart a worker that died mid-session. Without this, a single crash
-        or transcribe timeout would leave ASR permanently silent for the session."""
-        with self._asr_lock:
-            if self._asr is not dead_client:
-                return  # an engine switch already replaced/cleared it
-            state = dict(self._asr_restart_state) if self._asr_restart_state else None
-            attempt = self._asr_restart_count + 1
-            give_up = (
-                state is None
-                or not state.get("config")
-                or attempt > self._asr_restart_max
-            )
-            self._asr_restart_count = attempt
-            self._asr = None
-            self._asr_ready = False
-            self._asr_type = None
-            self._asr_signature = None
-            self._asr_config = None
-            self._asr_error_count = 0
-            self._asr_worker_baseline_mb = None
-            self._asr_generation += 1
-            gen = self._asr_generation
-        try:
-            dead_client.shutdown()
-        except Exception:
-            try:
-                dead_client.terminate()
-            except Exception:
-                pass
-        if not self._running:
-            return  # shutting down; do not spawn a replacement worker
-        if give_up:
-            log.error(
-                f"ASR worker died and auto-restart gave up after "
-                f"{self._asr_restart_max} attempts: {reason}"
-            )
-            if self._overlay:
-                self._overlay.update_asr_device("ASR unavailable")
-            return
-        log.warning(
-            f"ASR worker died ({reason}); auto-restart attempt "
-            f"{attempt}/{self._asr_restart_max}"
-        )
-        self._release_memory_caches()
-        if self._start_worker_from_state(state, gen):
-            log.info(
-                f"ASR worker auto-restarted: {state.get('type')} on "
-                f"{state.get('device')}"
-            )
-        elif self._asr is None and self._overlay:
-            self._overlay.update_asr_device("ASR unavailable")
-
-    def _maybe_recycle_asr_worker(self):
-        """Recycle the worker once its RSS grows well past the post-load baseline, to
-        bound native-side leaks that accumulate in the long-lived worker process.
-        Called from the ASR thread between segments so the reload gap costs no audio
-        beyond what arrives during it."""
-        if not self._running:
-            return
-        with self._asr_lock:
-            client = self._asr
-            if not self._asr_ready or client is None or self._asr_recycling:
-                return
-            state = dict(self._asr_restart_state) if self._asr_restart_state else None
-        if state is None or not state.get("config") or client.pid is None:
-            return
-        try:
-            import psutil
-
-            rss = psutil.Process(client.pid).memory_info().rss / 1024 / 1024
-        except Exception:
-            return
-        if self._asr_worker_baseline_mb is None:
-            self._asr_worker_baseline_mb = rss
-            return
-        if rss < self._asr_worker_baseline_mb + self._asr_recycle_delta_mb:
-            return
-        log.warning(
-            f"ASR worker RSS={rss:.0f}MB grew "
-            f"{rss - self._asr_worker_baseline_mb:.0f}MB over baseline; recycling"
-        )
-        self._recycle_asr_worker(client, state)
-
-    def _recycle_asr_worker(self, old_client, state: dict):
-        # Graceful stop-then-start (no VRAM doubling). The generation guard makes a
-        # concurrent engine switch win over this recycle.
-        with self._asr_lock:
-            if self._asr is not old_client:
-                return
-            self._asr = None
-            self._asr_ready = False
-            self._asr_recycling = True
-            self._asr_worker_baseline_mb = None
-            self._asr_generation += 1
-            gen = self._asr_generation
-        try:
-            old_client.shutdown()
-        except Exception:
-            try:
-                old_client.terminate()
-            except Exception:
-                pass
-        self._release_memory_caches()
-        if not self._running:
-            with self._asr_lock:
-                self._asr_recycling = False
-            return
-        try:
-            started = self._start_worker_from_state(state, gen)
-        finally:
-            with self._asr_lock:
-                self._asr_recycling = False
-        if started:
-            log.info(f"ASR worker recycled: {state.get('type')} on {state.get('device')}")
-        else:
-            log.error("ASR worker recycle failed to restart")
-            if self._asr is None and self._overlay:
-                self._overlay.update_asr_device("ASR unavailable")
-
-    def _maybe_ping_asr_worker(self):
-        """Detect a worker that died while idle instead of waiting for the next
-        60s transcribe timeout to expose it. Runs on the ASR thread."""
-        now = time.monotonic()
-        if now - self._last_asr_ping < 5.0:
-            return
-        self._last_asr_ping = now
-        with self._asr_lock:
-            client = self._asr
-            ready = self._asr_ready
-        if not ready or client is None or not isinstance(client, ASRClient):
-            return  # remote engine has no worker process to probe
-        try:
-            client.ping()
-        except (ASRWorkerExited, ASRWorkerTimeout) as exc:
-            log.warning(f"ASR worker ping failed: {exc}")
-            self._recover_asr_worker(client, str(exc))
-        except ASRWorkerError:
-            pass  # recoverable engine error; the transcribe path counts these
 
     def _check_memory_threshold(self, rss_mb: float):
         if self._mem_warned or rss_mb < self._mem_threshold_mb:
@@ -1228,11 +812,11 @@ class LiveTranslateApp:
         # Flush remaining VAD buffer after pipeline threads are done
         if self._interim_active:
             remaining = self._vad.force_flush()
-            if remaining is not None and self._asr_ready:
+            if remaining is not None and self._asr_ctl.ready:
                 self._process_interim_final(remaining)
         else:
             remaining = self._vad.flush()
-            if remaining is not None and self._asr_ready:
+            if remaining is not None and self._asr_ctl.ready:
                 self._process_segment(remaining)
         self._interim_active = False
         self._interim_pending = ""
@@ -1254,7 +838,7 @@ class LiveTranslateApp:
             f"GPU(alloc/reserved)={snap['gpu_alloc']:.0f}/{snap['gpu_reserved']:.0f}MB "
             f"asr_calls={self._mem_asr_call_count} outputs={self._asr_count}"
         )
-        self._shutdown_asr_worker()
+        self._asr_ctl.shutdown_worker()
         log.info("Pipeline stopped")
 
     def pause(self):
@@ -1278,7 +862,7 @@ class LiveTranslateApp:
         log.info(f"Speech segment: {seg_len:.1f}s")
 
         try:
-            result, asr_ms = self._run_asr(speech_segment, "segment")
+            result, asr_ms = self._asr_ctl.transcribe(speech_segment, "segment")
         except Exception as e:
             log.error(f"ASR error: {e}", exc_info=True)
             return
@@ -1384,7 +968,7 @@ class LiveTranslateApp:
             return False
 
         try:
-            result, asr_ms = self._run_asr(audio, "interim")
+            result, asr_ms = self._asr_ctl.transcribe(audio, "interim")
         except Exception as e:
             log.error(f"Interim ASR error: {e}", exc_info=True)
             return False
@@ -1522,7 +1106,7 @@ class LiveTranslateApp:
         log.info(f"Interim final segment: {seg_len:.1f}s")
 
         try:
-            result, asr_ms = self._run_asr(speech_segment, "interim_final")
+            result, asr_ms = self._asr_ctl.transcribe(speech_segment, "interim_final")
         except Exception as e:
             log.error(f"Interim final ASR error: {e}", exc_info=True)
             return
@@ -1578,7 +1162,7 @@ class LiveTranslateApp:
                     n = self._vad.effective_silence_limit() + 1
                     for _ in range(n):
                         seg = self._vad.process_chunk(silence_chunk)
-                        if seg is not None and self._asr_ready:
+                        if seg is not None and self._asr_ctl.ready:
                             self._enqueue_asr("vad_flush", seg)
                             break
                 continue
@@ -1597,7 +1181,7 @@ class LiveTranslateApp:
 
             if speech_segment is None:
                 # Still accumulating — check for interim ASR
-                if (self._incremental_enabled and self._asr_ready
+                if (self._incremental_enabled and self._asr_ctl.ready
                         and self._vad.is_speaking()):
                     buf_samples = self._vad.buffered_samples()
                     total_dur = buf_samples / 16000
@@ -1609,7 +1193,7 @@ class LiveTranslateApp:
                         self._enqueue_asr("interim", None)
                 continue
 
-            if not self._asr_ready:
+            if not self._asr_ctl.ready:
                 log.debug("ASR not ready, dropping segment")
                 continue
 
@@ -1637,8 +1221,8 @@ class LiveTranslateApp:
                 # Idle moment: recycle a bloated worker and probe liveness
                 # while no audio is waiting.
                 try:
-                    self._maybe_recycle_asr_worker()
-                    self._maybe_ping_asr_worker()
+                    self._asr_ctl.maybe_recycle_worker()
+                    self._asr_ctl.maybe_ping_worker()
                 except Exception:
                     log.error("ASR worker idle maintenance failed", exc_info=True)
                 continue
