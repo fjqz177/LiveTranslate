@@ -28,7 +28,7 @@ from PyQt6.QtWidgets import (
 
 from livetranslate.modeling.manager import download_asr, download_silero
 from livetranslate.core.i18n import t, get_lang
-from settings_store import save_user_settings
+from livetranslate.core.settings import save_user_settings
 
 log = logging.getLogger("LiveTranslate.Dialogs")
 

@@ -59,7 +59,11 @@ from livetranslate.ui.overlay import SubtitleOverlay
 from livetranslate.ui.subtitle_window import SubtitleWindow
 from livetranslate.ui.log_window import LogWindow
 from control_panel import ControlPanel
-from settings_store import SETTINGS_FILE, load_user_settings, save_user_settings
+from livetranslate.core.settings import (
+    SETTINGS_FILE,
+    load_user_settings,
+    save_user_settings,
+)
 from livetranslate.ui.dialogs import (
     SetupWizardDialog,
     ModelDownloadDialog,

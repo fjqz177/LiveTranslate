@@ -1,40 +1,16 @@
-"""Tests for settings_store.py — the single source of truth for settings."""
+"""Tests for livetranslate.ui.settings_bridge — the Qt wrapper of the
+pure settings persistence layer."""
 
 import json
 
 import pytest
 
-from settings_store import (
-    SettingsStore,
-    load_settings_from,
-    save_settings_to,
-)
+from livetranslate.ui.settings_bridge import SettingsStore
 
 
 @pytest.fixture
 def store(tmp_path):
     return SettingsStore(tmp_path / "user_settings.json")
-
-
-class TestLoadSaveHelpers:
-    def test_load_missing_file_returns_none(self, tmp_path):
-        assert load_settings_from(tmp_path / "nope.json") is None
-
-    def test_save_then_load_roundtrip(self, tmp_path):
-        path = tmp_path / "s.json"
-        save_settings_to(path, {"a": 1})
-        assert load_settings_from(path) == {"a": 1}
-
-    def test_save_is_atomic(self, tmp_path):
-        path = tmp_path / "s.json"
-        save_settings_to(path, {"a": 1})
-        assert not path.with_suffix(".tmp").exists()
-        assert path.exists()
-
-    def test_load_malformed_returns_none(self, tmp_path):
-        path = tmp_path / "bad.json"
-        path.write_text("{not json", encoding="utf-8")
-        assert load_settings_from(path) is None
 
 
 class TestStoreBasics:

@@ -47,7 +47,8 @@ from livetranslate.modeling.manager import (
 from livetranslate.modeling.registry import WHISPER_SIZES
 from livetranslate.core.i18n import t, LANGUAGES
 from livetranslate.ui.subtitle_settings import SubtitleSettingsWidget
-from settings_store import SETTINGS_FILE, SettingsStore
+from livetranslate.core.settings import SETTINGS_FILE
+from livetranslate.ui.settings_bridge import SettingsStore
 
 log = logging.getLogger("LiveTranslate.Panel")
 
