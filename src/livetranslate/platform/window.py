@@ -86,3 +86,38 @@ def raise_for_fullscreen_overlay(win: QWidget) -> None:
 def wayland_positioning_supported() -> bool:
     """Wayland ignores move()/setGeometry(); disable position persistence."""
     return os.environ.get("XDG_SESSION_TYPE", "").lower() != "wayland"
+
+
+def prefers_reduced_motion() -> bool:
+    """Read the OS-wide reduced-motion preference (plan §3.8).
+
+    Windows: SPI_GETCLIENTAREAANIMATION. macOS: the universal-access
+    reduceMotion default (queried via `defaults`, once per call).
+    Linux has no system preference; the in-app toggle is authoritative.
+    """
+    if sys.platform == "win32":
+        try:
+            animated = ctypes.c_int()
+            ok = ctypes.windll.user32.SystemParametersInfoW(
+                0x1042,  # SPI_GETCLIENTAREAANIMATION
+                0,
+                ctypes.byref(animated),
+                0,
+            )
+            return bool(ok) and not animated.value
+        except Exception:
+            return False
+    if sys.platform == "darwin":
+        try:
+            import subprocess
+
+            out = subprocess.run(
+                ["defaults", "read", "com.apple.universalaccess", "reduceMotion"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            ).stdout.strip()
+            return out.lower() in ("1", "true", "yes")
+        except Exception:
+            return False
+    return False

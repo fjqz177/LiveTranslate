@@ -1,0 +1,84 @@
+"""Tests for the settings panel's left-nav information architecture
+(plan §3.2: seven pages, 200px nav, lazy diagnostics page).
+"""
+
+import types
+
+import pytest
+
+from livetranslate.core.i18n import t
+from livetranslate.ui.panel.panel import ControlPanel
+from livetranslate.ui.panel.tabs.general_tab import GeneralTab
+
+CONFIG = {
+    "translation": {
+        "model": "gpt-test",
+        "api_base": "https://example.com/v1",
+        "api_key": "sk-test",
+        "target_language": "zh",
+    },
+    "asr": {
+        "vad_threshold": 0.5,
+        "min_speech_duration": 0.3,
+        "max_speech_duration": 20.0,
+        "language": "auto",
+        "device": "cpu",
+    },
+}
+
+
+@pytest.fixture
+def panel(qapp, tmp_path, monkeypatch):
+    assert qapp is not None
+    monkeypatch.setattr("livetranslate.ui.panel.panel.SETTINGS_FILE", tmp_path / "settings.json")
+    p = ControlPanel(CONFIG)
+    yield p
+    p.close()
+
+
+def test_seven_pages_in_plan_order(panel):
+    assert panel._nav.count() == 7
+    assert panel._stack.count() == 7
+    assert panel._nav.width() == 200
+    expected = [
+        t("nav_general"),
+        t("nav_translation"),
+        t("nav_recognition"),
+        t("nav_subtitles"),
+        t("nav_data"),
+        t("nav_diagnostics"),
+        t("nav_about"),
+    ]
+    labels = [panel._nav.item(i).text() for i in range(panel._nav.count())]
+    assert labels == expected
+    # First page is the general tab; nav starts on it
+    assert panel._stack.currentWidget() is panel._general_tab
+    assert isinstance(panel._general_tab, GeneralTab)
+
+
+def test_benchmark_lives_off_the_recognition_page(panel):
+    assert panel._bench_result  # signal still owned by the panel
+    # The benchmark dialog is opened on demand; the page only carries a button
+    import PyQt6.QtWidgets as w
+
+    page = panel._recognition_page
+    buttons = page.findChildren(w.QPushButton)
+    assert any(b.text() == t("btn_open_benchmark") for b in buttons)
+
+
+def test_diagnostics_page_builds_lazily_on_attach(panel):
+    assert panel._diagnostics_tab.built is False
+    panel.attach_app(types.SimpleNamespace())
+    assert panel._diagnostics_tab.built is True
+    assert panel._diagnostics_tab._view is not None
+
+
+def test_diagnostics_page_stays_unbuilt_without_app(panel):
+    panel._nav.setCurrentRow(panel._diagnostics_index)
+    assert panel._diagnostics_tab.built is False
+
+
+def test_apply_settings_collects_general_state(panel):
+    panel._general_tab._reduce_motion.setChecked(True)
+    panel.apply_settings()
+    assert panel.get_settings()["reduce_motion"] is True

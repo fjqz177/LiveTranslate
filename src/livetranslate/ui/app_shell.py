@@ -470,11 +470,12 @@ def build_tray_shell(
     QTimer.singleShot(2000, _refresh_empty_guide)
 
     def _on_memory_warning(rss_mb: float):
-        tray.showMessage(
-            "LiveTranslate",
-            t("mem_warning_msg").format(rss=int(rss_mb)),
-            QSystemTrayIcon.MessageIcon.Warning,
-            10000,
+        # Plan §3.2: memory warnings are downgraded from tray popups to a
+        # log line + the diagnostics page (a video viewer must never be
+        # interrupted mid-watch).
+        log.warning(
+            "High memory usage: %.0f MB RSS — see the Diagnostics page for details",
+            rss_mb,
         )
 
     live_trans.set_memory_warning_callback(_on_memory_warning)

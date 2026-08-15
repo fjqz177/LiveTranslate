@@ -144,6 +144,7 @@ class _SubtitleTextWidget(QWidget):
         self._animation_duration = 300
         self._anim_group = None
         self._pending_text = None
+        self._reduce_motion = False
 
     # --- pyqtProperty for content opacity ---
     def _get_content_opacity(self):
@@ -192,6 +193,10 @@ class _SubtitleTextWidget(QWidget):
         self._update_height()
         self.update()
 
+    def set_reduce_motion(self, enabled: bool):
+        """Skip entry/exit transitions (plan §3.5: reduced motion)."""
+        self._reduce_motion = bool(enabled)
+
     def set_text(self, text: str):
         if self._text and text != self._text and self._exit_animation != "none":
             self._pending_text = text
@@ -230,7 +235,7 @@ class _SubtitleTextWidget(QWidget):
 
     def animate_in(self):
         anim_type = self._entry_animation
-        if anim_type == "none":
+        if anim_type == "none" or self._reduce_motion:
             self._content_opacity_val = 1.0
             self._slide_offset_x_val = 0.0
             self._slide_offset_y_val = 0.0
@@ -290,7 +295,7 @@ class _SubtitleTextWidget(QWidget):
             anim_type = self._exit_animation
         if duration is None:
             duration = self._animation_duration
-        if anim_type == "none":
+        if anim_type == "none" or self._reduce_motion:
             self._content_opacity_val = 0.0
             self.update()
             if callback:
@@ -524,6 +529,7 @@ class SubtitleWindow(QWidget):
         self._last_insert_time = 0.0
         self._min_display_ms = 1500  # minimum ms before a sentence can be replaced
         self._height_anim = None
+        self._reduce_motion = False
 
         self._setup_ui()
         self.update_text_signal.connect(self._on_update_text)
@@ -602,9 +608,16 @@ class SubtitleWindow(QWidget):
                 continue
             tw = _SubtitleTextWidget()
             tw.set_config(line_cfg)
+            tw.set_reduce_motion(self._reduce_motion)
             tw.height_changed.connect(self._fit_height_animated)
             self._text_widgets.append(tw)
             self._content_layout.addWidget(tw)
+
+    def set_reduce_motion(self, enabled: bool):
+        """Propagate reduced motion to every text line (plan §3.5)."""
+        self._reduce_motion = bool(enabled)
+        for tw in self._text_widgets:
+            tw.set_reduce_motion(self._reduce_motion)
 
     def _apply_background(self):
         s = self._settings
@@ -647,6 +660,12 @@ class SubtitleWindow(QWidget):
         self.position_changed.emit()
 
     def _fit_height_animated(self):
+        if self._reduce_motion:
+            if self._height_anim and self._height_anim.state() != QPropertyAnimation.State.Stopped:
+                self._height_anim.stop()
+            self._height_anim = None
+            self._fit_height_snap()
+            return
         new_h = self._calc_target_height()
         old_h = self.height()
         if new_h == old_h:
@@ -687,6 +706,7 @@ class SubtitleWindow(QWidget):
                 continue
             tw = _SubtitleTextWidget()
             tw.set_config(line_cfg)
+            tw.set_reduce_motion(self._reduce_motion)
             tw.height_changed.connect(self._fit_height_animated)
             self._text_widgets.append(tw)
             self._content_layout.addWidget(tw)

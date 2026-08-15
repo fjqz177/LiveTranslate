@@ -1,7 +1,6 @@
 """Cache tab: transcript auto-save toggle and model cache management."""
 
 import logging
-import os
 import threading
 
 from PyQt6.QtGui import QFont
@@ -74,12 +73,12 @@ class CacheTab(TabBase):
 
     def _open_models_folder(self):
         MODELS_DIR.mkdir(parents=True, exist_ok=True)
-        os.startfile(str(MODELS_DIR))
+        self.open_path(MODELS_DIR)
 
     def _open_transcripts_folder(self):
         ts_dir = transcripts_dir()
         ts_dir.mkdir(parents=True, exist_ok=True)
-        os.startfile(str(ts_dir))
+        self.open_path(ts_dir)
 
     def refresh(self):
         self._cache_list.clear()

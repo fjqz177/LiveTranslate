@@ -41,7 +41,7 @@ from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIcon
 from livetranslate.asr.controller import AsrController
 from livetranslate.audio.registry import create_audio_backend
 from livetranslate.audio.vad.processor import VADProcessor
-from livetranslate.core.i18n import set_lang, t
+from livetranslate.core.i18n import resolve_ui_lang, set_lang, t
 from livetranslate.core.paths import LOG_DIR, PROJECT_ROOT, transcripts_dir
 from livetranslate.core.pipeline import Pipeline
 from livetranslate.core.settings import (
@@ -234,6 +234,7 @@ class LiveTranslateApp:
         # ceiling must include the worker's RSS (see _mem_snapshot).
         self._mem_threshold_mb = 4096
         self._mem_warned = False
+        self._last_memory_warning: float | None = None
         self._mem_warning_callback = None
 
     def set_overlay(self, overlay: SubtitleOverlay):
@@ -319,6 +320,12 @@ class LiveTranslateApp:
             self._pipeline.translator.set_timeout(settings["timeout"])
         if "auto_save_transcript" in settings:
             self._transcript.set_enabled(settings["auto_save_transcript"])
+        if "reduce_motion" in settings:
+            reduced = bool(settings["reduce_motion"])
+            if self._overlay:
+                self._overlay.set_reduce_motion(reduced)
+            if self._subwin:
+                self._subwin.set_reduce_motion(reduced)
 
     def _on_target_language_changed(self, lang: str):
         self._pipeline.set_target_language(lang)
@@ -632,6 +639,7 @@ class LiveTranslateApp:
         if self._mem_warned or rss_mb < self._mem_threshold_mb:
             return
         self._mem_warned = True
+        self._last_memory_warning = rss_mb
         log.warning(
             f"Memory ceiling reached: combined RSS (main+worker)={rss_mb:.0f}MB "
             f"(threshold {self._mem_threshold_mb}MB). "
@@ -734,8 +742,8 @@ def main():
         log.info(f"Config loaded: ASR={_asr_eng}, Translator={_model_info}")
 
     # Apply UI language before creating any widgets
-    if saved and saved.get("ui_lang"):
-        set_lang(saved["ui_lang"])
+    if saved:
+        set_lang(resolve_ui_lang(saved.get("ui_lang")))
 
     os.environ["QT_LOGGING_RULES"] = "qt.text.font.db=false;qt.qpa.fonts.warning=false"
     app = QApplication(sys.argv)
@@ -816,17 +824,21 @@ def main():
                 )
         if ow and oh:
             overlay.resize(ow, oh)
-    overlay.show()
+    overlay.set_reduce_motion(bool((saved or {}).get("reduce_motion")))
+    if not (saved or {}).get("start_hidden"):
+        overlay.show()
 
     # Subtitle window
     subwin_cfg = (saved or {}).get("subtitle_mode")
     subwin = SubtitleWindow(subwin_cfg)
+    subwin.set_reduce_motion(bool((saved or {}).get("reduce_motion")))
     subwin_was_enabled = (subwin_cfg or {}).get("enabled", False)
 
     live_trans = LiveTranslateApp(config)
     live_trans.set_overlay(overlay)
     live_trans.set_subtitle_window(subwin)
     live_trans.set_panel(panel)
+    panel.attach_app(live_trans)
 
     def _deferred_init():
         panel.apply_settings()

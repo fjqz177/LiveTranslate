@@ -47,9 +47,6 @@ class StyleTab(TabBase):
         reset_btn = QPushButton(t("btn_reset_style"))
         reset_btn.clicked.connect(self._reset_style)
         preset_layout.addWidget(reset_btn)
-        reset_pos_btn = QPushButton(t("btn_reset_positions"))
-        reset_pos_btn.clicked.connect(self.panel.reset_positions.emit)
-        preset_layout.addWidget(reset_pos_btn)
         layout.addWidget(preset_group)
 
         # Background group

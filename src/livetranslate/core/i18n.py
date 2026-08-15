@@ -35,6 +35,14 @@ def get_lang() -> str:
     return _lang
 
 
+def resolve_ui_lang(value: str | None) -> str:
+    """Map a stored ui_lang preference ('system'/'zh'/'en'/None) to a
+    concrete language code understood by set_lang()."""
+    if value in ("zh", "en"):
+        return value
+    return _detect_system_lang()
+
+
 def t(key: str) -> str:
     return cast("str", _strings.get(key, key))
 

@@ -801,6 +801,7 @@ class SubtitleOverlay(QWidget):
         self._click_through = False
         self._height_before_compact = None
         self._mode_anim = None
+        self._reduce_motion = False
         # Per-overlay theme state (was ChatMessage class state before)
         self._style = dict(DEFAULT_STYLE)
         self._compact_mode = False
@@ -910,9 +911,7 @@ class SubtitleOverlay(QWidget):
         self._empty_guide = QLabel("")
         self._empty_guide.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._empty_guide.setWordWrap(True)
-        self._empty_guide.setStyleSheet(
-            "color: #9AA3B2; background: transparent; padding: 12px;"
-        )
+        self._empty_guide.setStyleSheet("color: #9AA3B2; background: transparent; padding: 12px;")
         self._empty_guide.linkActivated.connect(self.empty_guide_activated)
         self._empty_guide.hide()
         self._msg_layout.insertWidget(0, self._empty_guide)
@@ -998,9 +997,18 @@ class SubtitleOverlay(QWidget):
             msg.set_compact(compact)
         self.mode_changed.emit(mode)
 
-        # Animate window height
+        # Animate window height (instant when reduced motion is on)
         if self._mode_anim and self._mode_anim.state() != QPropertyAnimation.State.Stopped:
             self._mode_anim.stop()
+
+        if self._reduce_motion:
+            if compact:
+                self._height_before_compact = self.height()
+                target_h = self.minimumHeight()
+            else:
+                target_h = self._height_before_compact or 500
+            self.resize(self.width(), target_h)
+            return
 
         if compact:
             self._height_before_compact = self.height()
@@ -1022,6 +1030,11 @@ class SubtitleOverlay(QWidget):
 
     def set_mode(self, mode: str):
         self._handle.set_mode(mode)
+
+    def set_reduce_motion(self, enabled: bool):
+        """Skip the compact/full resize transition (plan §3.5: respect
+        reduced motion; animations are decoration, never information)."""
+        self._reduce_motion = bool(enabled)
 
     def set_subtitle_checked(self, checked: bool):
         self._handle.set_subtitle_checked(checked)

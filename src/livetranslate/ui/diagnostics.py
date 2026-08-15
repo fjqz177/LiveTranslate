@@ -1,8 +1,11 @@
-"""Diagnostics panel: platform capability, audio chain, hotkeys,
-permissions, accelerator, storage and logs (plan §3.4).
+"""Diagnostics: platform capability, audio chain, hotkeys, permissions,
+accelerator, storage and logs (plan §3.4).
 
-The dialog reads live state through a duck-typed app reference so the
-shell can pass the running composition root without new couplings.
+DiagnosticsView is the reusable seven-card widget (embedded in the
+settings panel's diagnostics page); DiagnosticsDialog wraps the same
+view with a close button for the tray entry. Live state is read through
+a duck-typed app reference so the shell can pass the running composition
+root without new couplings.
 """
 
 from __future__ import annotations
@@ -38,26 +41,32 @@ from livetranslate.platform.permission_registry import create_permission_status
 log = logging.getLogger("LiveTranslate.Diagnostics")
 
 
-class DiagnosticsDialog(QDialog):
+class DiagnosticsView(QWidget):
     """Seven-card live diagnostics view (plan §3.4)."""
 
-    def __init__(self, app_ref: Any, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        app_ref: Any,
+        parent: QWidget | None = None,
+        with_actions: bool = True,
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(t("diag_title"))
-        self.resize(660, 640)
         self._app = app_ref
         self._summary: dict[str, Any] = {}
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         content = QWidget()
         self._cards = QVBoxLayout(content)
         scroll.setWidget(content)
         layout.addWidget(scroll, 1)
 
         self._build_cards()
-        layout.addLayout(self._button_row())
+        if with_actions:
+            layout.addLayout(self._action_row())
         self._refresh_summary()
 
     # -- cards ---------------------------------------------------------------
@@ -83,18 +92,19 @@ class DiagnosticsDialog(QDialog):
         form = box.layout()
         for label, value in rows:
             value_label = QLabel(value)
-            value_label.setTextInteractionFlags(
-                Qt.TextInteractionFlag.TextSelectableByMouse
-            )
+            value_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             form.addRow(label, value_label)
 
     def _card_platform(self) -> QGroupBox:
         box = self._group(t("diag_platform"))
         audio = self._app._audio if hasattr(self._app, "_audio") else None
+        mem_warning = getattr(self._app, "_last_memory_warning", None)
+        mem_text = f"{mem_warning:.0f} MB" if mem_warning else t("diag_mem_none")
         rows = [
             (t("diag_os"), sys.platform),
             (t("diag_audio_backend"), audio.name if audio is not None else "unset"),
             (t("diag_wayland"), "yes" if "WAYLAND_DISPLAY" in os.environ else "no"),
+            (t("diag_mem_status"), mem_text),
         ]
         self._add_rows(box, rows)
         return box
@@ -113,10 +123,7 @@ class DiagnosticsDialog(QDialog):
     def _card_hotkeys(self) -> QGroupBox:
         box = self._group(t("diag_hotkeys"))
         hotkeys = self._app._hotkeys if hasattr(self._app, "_hotkeys") else None
-        rows = [
-            (name, str(combo))
-            for name, combo in getattr(hotkeys, "_combos", {}).items()
-        ]
+        rows = [(name, str(combo)) for name, combo in getattr(hotkeys, "_combos", {}).items()]
         if not rows:
             rows = [(t("diag_status"), t("diag_none_registered"))]
         self._add_rows(box, rows)
@@ -178,7 +185,7 @@ class DiagnosticsDialog(QDialog):
 
     # -- actions ---------------------------------------------------------------
 
-    def _button_row(self) -> QHBoxLayout:
+    def _action_row(self) -> QHBoxLayout:
         row = QHBoxLayout()
         copy_btn = QPushButton(t("diag_copy_summary"))
         copy_btn.clicked.connect(self._copy_summary)
@@ -187,22 +194,15 @@ class DiagnosticsDialog(QDialog):
         zip_btn.clicked.connect(self._pack_zip)
         row.addWidget(zip_btn)
         row.addStretch(1)
-        close_btn = QPushButton(t("close"))
-        close_btn.clicked.connect(self.accept)
-        row.addWidget(close_btn)
         return row
 
     def _refresh_summary(self) -> None:
         audio = self._app._audio if hasattr(self._app, "_audio") else None
         audio_diag = (
-            audio.diagnostics()
-            if audio is not None and hasattr(audio, "diagnostics")
-            else None
+            audio.diagnostics() if audio is not None and hasattr(audio, "diagnostics") else None
         )
         hotkeys = self._app._hotkeys if hasattr(self._app, "_hotkeys") else None
-        hotkey_rows = {
-            name: str(combo) for name, combo in getattr(hotkeys, "_combos", {}).items()
-        }
+        hotkey_rows = {name: str(combo) for name, combo in getattr(hotkeys, "_combos", {}).items()}
         settings = self._app.get_settings() if hasattr(self._app, "get_settings") else None
         self._summary = diagnostics.collect_summary(
             platform=sys.platform,
@@ -215,14 +215,10 @@ class DiagnosticsDialog(QDialog):
 
     def _copy_summary(self) -> None:
         self._refresh_summary()
-        QApplication.clipboard().setText(
-            diagnostics.session_id() + chr(10) + str(self._summary)
-        )
+        QApplication.clipboard().setText(diagnostics.session_id() + chr(10) + str(self._summary))
 
     def _pack_zip(self) -> None:
-        default = str(
-            Path.home() / f"livetranslate-diagnostics-{diagnostics.session_id()}.zip"
-        )
+        default = str(Path.home() / f"livetranslate-diagnostics-{diagnostics.session_id()}.zip")
         path, _ = QFileDialog.getSaveFileName(self, t("diag_pack_zip"), default, "Zip (*.zip)")
         if not path:
             return
@@ -231,9 +227,36 @@ class DiagnosticsDialog(QDialog):
             QMessageBox.information(
                 self,
                 t("diag_pack_zip"),
-                t("diag_zip_done").format(
-                    files=report["files"], size=report["size_bytes"]
-                ),
+                t("diag_zip_done").format(files=report["files"], size=report["size_bytes"]),
             )
         except OSError as e:
             QMessageBox.warning(self, t("diag_pack_zip"), str(e))
+
+
+class DiagnosticsDialog(QDialog):
+    """Tray entry: the shared diagnostics view plus a close button."""
+
+    def __init__(self, app_ref: Any, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(t("diag_title"))
+        self.resize(660, 640)
+        self._view = DiagnosticsView(app_ref, parent=self)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self._view, 1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        close_btn = QPushButton(t("close"))
+        close_btn.clicked.connect(self.accept)
+        row.addWidget(close_btn)
+        layout.addLayout(row)
+
+        # Back-compat accessors (tests reach the card list directly)
+        self._cards = self._view._cards
+
+    def _refresh_summary(self) -> None:
+        self._view._refresh_summary()
+
+    @property
+    def _summary(self) -> dict[str, Any]:
+        return self._view._summary
