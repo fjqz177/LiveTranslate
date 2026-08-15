@@ -53,7 +53,8 @@ def test_server_has_a_console_script():
 
 def test_readmes_reference_the_new_workflow():
     # The user-facing quick-start must describe the installed-package workflow,
-    # not the deleted bat launchers.
-    for name in ("README.md", "README_zh.md"):
+    # not the deleted bat launchers. README.md is the Chinese-primary one,
+    # README_en.md its English mirror.
+    for name in ("README.md", "README_en.md"):
         text = _read(name)
         assert "uv run livetranslate" in text

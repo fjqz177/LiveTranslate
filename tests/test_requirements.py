@@ -94,7 +94,7 @@ def test_funasr_uses_published_dependency_metadata():
     assert "editdistance-s" not in extras
 
 
-@pytest.mark.parametrize("readme", ["README.md", "README_zh.md"])
+@pytest.mark.parametrize("readme", ["README.md", "README_en.md"])
 def test_readmes_do_not_describe_the_removed_editdistance_workaround(readme: str):
     text = Path(readme).read_text(encoding="utf-8").lower()
     assert "--no-deps" not in text

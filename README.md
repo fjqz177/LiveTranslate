@@ -1,283 +1,126 @@
-# LiveTranslate
+# LiveTranslate · 实时字幕翻译
 
-**English** | [中文](README_zh.md)
+**播放任何视频、直播或语音通话，实时看到双语字幕。**
 
-> **Real-time audio translation subtitles for Windows.** Capture whatever your PC is playing (videos, livestreams, voice calls), transcribe it locally, translate with any OpenAI-compatible LLM API, and show subtitles in a transparent overlay — no player modification needed.
+LiveTranslate 采集系统声音（扬声器回环）→ 语音识别（VAD + ASR）→ 大模型翻译 → 在悬浮窗与字幕窗上实时显示。面向看外语视频、追直播、OBS 录制和跨国会议。
 
-![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue)
-![Windows](https://img.shields.io/badge/Platform-Windows-0078d4)
-![License](https://img.shields.io/badge/License-MIT-green)
+![screenshot](screenshot/zh.png)
 
-## 📸 Screenshot & Demo
+## 特性
 
-![LiveTranslate](screenshot/en.png)
+- **系统声音采集**：Windows WASAPI 回环、macOS 三级链（ScreenCaptureKit → BlackHole 引导）、Linux PipeWire/PulseAudio——不依赖麦克风对录，后台播放也能识别
+- **实时双字幕**：悬浮窗双语对照（原文+译文）、独立字幕窗（OBS 直接采集）、流式输出、上下文记忆
+- **多引擎**：SenseVoice（中/日/韩/粤/英，默认推荐）、Whisper（faster-whisper，多语种）、SenseVoice-ONNX（torch-free 推理）、Anime-Whisper、远程 GPU 服务
+- **任意 OpenAI 兼容 API**：DeepSeek、通义千问、OpenAI、Ollama 本地、自定义端点；预设提示词（日常/电竞/动漫/WebID）、流式、JSON 模式、思考模型禁用、按模型计费
+- **为观看设计**：全局热键、鼠标穿透、始终置顶、紧凑模式、14 套终端主题、减少动效（跟随系统偏好）、内存/GPU 监控、诊断面板（八卡，一键脱敏打包）
+- **数据全本地**：设置/模型/转录/日志都在本机；诊断包自动脱敏（不含密钥/路径/字幕内容）
 
-[![Install & Demo](https://img.shields.io/badge/Bilibili-Install%20%26%20Demo-00A1D6?logo=bilibili)](https://www.bilibili.com/video/BV1K2Awz6Euw) — works with foreign-language videos, livestreams, ASMR and more; can also transcribe your own voice input in multiple languages in parallel
+## 平台支持状态（如实标注）
 
-## ✨ Features
+| 平台 | 音频采集 | 热键 | 状态 |
+|---|---|---|---|
+| Windows 10/11 | WASAPI 回环 ✅ 本机实测 | Win32 注册 ✅ 本机实测 | **完整可用**（开发与验收主平台） |
+| macOS 12+（Apple Silicon/Intel） | 三级链：ScreenCaptureKit/虚拟声卡/麦克风回退 | Carbon ✅ | 代码完整 + CI 构建；**真机验收待办**（docs/checklists/g3-macos.md） |
+| Linux（X11/Wayland） | PipeWire/PulseAudio monitor 源 | X11 XGrabKey ✅；Wayland 降级提示 | 代码完整 + CI 构建；**真机验收待办**（docs/checklists/g4-linux.md） |
 
-- 🎧 **System-wide audio capture**: WASAPI loopback grabs any video, livestream or voice chat — no player modification; optional microphone mix-in (talking with foreign speakers)
-- 🗣️ **Multiple ASR engines**: faster-whisper / SenseVoice / FunASR Nano / Anime-Whisper / Remote Whisper, CUDA-accelerated
-- 🌐 **Any OpenAI-compatible API**: DeepSeek, Qwen, GPT, Grok, Ollama, vLLM and more — one-click model switching, streaming character-by-character display
-- ⚙️ **Per-model settings**: streaming, structured output (JSON), context history, disable thinking, advanced parameter overrides, provider-specific extras
-- ⚡ **Low-latency pipeline**: 32ms audio chunks + Silero VAD with adaptive silence detection + incremental ASR
-- 🪟 **Two subtitle windows**: main overlay (top-most / click-through / draggable / compact mode) + a standalone subtitle window designed for OBS streaming and recording
-- 🎨 **14 color themes**: including terminal themes (Dracula, Nord, Tokyo Night, Catppuccin, …), independent font and color for original/translation text
-- 💰 **Usage & cost tracking**: live token counts with cost estimation (¥/$)
-- 🧪 **Built-in benchmark**: compare translation models' speed and quality with sample sentences
-- 📝 **Transcripts & export**: sessions auto-save to `transcripts/`; export original / translation / both from the overlay context menu or tray
-- 🛠️ **Works out of the box**: first-run setup wizard auto-downloads models (ModelScope / HuggingFace dual sources), global hotkeys, system tray control, auto-saved settings
+所有平台能力受限处都有「检测 → 降级 → 引导」提示（设置 → 常规「平台提示」、诊断面板），不会静默失败。
 
-## 📚 Table of Contents
+## 安装
 
-- [System Requirements](#system-requirements)
-- [Quick Start](#quick-start)
-- [5-Minute Guide](#5-minute-guide)
-- [Configure the Translation API](#configure-the-translation-api)
-- [Choosing an ASR Engine](#choosing-an-asr-engine)
-- [Hotkeys & Tips](#hotkeys--tips)
-- [Config Files & Data](#config-files--data)
-- [FAQ](#faq)
-- [Architecture](#architecture)
-- [Development](#development)
+### 开发版（推荐尝鲜/二次开发）
 
-## 💻 System Requirements
-
-| Item | Requirement |
-|------|-------------|
-| OS | Windows 10 / 11 |
-| Python | Not required (uv manages Python 3.12 automatically; the portable build bundles it) |
-| GPU | NVIDIA GPU recommended + CUDA 12.6 (RTX 50xx needs CUDA 12.8); no GPU → CPU or Remote ASR |
-| Network | Access to a translation API (or a local Ollama / vLLM) |
-
-## 🚀 Quick Start
-
-> ⚠ Rewrite in progress (rewrite branch): this is the new workflow. Official
-> installers (Windows MSI / macOS DMG / Linux AppImage) land in Phase 7; until
-> then, run from source as below.
+需要 [uv](https://docs.astral.sh/uv/)（管理 Python 与依赖，无需系统 Python）：
 
 ```bash
-# Install uv first: https://docs.astral.sh/uv/  (or: winget install astral-sh.uv)
-
-git clone https://github.com/TheDeathDragon/LiveTranslate.git
-cd LiveTranslate
-
-# Base dependencies + default engines (Windows/Linux + NVIDIA GPU):
-uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper
-# No NVIDIA GPU? Use CPU-only torch instead:
-#   uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper \
-#     --index "pytorch=https://download.pytorch.org/whl/cpu"
-
-# Launch
+# 默认引擎（Windows/Linux；torch 走 PyTorch 官方源）
+uv sync --extra engine-funasr --extra engine-whisper
 uv run livetranslate
+
+# CPU-only torch 变体
+uv sync --extra engine-funasr --extra engine-whisper \
+  --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
 ```
 
-The first run opens a setup wizard and downloads the ASR models (~1GB).
+基础依赖刻意不含 torch：VAD 与 SenseVoice-ONNX 引擎走 onnxruntime，引擎后端由 extras 分组管理。
 
+### 安装包（Phase 7 产物）
 
-## 🎬 5-Minute Guide
+- Windows：LiveTranslate-<版本>-setup.exe（Inno 安装器，支持静默更新）或便携 zip（解压即用，数据随包走，start.cmd 启动）
+- macOS：DMG（签名/公证见 docs/release.md；CI 产物）
+- Linux：AppImage（增量更新）/ deb / rpm
 
-1. **Launch**: double-click `start.bat` (portable and source are the same). The **setup wizard** appears on first run
-2. **Pick a source**: choose **ModelScope** on a China network or **HuggingFace** elsewhere; keep the default model cache path (`./models/`)
-3. **Wait for downloads**: Silero VAD + SenseVoice models download automatically (~1GB), then the main UI opens
-4. **Configure translation**: click **Settings** on the overlay (or tray → Show Settings) → **Translation** tab → add a model with its API Base / API Key / model name (see next section)
-5. **Start watching**: play any foreign-language video or livestream — translated subtitles appear automatically. Switch target language and model right on the overlay header
+关于页「检查更新」：清单 latest.json 经 Ed25519 验签后比对版本，便携版支持一键下载并后台换血更新（回滚保障）。
 
-> Switching ASR engines later auto-opens a download dialog if the model is missing; all settings auto-save — there is no Save button.
+## 快速上手（5 分钟）
 
-## ⚙️ Configure the Translation API
+1. 首次启动走**向导**：界面语言 → 识别语言（默认自动检测）→ 翻译目标语言 → 选择翻译服务模板并填入 API 信息（可「稍后配置」）→ 自动下载模型
+2. 播放外语视频，悬浮窗 30 秒内出现双语字幕
+3. 用热键控制：
 
-Settings → **Translation** tab. Each model needs:
+| 热键 | 功能 |
+|---|---|
+| Ctrl+Alt+P | 暂停 / 继续 |
+| Ctrl+Alt+H | 显示 / 隐藏悬浮窗 |
+| Ctrl+Alt+S | 显示 / 隐藏字幕窗 |
+| Ctrl+Alt+C | 清空字幕 |
 
-| Parameter | Description | Example |
-|-----------|-------------|---------|
-| API Base | Provider's OpenAI-compatible endpoint | `https://api.deepseek.com/v1` |
-| API Key | Provider key | `sk-...` |
-| Model | Model name | `deepseek-chat` |
-| Proxy | `none` / `system` / custom URL | see below |
+（全部可在 设置 → 识别 → 全局热键 重绑；被占用会提示并回退）
 
-### Popular providers
+4. 托盘菜单：暂停/悬浮窗/字幕窗/模型/语言/诊断/日志；悬浮窗头部按钮 + 鼠标穿透 + 始终置顶
 
-| Provider | API Base | Model example |
-|----------|----------|---------------|
-| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` |
-| Alibaba Cloud (Qwen) | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-plus` |
-| OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` |
-| Moonshot Kimi | `https://api.moonshot.cn/v1` | `moonshot-v1-8k` |
-| xAI Grok | `https://api.x.ai/v1` | see provider docs |
-| Ollama (local) | `http://127.0.0.1:11434/v1` | `qwen2.5:7b` etc. |
-| vLLM (local) | `http://127.0.0.1:8000/v1` | any deployed model |
+## 常见场景
 
-> Model names change over time — check the provider's docs. Anything compatible with OpenAI `chat/completions` works.
-> No API key or want zero cost? Run a small model locally with [Ollama](https://ollama.com).
+- **OBS 直播/录制**：启用字幕窗（独立窗口、透明背景），OBS 窗口采集即可；主题、描边、字号在 设置 → 字幕 调
+- **看生肉**：识别语言「自动检测」，翻译目标中文；SenseVoice 对中/日/韩/粤/英最稳
+- **开会/KYC 面签**：提示词预设「WebID 身份认证」，指代与证件语境更准
+- **低配机器**：引擎换 SenseVoice-ONNX（无需 torch）或 Whisper 小模型；设备选 CPU
 
-### Proxy
+## 配置翻译服务
 
-- **none**: direct connection (ignores the system proxy)
-- **system**: follow the Windows system proxy (choose this with Clash / v2ray etc.)
-- **custom**: manual proxy URL, e.g. `http://127.0.0.1:7890`
+支持任意 OpenAI 兼容 API。常用模板：DeepSeek（便宜好用）、阿里云百炼 Qwen、OpenAI、Ollama（本地免费）。要点：
 
-If direct access to an overseas API fails, switch to **system** or **custom**.
+- **流式**：逐字上屏延迟更低（默认开）
+- **JSON 模式**：减少废话（不支持 json_object 的服务请关闭；检测到重复输出会提示）
+- **思考模型**：DeepSeek V4/Qwen3 自动发送关闭思考参数，省 token 省延迟
+- **上下文轮数**：携带最近 N 条翻译历史，术语一致性更好
+- **计费**：按模型填输入/输出单价，悬浮窗实时显示本次会话花费
+- **代理**：无/系统/自定义三态，网络失败横幅会给出对应指引（§3.6 文案）
 
-### Advanced options (per model)
+详见 [docs/guide/translation.md](docs/guide/translation.md)。
 
-- **Streaming**: translation appears character by character — feels much faster
-- **JSON output**: ask the API for structured output, avoiding extra explanation text
-- **Context turns**: include the last N translations as context for terminology consistency
-- **Disable thinking**: auto-disables reasoning for thinking models (Qwen3, DeepSeek…) — fewer tokens, lower latency
-- **No system role**: for APIs that reject system-role messages (e.g. Qwen-MT)
-- **Advanced parameters**: override `temperature` / `top_p` / `max_tokens` etc.
-- **extra_body**: provider-specific parameters (JSON), e.g. `thinking_budget`, `reasoning_effort`
+## 诊断与隐私
 
-## 🎧 Choosing an ASR Engine
+- 托盘「诊断」：八卡（平台能力/翻译网络/音频链路/热键/权限/加速器/存储/日志）+ 一键复制摘要 + 打包脱敏 zip（API 密钥打码、路径折叠、默认剔除字幕内容）
+- 所有数据本地保存；崩溃不自动上报。详见 [docs/privacy.md](docs/privacy.md)
 
-Settings → **VAD / ASR** tab (models auto-download when switching):
+## 文档
 
-| Engine | Notes | Best for | First download |
-|--------|-------|----------|----------------|
-| Whisper (faster-whisper) | labeled `[accurate]`, general-purpose multilingual, tiny ~ large-v3 | Maximum accuracy | depends on size (~78MB–3GB) |
-| FunASR (SenseVoice Small) | labeled `[fast]`, quick, zh/en/ja/ko/yue | **Recommended default** for daily watching | ~1GB |
-| Fun-ASR-Nano / MLT-Nano | Alibaba Nano series, pulls extra Qwen3-0.6B weights | Best FunASR-family quality | ~3.5GB |
-| Anime-Whisper | Japanese anime/galgame tuned; catches sighs and non-verbal sounds | Watching anime, playing galgames | ~3GB |
-| Remote Whisper | offloads recognition to another GPU machine; no local ASR model download | No NVIDIA GPU on this PC | none |
+| 文档 | 内容 |
+|---|---|
+| [docs/guide/quickstart.md](docs/guide/quickstart.md) | 安装与首次运行 |
+| [docs/guide/translation.md](docs/guide/translation.md) | 翻译服务配置全解 |
+| [docs/guide/subtitles-obs.md](docs/guide/subtitles-obs.md) | 字幕、主题与 OBS |
+| [docs/guide/hotkeys-and-tray.md](docs/guide/hotkeys-and-tray.md) | 热键、托盘、更新 |
+| [docs/platform/windows.md](docs/platform/windows.md) · [macos.md](docs/platform/macos.md) · [linux.md](docs/platform/linux.md) | 平台权限与降级说明 |
+| [docs/faq.md](docs/faq.md) | 常见问题 |
+| [docs/privacy.md](docs/privacy.md) | 隐私与数据 |
+| [docs/development/architecture.md](docs/development/architecture.md) | 架构与线程模型 |
+| [docs/release.md](docs/release.md) | 发布流程与检查单 |
+| [docs/checklists/](docs/checklists/) | G3/G4/G6/G7 验收清单 |
 
-- Not sure about the language? Leave **Language hint** on `auto`; for Japanese anime, try Anime-Whisper + hint `ja`
-- No NVIDIA GPU but still want real-time recognition? Use **Remote Whisper** — see [REMOTE_ASR.md](REMOTE_ASR.md)
-- If recognition lags on long sentences, enable **Incremental ASR** (subtitles appear while speech continues)
+English README: [README_en.md](README_en.md)
 
-## ⌨️ Hotkeys & Tips
+## 开发
 
-### Global hotkeys
+- 质量门（提交前必须全绿）：`uv run ruff check .`、`uv run ruff format --check .`、`uv run pytest tests/`、`uv run mypy src`
+- 提交规范：Conventional Commits（英文摘要 + 中文说明），无 Co-Authored-By
+- 架构约束由 tests/test_architecture.py 守护（core 无 Qt、ui 不加载引擎、入口唯一）
+- 详见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [docs/development/](docs/development/)
 
-| Hotkey | Action |
-|--------|--------|
-| `Ctrl+Alt+P` | Pause / resume |
-| `Ctrl+Alt+H` | Show / hide the main overlay |
-| `Ctrl+Alt+S` | Toggle the standalone subtitle window |
-| `Ctrl+Alt+C` | Clear subtitles |
+## 许可
 
-### Overlay & tray
+本软件代码以 MIT 许可发布（见 LICENSE）。识别模型（SenseVoice、Whisper、Silero VAD 等）由第三方提供并遵循各自许可；诊断与发布文档中的许可说明以模型来源为准。
 
-- Overlay row 1: Hide, Subtitle, Running (pause), Clear, Full/Compact, Settings, Quit
-- Overlay row 2: Click-through / Top-most / Auto-scroll / Taskbar checkboxes + translation model and target language combos
-- Tray menu: pause, overlay toggle, subtitle window toggle & click-through, translation model, target language (nearly 30), ASR language hint, export to file, show log, show settings
-- UI language follows your system: Chinese on Chinese systems, English elsewhere
+---
 
-### Standalone subtitle window (streaming / OBS recording)
-
-1. Open it with `Ctrl+Alt+S` or the overlay's **Subtitle** button
-2. Drag it with the **middle mouse button**; Settings → Subtitle tab configures per-line font, color, outline, animation and click-through
-3. In OBS: add a **Window Capture** → pick the LiveTranslate subtitle window → enable **Allow transparency**
-
-### Transcripts & export
-
-- Every session writes three files (original / translation / both) to `transcripts/` in real time (Settings → Cache tab has the toggle and an "Open transcripts folder" button)
-- Right-click the overlay or use the tray → **Export to file**: original / translation / both
-
-### Built-in benchmark
-
-Settings → **Benchmark** tab: sends sample sentences to each configured translation model and compares latency and output quality — useful for picking your main model.
-
-## 🗂️ Config Files & Data
-
-| Path | Purpose |
-|------|---------|
-| `config.yaml` | Base defaults (audio / ASR / translation / subtitle) |
-| `user_settings.json` | Runtime settings, auto-saved by the panel; takes priority over `config.yaml` |
-| `models/` | ASR model cache (default location; changeable in the wizard or Cache tab) |
-| `transcripts/` | Auto-saved session transcripts (on by default) |
-
-## ❓ FAQ
-
-**Q1: No subtitles at all?**
-Check in order: ① something is actually playing with normal volume; ② the overlay shows **Running**, not Paused (`Ctrl+Alt+P` toggles); ③ Settings → VAD/ASR shows the engine finished loading (switching engines needs a moment); ④ tray → **Show Log** for errors; ⑤ lower the VAD threshold slider.
-
-**Q2: Original text is recognized, but no translation?**
-Verify API Base / API Key / model name in the Translation tab; overseas APIs may need a proxy from a China network; tray → Show Log shows the actual error. For translation-only models like Qwen-MT, tick **No system role**.
-
-**Q3: CUDA out of memory?**
-Settings → VAD/ASR: pick a smaller Whisper model (medium → small → base → tiny), or select `cpu` (slower but stable), or use Remote Whisper to offload recognition.
-
-**Q4: RTX 50xx card, startup fails?**
-RTX 50 (Blackwell) needs CUDA 12.8: re-run `install.bat` and pick cu128, or manually `uv sync --index "pytorch=https://download.pytorch.org/whl/cu128"` then `echo cu128 > .venv\.torch-index`.
-
-**Q5: Model downloads are slow or fail?**
-Pick **ModelScope** in the wizard (fast in China); if you must use HuggingFace, set `HF_ENDPOINT=https://hf-mirror.com` in system environment variables and restart.
-
-**Q6: How do I add subtitles to a stream / recording?**
-Use the standalone subtitle window with an OBS window capture (see above); the main overlay's semi-transparent background also works with a direct window capture.
-
-**Q7: Can recognition results be saved?**
-Yes — auto-saved to `transcripts/` (original / translation / both), or right-click the overlay → Export to file.
-
-**Q8: How do I transcribe my own microphone (e.g. talking with foreigners)?**
-Settings → VAD/ASR → set Microphone to your input device (disabled by default); it is mixed with system audio for recognition.
-
-**Q9: How do I update?**
-Double-click `update.bat`: pulls the latest code and updates dependencies. Same for the portable build.
-
-**Q10: Messed up the settings and want defaults back?**
-Close the app, delete `user_settings.json` in the root folder, and restart — the setup wizard runs again (downloaded models are kept).
-
-**Q11: Can I run it on CPU only?**
-Yes. Pick the CPU PyTorch build at install and select `cpu` as the ASR device; speed depends on your CPU — prefer a small model or Remote Whisper if it feels slow.
-
-## 🏗️ Architecture
-
-```
-System audio (WASAPI 32ms) ──> VAD (Silero) ──> ASR ──> LLM Translation ──> Overlay
-           ↑ optional mic mix-in              (worker subprocess)   (streaming / multi-model)
-```
-
-```
-main.py                       Entry shim (import-order constraints only)
-└── livetranslate/
-    ├── core/                 Pure core: pipeline, translation client, i18n, theme,
-    │                         settings persistence
-    ├── modeling/             Model registry / cache detection / downloads
-    ├── audio/                WASAPI capture + VAD
-    ├── asr/                  ASR contract + worker subprocess + engines (whisper /
-    │                         sensevoice / funasr / anime_whisper / remote)
-    └── ui/                   PyQt6: overlay, subtitle window, settings panel, tray, hotkeys
-server/asr_server.py          Standalone remote-ASR server (see REMOTE_ASR.md)
-```
-
-- Thread model: capture thread (32ms chunks + VAD) → ASR queue thread → ASR worker **subprocess** (isolated inference, auto-restart on crash) → translation (async) → Qt signals update the UI
-- Developers: see [CLAUDE.md](CLAUDE.md) for the full architecture, dependency rules and implementation details
-
-## 🧑‍💻 Development
-
-```bash
-uv sync --all-groups      # create/repair the venv (idempotent)
-uv run main.py            # launch
-uv run pytest             # run tests
-uv run ruff check .       # lint
-```
-
-- All environment management goes through uv (`pyproject.toml` + `uv.lock`) — never `pip install` into the venv; use `uvx` for ad-hoc tools (e.g. `uvx ruff`)
-- Remote ASR server dependencies: `uv sync --group remote-server`
-
-## 📜 Changelog
-
-See [English Changelog](i18n/CHANGELOG_en.md) | [中文更新日志](i18n/CHANGELOG_zh.md)
-
-## 🙏 Acknowledgements
-
-- [faster-whisper](https://github.com/SYSTRAN/faster-whisper) — Whisper inference via CTranslate2
-- [FunASR](https://github.com/modelscope/FunASR) — SenseVoice / Fun-ASR-Nano
-- [Anime-Whisper](https://huggingface.co/litagin/anime-whisper) — Japanese anime/galgame ASR
-- [Silero VAD](https://github.com/snakers4/silero-vad) — Voice activity detection
-
-## ⭐ Star History
-
-<a href="https://www.star-history.com/?repos=TheDeathDragon%2FLiveTranslate&type=date&legend=top-left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/image?repos=TheDeathDragon/LiveTranslate&type=date&theme=dark&legend=top-left" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/image?repos=TheDeathDragon/LiveTranslate&type=date&legend=top-left" />
-    <img alt="Star History Chart" src="https://api.star-history.com/image?repos=TheDeathDragon/LiveTranslate&type=date&legend=top-left" />
-  </picture>
-</a>
-
-## 📄 License
-
-[MIT License](LICENSE)
+**English**: LiveTranslate is a real-time subtitle translation overlay for Windows, macOS and Linux — system audio → speech recognition → LLM translation → floating bilingual subtitles. Quick start: install [uv](https://docs.astral.sh/uv/), then `uv sync --extra engine-funasr --extra engine-whisper` and `uv run livetranslate`. Full English documentation: [README_en.md](README_en.md).
