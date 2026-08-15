@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 LiveTranslate is a real-time audio translation system for video players. It captures system audio via loopback, runs speech recognition, and translates via LLM APIs, displaying results in a transparent overlay.
 
-**Current phase**: full rewrite on the `rewrite` branch per 重做执行计划.md (Windows-only prototype → three-platform product). Executed so far: Phase 0 (baseline fix, CI skeleton), Phase 1 (src layout, uv workspace, torch-free base deps with engine extras, platformdirs data dirs, quality tooling). Phase 2 (platform abstraction layer) is next.
+**Current phase**: full rewrite on the `rewrite` branch per 重做执行计划.md (Windows-only prototype → three-platform product). Phases 0-7 executed (7a-7c: updater core + portable/sidecar + release.yml); the docs rewrite (README + docs/) is done. Remaining: macOS/Linux real-machine acceptance (G3/G4 — checklists delivered in docs/checklists/), G6 user testing, G7 full-chain smoke, CI first run, winget manifest.
 
 ## Running
 
