@@ -9,6 +9,7 @@ import logging
 import threading
 from datetime import datetime
 from pathlib import Path
+from typing import TextIO
 
 log = logging.getLogger("LiveTranslate.Transcript")
 
@@ -20,13 +21,13 @@ class TranscriptWriter:
         self._base_dir = Path(base_dir)
         self._enabled = True
         self._lock = threading.Lock()
-        self._files = {}
-        self._paths = {}
-        self._pending = {}  # msg_id -> (timestamp, original)
+        self._files: dict[str, TextIO | None] = {}
+        self._paths: dict[str, str] = {}
+        self._pending: dict[int, tuple[str, str]] = {}  # msg_id -> (timestamp, original)
         self._opened = False
-        self._session_ts = None
+        self._session_ts: str | None = None
 
-    def set_enabled(self, enabled: bool):
+    def set_enabled(self, enabled: bool) -> None:
         enabled = bool(enabled)
         with self._lock:
             if enabled == self._enabled:
@@ -40,10 +41,10 @@ class TranscriptWriter:
     def is_enabled(self) -> bool:
         return self._enabled
 
-    def session_paths(self) -> dict:
+    def session_paths(self) -> dict[str, str]:
         return dict(self._paths)
 
-    def _open_session_locked(self):
+    def _open_session_locked(self) -> None:
         try:
             self._base_dir.mkdir(parents=True, exist_ok=True)
         except OSError as e:
@@ -65,7 +66,7 @@ class TranscriptWriter:
         self._opened = True
         log.info(f"Transcripts -> {self._base_dir}")
 
-    def write_original(self, msg_id: int, timestamp: str, original: str):
+    def write_original(self, msg_id: int, timestamp: str, original: str) -> None:
         if not original:
             return
         with self._lock:
@@ -76,7 +77,7 @@ class TranscriptWriter:
             self._pending[msg_id] = (timestamp, original)
             self._write_locked("original", f"[{timestamp}] {original}\n")
 
-    def write_translation(self, msg_id: int, translation: str):
+    def write_translation(self, msg_id: int, translation: str) -> None:
         if not translation:
             return
         with self._lock:
@@ -94,7 +95,7 @@ class TranscriptWriter:
             self._write_locked("translation", f"[{ts}] {translation}\n")
             self._write_locked("all", f"[{ts}] {original}\n  -> {translation}\n\n")
 
-    def finalize_no_translation(self, msg_id: int):
+    def finalize_no_translation(self, msg_id: int) -> None:
         """Mark a message complete without a translation (same-language or error)."""
         with self._lock:
             if not self._enabled:
@@ -108,7 +109,7 @@ class TranscriptWriter:
             ts, original = entry
             self._write_locked("all", f"[{ts}] {original}\n\n")
 
-    def _write_locked(self, kind: str, text: str):
+    def _write_locked(self, kind: str, text: str) -> None:
         fp = self._files.get(kind)
         if fp is None:
             return
@@ -117,7 +118,7 @@ class TranscriptWriter:
         except OSError as e:
             log.warning(f"Transcript write failed ({kind}): {e}")
 
-    def close(self):
+    def close(self) -> None:
         with self._lock:
             for fp in self._files.values():
                 if fp is None:

@@ -156,6 +156,9 @@ def load_config():
 class LiveTranslateApp:
     def __init__(self, config):
         self._config = config
+        # Created after AsrController (see below) to avoid a construction-order
+        # cycle; the type is declared up front so readers never hit None.
+        self._pipeline: Pipeline | None = None
 
         self._audio = AudioCapture(
             device=config["audio"].get("device"),
@@ -195,7 +198,7 @@ class LiveTranslateApp:
                 config["asr"].get("funasr_model", DEFAULT_FUNASR_MODEL)
             ),
             status_cb=self._update_asr_status_label,
-            is_running_cb=lambda: self._pipeline.running if hasattr(self, "_pipeline") else False,
+            is_running_cb=lambda: self._pipeline is not None and self._pipeline.running,
             release_memory_cb=self._release_memory_caches,
             mem_cb=self._log_mem_after_asr,
         )

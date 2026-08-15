@@ -67,9 +67,9 @@ engine-funasr = [
     "sentencepiece>=0.2.0",
     "tiktoken>=0.7.0",
 ]
-# Temporary group (Phase 1 only): the current Silero VAD still runs on torch
-# JIT. Phase 2 switches VAD to onnxruntime and deletes this group.
-engine-torch-vad = ["silero-vad>=5.0,<7", "torch==2.11.0", "torchaudio==2.11.0"]
+# The silero-vad pip package (dev convenience, bundles the ONNX export)
+# is not an engine group: the VAD scorer loads its ONNX model from the
+# package or the model cache at runtime via onnxruntime.
 # CUDA variant (Windows/Linux only — macOS has no CUDA wheels). VAD stays on
 # CPU onnxruntime (microsecond latency, GPU EPs arrive via engine packs).
 engine-cuda = ["torch==2.11.0; sys_platform != 'darwin'"]
@@ -156,6 +156,7 @@ module = [
     "livetranslate.audio.*",
     "livetranslate.asr.*",
     "livetranslate.ui.*",
+    "livetranslate_server",
     "livetranslate_server.*",
 ]
 disable_error_code = [
@@ -173,9 +174,12 @@ disable_error_code = [
     "type-arg",
     "call-overload",
     "index",
+    "var-annotated",
+    "untyped-decorator",
+    "import-not-found",
 ]
 
 # Third-party modules without stubs.
 [[tool.mypy.overrides]]
-module = ["pyaudiowpatch", "funasr", "faster_whisper", "silero_vad", "modelscope", "pysbd", "jaconv", "jamo", "omegaconf", "kaldiio", "librosa", "hydra", "torch", "torchaudio"]
+module = ["pyaudiowpatch", "funasr", "faster_whisper", "silero_vad", "modelscope", "pysbd", "jaconv", "jamo", "omegaconf", "kaldiio", "librosa", "hydra", "torch", "torchaudio", "fastapi", "uvicorn"]
 disable_error_code = ["import-untyped", "no-untyped-def", "no-untyped-call"]

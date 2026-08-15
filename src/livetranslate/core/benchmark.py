@@ -1,7 +1,9 @@
 import statistics
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import Any, cast
 
 from livetranslate.core.translator import make_openai_client
 
@@ -51,7 +53,14 @@ BENCH_SENTENCES = {
 }
 
 
-def run_benchmark(models, source_lang, target_lang, timeout_s, prompt, result_callback):
+def run_benchmark(
+    models: list[dict[str, Any]],
+    source_lang: str,
+    target_lang: str,
+    timeout_s: float,
+    prompt: str,
+    result_callback: Callable[[str], None],
+) -> None:
     """Run benchmark in a background thread. Calls result_callback(str) for each output line."""
     sentences = BENCH_SENTENCES.get(source_lang, BENCH_SENTENCES["en"])
     rounds = len(sentences)
@@ -62,7 +71,7 @@ def run_benchmark(models, source_lang, target_lang, timeout_s, prompt, result_ca
         f"{'=' * 60}\n"
     )
 
-    def _test_model(m):
+    def _test_model(m: dict[str, Any]) -> dict[str, Any]:
         name = m["name"]
         lines = [f"Model: {name}", f"  {'─' * 50}"]
         try:
@@ -85,13 +94,15 @@ def run_benchmark(models, source_lang, target_lang, timeout_s, prompt, result_ca
                     ]
                 try:
                     t0 = time.perf_counter()
-                    stream = client.chat.completions.create(
+                    # The openai SDK stubs cannot express our dynamic provider
+                    # payloads; the call result is treated as a typed-blob.
+                    stream = cast("Any", client.chat.completions.create(
                         model=m["model"],
-                        messages=messages,
+                        messages=cast("Any", messages),
                         max_tokens=256,
                         temperature=0.3,
                         stream=True,
-                    )
+                    ))
                     ttft = None
                     chunks = []
                     for chunk in stream:
@@ -105,13 +116,13 @@ def run_benchmark(models, source_lang, target_lang, timeout_s, prompt, result_ca
                     ttft = ttft or total_ms
                 except Exception:
                     t0 = time.perf_counter()
-                    resp = client.chat.completions.create(
+                    resp = cast("Any", client.chat.completions.create(
                         model=m["model"],
-                        messages=messages,
+                        messages=cast("Any", messages),
                         max_tokens=256,
                         temperature=0.3,
                         stream=False,
-                    )
+                    ))
                     total_ms = (time.perf_counter() - t0) * 1000
                     ttft = total_ms
                     result_text = resp.choices[0].message.content.strip()
@@ -154,8 +165,8 @@ def run_benchmark(models, source_lang, target_lang, timeout_s, prompt, result_ca
                 "error": err_msg,
             }
 
-    def _run_all():
-        results = []
+    def _run_all() -> None:
+        results: list[dict[str, Any]] = []
         with ThreadPoolExecutor(max_workers=len(models)) as pool:
             futures = {pool.submit(_test_model, m): m for m in models}
             results.extend(fut.result() for fut in as_completed(futures))

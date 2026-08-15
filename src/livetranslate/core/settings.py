@@ -9,6 +9,7 @@ by the app entry point and dialogs.
 import json
 import logging
 from pathlib import Path
+from typing import Any, cast
 
 from livetranslate.core.paths import PROJECT_ROOT, SETTINGS_FILE
 from livetranslate.modeling.registry import migrate_funasr_settings
@@ -20,16 +21,17 @@ log = logging.getLogger("LiveTranslate.Settings")
 LEGACY_SETTINGS_FILE = PROJECT_ROOT / "user_settings.json"
 
 
-def load_settings_from(path: Path) -> dict | None:
+def load_settings_from(path: Path) -> dict[str, Any] | None:
     try:
         if path.exists():
-            return json.loads(path.read_text(encoding="utf-8"))
+            # settings.json is a JSON object; cast documents that expectation.
+            return cast("dict[str, Any]", json.loads(path.read_text(encoding="utf-8")))
     except Exception as e:
         log.warning(f"Failed to load settings from {path}: {e}")
     return None
 
 
-def save_settings_to(path: Path, settings: dict):
+def save_settings_to(path: Path, settings: dict[str, Any]) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
@@ -40,7 +42,7 @@ def save_settings_to(path: Path, settings: dict):
         log.warning(f"Failed to save settings to {path}: {e}")
 
 
-def _migrate_legacy_settings() -> dict | None:
+def _migrate_legacy_settings() -> dict[str, Any] | None:
     """Copy a pre-rewrite user_settings.json into the platform config dir.
 
     One-way copy: the legacy file stays in place as a backup, and further
@@ -57,7 +59,7 @@ def _migrate_legacy_settings() -> dict | None:
     return data
 
 
-def load_user_settings() -> dict | None:
+def load_user_settings() -> dict[str, Any] | None:
     """Load settings with the legacy-layout migration and funasr migration.
 
     Returns None when no settings exist (first run). Entry points use this
@@ -72,6 +74,6 @@ def load_user_settings() -> dict | None:
     return data
 
 
-def save_user_settings(settings: dict):
+def save_user_settings(settings: dict[str, Any]) -> None:
     """Persist the user settings dict atomically to the canonical location."""
     save_settings_to(SETTINGS_FILE, settings)

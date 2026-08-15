@@ -43,10 +43,10 @@ def test_engine_extras_carry_their_backends():
 
     assert "engine-whisper" in extras
     assert "engine-funasr" in extras
-    assert "engine-torch-vad" in extras  # temporary: Phase 2 deletes this group
+    assert "engine-torch-vad" not in extras  # VAD moved to onnxruntime (Phase 2)
     assert "funasr==1.4.2" in extras
     assert "faster-whisper>=1.0,<2" in extras
-    assert "silero-vad>=5.0,<7" in extras
+    assert '"silero-vad' not in extras  # onnx model loads at runtime, no torch dep
 
 
 def test_torch_stays_a_matched_pair_inside_extras():

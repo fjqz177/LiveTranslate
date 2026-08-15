@@ -54,12 +54,7 @@ class CacheTab(TabBase):
         self._cache_total.setFont(QFont("Consolas", 9, QFont.Weight.Bold))
         top_row.addWidget(self._cache_total, 1)
         open_btn = QPushButton(t("btn_open_folder"))
-        open_btn.clicked.connect(
-            lambda: (
-                MODELS_DIR.mkdir(parents=True, exist_ok=True),
-                os.startfile(str(MODELS_DIR)),
-            )
-        )
+        open_btn.clicked.connect(self._open_models_folder)
         top_row.addWidget(open_btn)
         delete_all_btn = QPushButton(t("btn_delete_all_exit"))
         delete_all_btn.clicked.connect(self._delete_all_and_exit)
@@ -76,6 +71,10 @@ class CacheTab(TabBase):
 
     def collect(self):
         self.settings["auto_save_transcript"] = self._auto_save_transcript_cb.isChecked()
+
+    def _open_models_folder(self):
+        MODELS_DIR.mkdir(parents=True, exist_ok=True)
+        os.startfile(str(MODELS_DIR))
 
     def _open_transcripts_folder(self):
         ts_dir = transcripts_dir()

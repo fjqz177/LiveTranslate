@@ -257,11 +257,15 @@ def ensure_qwen_weights(model_dir, hub: str = "ms") -> None:
         return
     log.info("Downloading Qwen3-0.6B weights (one-time)...")
     if hub == "hf":
-        from huggingface_hub import snapshot_download
-    else:
-        from modelscope import snapshot_download
+        from huggingface_hub import snapshot_download as hf_download
 
-    snapshot_download(
+        download = hf_download
+    else:
+        from modelscope import snapshot_download as ms_download
+
+        download = ms_download
+
+    download(
         "Qwen/Qwen3-0.6B",
         local_dir=str(qwen_dir),
         ignore_patterns=["*.gguf"],

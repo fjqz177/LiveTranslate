@@ -4,14 +4,15 @@ Pure text logic: no Qt, no torch, no I/O — unit-testable in isolation.
 """
 
 import logging
+from typing import Any
 
 log = logging.getLogger("LiveTranslate.Text")
 
-_pysbd_cache = {}  # lang -> pysbd.Segmenter
+_pysbd_cache: dict[str, Any] = {}  # lang -> pysbd.Segmenter
 
 
-def _get_segmenter(lang: str):
-    import pysbd
+def _get_segmenter(lang: str) -> Any:
+    import pysbd  # type: ignore[import-untyped]  # pysbd is unmaintained and ships no stubs
 
     if lang not in _pysbd_cache:
         pysbd_lang = lang if lang in pysbd.languages.LANGUAGE_CODES else "en"
@@ -22,7 +23,7 @@ def _get_segmenter(lang: str):
 def split_sentences(text: str, lang: str = "en") -> list[str]:
     """Split text into sentences using pysbd, with comma fallback for long text."""
     seg = _get_segmenter(lang)
-    parts = [p for p in seg.segment(text) if p.strip()]
+    parts: list[str] = [p for p in seg.segment(text) if p.strip()]
     if len(parts) > 1:
         return parts
 

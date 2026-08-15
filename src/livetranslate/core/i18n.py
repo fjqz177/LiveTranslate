@@ -1,12 +1,14 @@
 import locale
+from pathlib import Path
+from typing import Any, cast
 
-import yaml
+import yaml  # type: ignore[import-untyped]  # PyYAML ships no type stubs here
 
 from livetranslate.core.paths import PROJECT_ROOT
 
-_strings: dict = {}
-_lang = "en"
-_dir = PROJECT_ROOT / "i18n"
+_strings: dict[str, Any] = {}
+_lang: str = "en"
+_dir: Path = PROJECT_ROOT / "i18n"
 
 
 def _detect_system_lang() -> str:
@@ -20,7 +22,7 @@ def _detect_system_lang() -> str:
     return "en"
 
 
-def set_lang(lang: str):
+def set_lang(lang: str) -> None:
     global _lang, _strings
     _lang = lang
     f = _dir / f"{lang}.yaml"
@@ -34,7 +36,7 @@ def get_lang() -> str:
 
 
 def t(key: str) -> str:
-    return _strings.get(key, key)
+    return cast("str", _strings.get(key, key))
 
 
 # Detect system language on import

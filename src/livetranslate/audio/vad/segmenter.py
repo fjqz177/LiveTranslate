@@ -117,6 +117,11 @@ class SpeechSegmenter:
     def set_scorer(self, scorer):
         with self._lock:
             self.scorer = scorer
+            # Scorers with internal state (the ONNX Silero model) must start
+            # from a clean slate when swapped in.
+            reset_fn = getattr(scorer, "reset", None)
+            if callable(reset_fn):
+                reset_fn()
 
     # --- Read-only views (locked) ---
 
@@ -346,6 +351,10 @@ class SpeechSegmenter:
         self._is_speaking = False
         self._silence_counter = 0
         self._was_trimmed = False
+        # Stateful scorers (ONNX Silero) restart their LSTM/context too.
+        reset_fn = getattr(self.scorer, "reset", None)
+        if callable(reset_fn):
+            reset_fn()
 
     def peek_buffer(self):
         """Read current speech buffer without flushing. Returns (audio, duration) or None."""

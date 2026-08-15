@@ -1,9 +1,12 @@
 import json
 import logging
 import time
+from collections.abc import Iterator
+from typing import Any, cast
 
 import httpx
 from openai import OpenAI
+from openai.types.chat import ChatCompletionMessageParam
 
 from livetranslate.core.i18n import LANGUAGE_DISPLAY
 
@@ -69,8 +72,15 @@ PROMPT_PRESETS = {
 }
 
 
-def make_openai_client(api_base: str, api_key: str, proxy: str = "none", timeout=None) -> OpenAI:
-    kwargs = {"base_url": api_base, "api_key": api_key}
+def make_openai_client(
+    api_base: str,
+    api_key: str,
+    proxy: str = "none",
+    timeout: float | None = None,
+) -> OpenAI:
+    # Heterogeneous kwargs bag: the SDK declares httpx2 types for timeout/http_client,
+    # but this project passes its httpx 0.28 client (the openai 3.x baseline shim).
+    kwargs: dict[str, Any] = {"base_url": api_base, "api_key": api_key}
     if timeout is not None:
         kwargs["timeout"] = httpx.Timeout(timeout, connect=5.0)
     if proxy == "system":
@@ -98,7 +108,7 @@ _OVERRIDE_KEYS = (
 )
 
 
-def _uses_deepseek_thinking_control(api_base, model):
+def _uses_deepseek_thinking_control(api_base: str | None, model: str | None) -> bool:
     """Whether this endpoint/model uses DeepSeek's nested thinking toggle."""
     endpoint = str(api_base or "").lower()
     model_id = str(model or "").lower()
@@ -110,27 +120,27 @@ class Translator:
 
     def __init__(
         self,
-        api_base,
-        api_key,
-        model,
-        target_language="zh",
-        max_tokens=256,
-        temperature=0.3,
-        streaming=True,
-        system_prompt=None,
-        proxy="none",
-        no_system_role=False,
-        no_think=False,
-        json_response=False,
-        timeout=10,
-        overrides=None,
-        extra_body=None,
-    ):
-        self._client = make_openai_client(api_base, api_key, proxy, timeout=timeout)
-        self._no_system_role = no_system_role
-        self._no_think = no_think
-        self._uses_deepseek_thinking = _uses_deepseek_thinking_control(api_base, model)
-        self._json_response = json_response
+        api_base: str,
+        api_key: str,
+        model: str,
+        target_language: str = "zh",
+        max_tokens: int = 256,
+        temperature: float = 0.3,
+        streaming: bool = True,
+        system_prompt: str | None = None,
+        proxy: str = "none",
+        no_system_role: bool = False,
+        no_think: bool = False,
+        json_response: bool = False,
+        timeout: float = 10,
+        overrides: dict[str, Any] | None = None,
+        extra_body: dict[str, Any] | None = None,
+    ) -> None:
+        self._client: OpenAI = make_openai_client(api_base, api_key, proxy, timeout=timeout)
+        self._no_system_role: bool = no_system_role
+        self._no_think: bool = no_think
+        self._uses_deepseek_thinking: bool = _uses_deepseek_thinking_control(api_base, model)
+        self._json_response: bool = json_response
         if no_think:
             thinking_param = (
                 "thinking.type=disabled"
@@ -140,48 +150,48 @@ class Translator:
             log.info(f"Translator: no_think enabled for {model} via {thinking_param}")
         if json_response:
             log.info(f"Translator: json_response enabled for {model}")
-        self._model = model
-        self._target_language = target_language
-        self._max_tokens = max_tokens
-        self._temperature = temperature
-        self._streaming = streaming
-        self._timeout = timeout
-        self._overrides = {k: v for k, v in (overrides or {}).items() if v is not None}
-        self._extra_body = dict(extra_body) if extra_body else {}
+        self._model: str = model
+        self._target_language: str = target_language
+        self._max_tokens: int = max_tokens
+        self._temperature: float = temperature
+        self._streaming: bool = streaming
+        self._timeout: float = timeout
+        self._overrides: dict[str, Any] = {k: v for k, v in (overrides or {}).items() if v is not None}
+        self._extra_body: dict[str, Any] = dict(extra_body) if extra_body else {}
         if self._overrides:
             log.info(f"Translator overrides: {self._overrides}")
         if self._extra_body:
             log.info(f"Translator extra_body: {self._extra_body}")
-        self._system_prompt_template = system_prompt or DEFAULT_PROMPT
-        self._context_turns = 0
-        self._history = []  # list of (source_text, translated_text)
-        self._last_prompt_tokens = 0
-        self._last_completion_tokens = 0
+        self._system_prompt_template: str = system_prompt or DEFAULT_PROMPT
+        self._context_turns: int = 0
+        self._history: list[tuple[str, str]] = []  # (source_text, translated_text)
+        self._last_prompt_tokens: int = 0
+        self._last_completion_tokens: int = 0
 
     @property
-    def last_usage(self):
+    def last_usage(self) -> tuple[int, int]:
         """(prompt_tokens, completion_tokens) from last translate call."""
         return self._last_prompt_tokens, self._last_completion_tokens
 
-    def set_target_language(self, target_language: str):
+    def set_target_language(self, target_language: str) -> None:
         self._target_language = target_language
 
-    def set_timeout(self, timeout: int):
+    def set_timeout(self, timeout: float) -> None:
         self._timeout = timeout
         self._client = self._client.copy(timeout=timeout)
 
-    def set_context_turns(self, n: int):
+    def set_context_turns(self, n: int) -> None:
         self._context_turns = n
         if n == 0:
             self._history.clear()
 
-    def clear_history(self):
+    def clear_history(self) -> None:
         self._history.clear()
 
     def _format_context(self) -> str:
         if self._context_turns <= 0 or not self._history:
             return ""
-        lines = []
+        lines: list[str] = []
         for src, tgt in self._history[-self._context_turns :]:
             lines.append(f"Source: {src}")
             lines.append(f"Translation: {tgt}")
@@ -211,7 +221,7 @@ class Translator:
         t._last_completion_tokens = 0
         return t
 
-    def _build_system_prompt(self, source_lang):
+    def _build_system_prompt(self, source_lang: str) -> str:
         src = LANGUAGE_DISPLAY.get(source_lang, source_lang)
         tgt = LANGUAGE_DISPLAY.get(self._target_language, self._target_language)
         try:
@@ -227,7 +237,8 @@ class Translator:
             prompt += '\nRespond in JSON format: {"t": "translated text"}'
         return prompt
 
-    def _build_messages(self, system_prompt, text):
+    def _build_messages(self, system_prompt: str, text: str) -> list[ChatCompletionMessageParam]:
+        msgs: list[ChatCompletionMessageParam]
         if self._no_system_role:
             msgs = [{"role": "user", "content": f"{system_prompt}\n{text}"}]
         else:
@@ -244,15 +255,15 @@ class Translator:
             msgs.append({"role": "user", "content": text})
         return msgs
 
-    def _append_history(self, text, result):
+    def _append_history(self, text: str, result: str) -> None:
         if self._context_turns > 0 and result:
             self._history.append((text, result))
             max_keep = self._context_turns + 2
             if len(self._history) > max_keep:
                 self._history = self._history[-self._context_turns :]
 
-    def _build_request_kwargs(self, system_prompt, text, stream=False):
-        kwargs = {
+    def _build_request_kwargs(self, system_prompt: str, text: str, stream: bool = False) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {
             "model": self._model,
             "messages": self._build_messages(system_prompt, text),
             "max_tokens": self._max_tokens,
@@ -261,7 +272,7 @@ class Translator:
         for k in _OVERRIDE_KEYS:
             if k in self._overrides:
                 kwargs[k] = self._overrides[k]
-        extra_body = {}
+        extra_body: dict[str, Any] = {}
         if self._no_think:
             if self._uses_deepseek_thinking:
                 extra_body["thinking"] = {"type": "disabled"}
@@ -289,7 +300,7 @@ class Translator:
             kwargs["stream"] = True
         return kwargs
 
-    def translate(self, text: str, source_language: str = "en"):
+    def translate(self, text: str, source_language: str = "en") -> str:
         system_prompt = self._build_system_prompt(source_language)
         if self._streaming:
             result = self._translate_streaming(system_prompt, text)
@@ -300,7 +311,7 @@ class Translator:
         self._append_history(text, result)
         return result
 
-    def translate_iter(self, text: str, source_language: str = "en"):
+    def translate_iter(self, text: str, source_language: str = "en") -> Iterator[str]:
         """Generator that yields accumulated partial text, then final result.
 
         Non-streaming or json_response mode: yields once with the final result.
@@ -328,7 +339,7 @@ class Translator:
             stream = self._client.chat.completions.create(**base_kwargs)
 
         deadline = time.monotonic() + self._timeout
-        chunks = []
+        chunks: list[str] = []
         for chunk in stream:
             if time.monotonic() > deadline:
                 stream.close()
@@ -355,7 +366,7 @@ class Translator:
         try:
             data = json.loads(raw)
             if isinstance(data, dict) and "t" in data:
-                return data["t"]
+                return cast("str", data["t"])  # schema guarantees {"t": "<str>"}
         except (json.JSONDecodeError, TypeError):
             pass
         return raw
@@ -367,7 +378,7 @@ class Translator:
             return False
         return any(text[plen : plen * 2] == text[:plen] for plen in range(8, len(text) // 2 + 1))
 
-    def _translate_sync(self, system_prompt, text):
+    def _translate_sync(self, system_prompt: str, text: str) -> str:
         kwargs = self._build_request_kwargs(system_prompt, text, stream=False)
         resp = self._client.chat.completions.create(**kwargs)
         self._last_prompt_tokens = 0
@@ -375,12 +386,12 @@ class Translator:
         if resp.usage:
             self._last_prompt_tokens = resp.usage.prompt_tokens or 0
             self._last_completion_tokens = resp.usage.completion_tokens or 0
-        result = resp.choices[0].message.content.strip()
+        result = cast("str", resp.choices[0].message.content).strip()
         if self._json_response:
             result = self._extract_json_translation(result)
         return result
 
-    def _translate_streaming(self, system_prompt, text):
+    def _translate_streaming(self, system_prompt: str, text: str) -> str:
         self._last_prompt_tokens = 0
         self._last_completion_tokens = 0
         base_kwargs = self._build_request_kwargs(system_prompt, text, stream=True)
@@ -393,7 +404,7 @@ class Translator:
             stream = self._client.chat.completions.create(**base_kwargs)
 
         deadline = time.monotonic() + self._timeout
-        chunks = []
+        chunks: list[str] = []
         for chunk in stream:
             if time.monotonic() > deadline:
                 stream.close()

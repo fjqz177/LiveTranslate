@@ -40,7 +40,7 @@ jobs:
       # routed to the PyTorch index via [tool.uv.sources].
       - name: Sync environment (CPU torch + engine extras)
         if: matrix.os == 'windows-latest'
-        run: uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
+        run: uv sync --extra engine-funasr --extra engine-whisper --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
 
       - name: Tests
         if: matrix.os == 'windows-latest'
@@ -58,7 +58,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: Sync with CPU PyTorch variant
-        run: uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
+        run: uv sync --extra engine-funasr --extra engine-whisper --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
 
       - name: Verify torch imports
         run: uv run python -c "import torch, torchaudio; print(torch.__version__, torch.cuda.is_available())"

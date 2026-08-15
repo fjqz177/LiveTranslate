@@ -5,6 +5,8 @@ preset only touches this one module (previously the preset list, the style
 dict and the settings collector each hardcoded their own copies).
 """
 
+from typing import Any
+
 DEFAULT_STYLE = {
     "preset": "default",
     "bg_color": "#000000",
@@ -171,7 +173,7 @@ def hex_to_rgba(hex_color: str, opacity: int) -> str:
     return f"rgba({r},{g},{b},{opacity})"
 
 
-def migrate_style(style: dict | None) -> dict:
+def migrate_style(style: dict[str, Any] | None) -> dict[str, Any]:
     """Normalize a saved style dict: merge defaults and migrate the legacy
     single font_family key to the split original/translation fields."""
     style = dict(style or {})

@@ -14,15 +14,15 @@ All environment management goes through uv (Python, dependencies, venv managed f
 
 ```bash
 # Base deps + default engines (Windows/Linux; torch comes from the pytorch index)
-uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper
+uv sync --extra engine-funasr --extra engine-whisper
 uv run livetranslate        # console-script entry (src/livetranslate/__main__.py)
 
 # CPU-only torch variant:
-uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper \
+uv sync --extra engine-funasr --extra engine-whisper \
   --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
 ```
 
-- The **base dependency set is deliberately torch-free**: VAD (Phase 2) and SenseVoice (Phase 5) move to onnxruntime, whisper runs on ctranslate2/whisper.cpp/mlx. `engine-*` extras own the backends; `engine-torch-vad` is temporary (Phase 1 only, deleted when VAD switches to onnx).
+- The **base dependency set is deliberately torch-free**: VAD runs Silero through onnxruntime (Phase 2), SenseVoice moves to onnxruntime (Phase 5), whisper runs on ctranslate2/whisper.cpp/mlx. `engine-*` extras own the ASR backends.
 - The old launcher family (install.bat/ps1, start.bat, update.bat, build_release.ps1, release_templates/) and the `.torch-index` variant mechanism are **deleted**. Never resurrect them; the installers arrive in Phase 7 and the update model is signed manifests, not git pull.
 - Never mix in `pip install` — `uv sync` prunes packages that are not in the lockfile. Ad-hoc tools: `uvx` (e.g. `uvx ruff`).
 
