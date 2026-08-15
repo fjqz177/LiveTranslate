@@ -86,7 +86,7 @@ engine-nano = []
 livetranslate = "livetranslate.app:main"
 
 [dependency-groups]
-dev = ["ruff>=0.9.0", "pytest>=8.0.0", "pytest-qt>=4.0", "mypy>=1.15", "pre-commit>=4.0", "onnx>=1.16", "silero-vad>=5.0,<7"]
+dev = ["ruff>=0.9.0", "pytest>=8.0.0", "pytest-qt>=4.0", "mypy>=1.15", "pre-commit>=4.0", "onnx>=1.16", "silero-vad>=5.0,<7", "pillow>=10.0"]
 
 [tool.uv]
 managed = true

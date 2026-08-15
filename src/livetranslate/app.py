@@ -27,15 +27,8 @@ try:
 except ImportError:  # base install without engine extras
     torch = None
 
-from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import (
-    QColor,
-    QFont,
-    QFontDatabase,
-    QIcon,
-    QPainter,
-    QPixmap,
-)
+from PyQt6.QtCore import QTimer
+from PyQt6.QtGui import QFont, QFontDatabase
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIcon
 
 from livetranslate.asr.controller import AsrController
@@ -70,6 +63,7 @@ from livetranslate.ui.dialogs import (
     SetupWizardDialog,
     _ModelLoadDialog,
 )
+from livetranslate.ui.icons import create_app_icon
 from livetranslate.ui.log_window import LogWindow
 from livetranslate.ui.overlay import SubtitleOverlay
 from livetranslate.ui.panel.panel import ControlPanel
@@ -130,21 +124,6 @@ def setup_logging():
 
 
 log = logging.getLogger("LiveTranslate")
-
-
-def create_app_icon() -> QIcon:
-    pix = QPixmap(64, 64)
-    pix.fill(QColor(0, 0, 0, 0))
-    p = QPainter(pix)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setBrush(QColor(60, 130, 240))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.drawRoundedRect(4, 4, 56, 56, 12, 12)
-    p.setPen(QColor(255, 255, 255))
-    p.setFont(QFont("Consolas", 28, QFont.Weight.Bold))
-    p.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, "LT")
-    p.end()
-    return QIcon(pix)
 
 
 def load_config():

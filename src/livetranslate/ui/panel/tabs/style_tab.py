@@ -1,6 +1,6 @@
 """Style tab: overlay style presets, colors, fonts and window opacity."""
 
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QFont, QFontInfo
 from PyQt6.QtWidgets import (
     QColorDialog,
     QComboBox,
@@ -114,8 +114,11 @@ class StyleTab(TabBase):
         self._orig_font_combo.currentFontChanged.connect(self._on_style_value_changed)
         self._orig_font_combo.currentFontChanged.connect(self.auto_save)
         text_layout.addWidget(self._orig_font_combo, 0, 1)
+        # §3.5.3: show the family Qt actually resolved through the
+        # platform fallback chain, not just the requested name.
+        text_layout.addWidget(self._make_resolved_font_label(self._orig_font_combo), 1, 1)
 
-        text_layout.addWidget(QLabel(t("label_original_font_size")), 1, 0)
+        text_layout.addWidget(QLabel(t("label_original_font_size")), 2, 0)
         self._orig_font_size = QSpinBox()
         self._orig_font_size.setRange(6, 24)
         self._orig_font_size.setValue(
@@ -124,25 +127,26 @@ class StyleTab(TabBase):
         self._orig_font_size.setSuffix(" pt")
         self._orig_font_size.valueChanged.connect(self._on_style_value_changed)
         self._orig_font_size.valueChanged.connect(self.auto_save)
-        text_layout.addWidget(self._orig_font_size, 1, 1)
+        text_layout.addWidget(self._orig_font_size, 2, 1)
 
-        text_layout.addWidget(QLabel(t("label_original_color")), 2, 0)
+        text_layout.addWidget(QLabel(t("label_original_color")), 3, 0)
         self._orig_color_btn = self._make_color_btn(
             s.get("original_color", DEFAULT_STYLE["original_color"])
         )
         self._orig_color_btn.clicked.connect(lambda: self._pick_color(self._orig_color_btn))
-        text_layout.addWidget(self._orig_color_btn, 2, 1)
+        text_layout.addWidget(self._orig_color_btn, 3, 1)
 
-        text_layout.addWidget(QLabel(t("label_translation_font")), 3, 0)
+        text_layout.addWidget(QLabel(t("label_translation_font")), 4, 0)
         self._trans_font_combo = QFontComboBox()
         self._trans_font_combo.setCurrentFont(
             QFont(s.get("translation_font_family", DEFAULT_STYLE["translation_font_family"]))
         )
         self._trans_font_combo.currentFontChanged.connect(self._on_style_value_changed)
         self._trans_font_combo.currentFontChanged.connect(self.auto_save)
-        text_layout.addWidget(self._trans_font_combo, 3, 1)
+        text_layout.addWidget(self._trans_font_combo, 4, 1)
+        text_layout.addWidget(self._make_resolved_font_label(self._trans_font_combo), 5, 1)
 
-        text_layout.addWidget(QLabel(t("label_translation_font_size")), 4, 0)
+        text_layout.addWidget(QLabel(t("label_translation_font_size")), 6, 0)
         self._trans_font_size = QSpinBox()
         self._trans_font_size.setRange(6, 24)
         self._trans_font_size.setValue(
@@ -151,21 +155,21 @@ class StyleTab(TabBase):
         self._trans_font_size.setSuffix(" pt")
         self._trans_font_size.valueChanged.connect(self._on_style_value_changed)
         self._trans_font_size.valueChanged.connect(self.auto_save)
-        text_layout.addWidget(self._trans_font_size, 4, 1)
+        text_layout.addWidget(self._trans_font_size, 6, 1)
 
-        text_layout.addWidget(QLabel(t("label_translation_color")), 5, 0)
+        text_layout.addWidget(QLabel(t("label_translation_color")), 7, 0)
         self._trans_color_btn = self._make_color_btn(
             s.get("translation_color", DEFAULT_STYLE["translation_color"])
         )
         self._trans_color_btn.clicked.connect(lambda: self._pick_color(self._trans_color_btn))
-        text_layout.addWidget(self._trans_color_btn, 5, 1)
+        text_layout.addWidget(self._trans_color_btn, 7, 1)
 
-        text_layout.addWidget(QLabel(t("label_timestamp_color")), 6, 0)
+        text_layout.addWidget(QLabel(t("label_timestamp_color")), 8, 0)
         self._ts_color_btn = self._make_color_btn(
             s.get("timestamp_color", DEFAULT_STYLE["timestamp_color"])
         )
         self._ts_color_btn.clicked.connect(lambda: self._pick_color(self._ts_color_btn))
-        text_layout.addWidget(self._ts_color_btn, 6, 1)
+        text_layout.addWidget(self._ts_color_btn, 8, 1)
 
         layout.addWidget(text_group)
 
@@ -188,6 +192,19 @@ class StyleTab(TabBase):
 
     def collect(self):
         self.settings["style"] = self._collect_style()
+
+    def _make_resolved_font_label(self, combo: QFontComboBox) -> QLabel:
+        """Secondary label showing the font Qt actually resolved (§3.5.3)."""
+        label = QLabel()
+        label.setObjectName("hintLabel")
+
+        def _update(font: QFont) -> None:
+            info = QFontInfo(font)
+            label.setText(t("label_resolved_font").format(family=info.family()))
+
+        combo.currentFontChanged.connect(_update)
+        _update(combo.currentFont())
+        return label
 
     def _make_color_btn(self, color: str) -> QPushButton:
         btn = QPushButton()

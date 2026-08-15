@@ -82,3 +82,22 @@ def test_apply_settings_collects_general_state(panel):
     panel._general_tab._reduce_motion.setChecked(True)
     panel.apply_settings()
     assert panel.get_settings()["reduce_motion"] is True
+
+
+def test_content_column_capped_and_centered(panel):
+    """§3.5.4: the page stack is capped at 960px and centered."""
+    assert panel._stack.objectName() == "panelPages"
+    assert panel._stack.maximumWidth() == 960
+
+
+def test_style_tab_shows_resolved_fonts(panel):
+    """§3.5.3: each font picker shows the family Qt actually resolved."""
+    from PyQt6.QtWidgets import QLabel
+
+    hints = [
+        label
+        for label in panel._style_tab.findChildren(QLabel)
+        if label.objectName() == "hintLabel"
+    ]
+    assert len(hints) == 2
+    assert all(h.text() for h in hints)

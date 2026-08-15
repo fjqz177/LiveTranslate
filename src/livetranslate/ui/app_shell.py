@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 
 from livetranslate.core.i18n import COMMON_LANG_CODES, LANGUAGES, t
 from livetranslate.ui.hotkeys import HotkeyManager
+from livetranslate.ui.icons import create_app_icon
 
 log = logging.getLogger("LiveTranslate.Shell")
 
@@ -48,6 +49,7 @@ def build_tray_shell(
             overlay.set_running(True)
             _is_running[0] = True
             pause_action.setText(t("tray_pause"))
+            tray.setIcon(create_app_icon("run"))
         except Exception as e:
             log.error(f"Start error: {e}", exc_info=True)
 
@@ -56,12 +58,14 @@ def build_tray_shell(
         overlay.set_running(False)
         _is_running[0] = False
         pause_action.setText(t("tray_resume"))
+        tray.setIcon(create_app_icon("pause"))
 
     def on_resume():
         live_trans.resume()
         overlay.set_running(True)
         _is_running[0] = True
         pause_action.setText(t("tray_pause"))
+        tray.setIcon(create_app_icon("run"))
 
     def on_toggle_pause():
         if _is_running[0]:

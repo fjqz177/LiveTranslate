@@ -42,8 +42,13 @@ from livetranslate.ui.settings_bridge import SettingsStore
 
 log = logging.getLogger("LiveTranslate.Panel")
 
-# Plan §3.5.2 palette: cold off-black surfaces, one accent, neutral text.
+# Plan §3.5.2/3.5.4: cold off-black surfaces, one accent, neutral text,
+# 8pt-grid-ish padding, two radius tiers (10px containers / 6px controls),
+# visible focus rings (a11y §3.8).
 PANEL_QSS = """
+QStackedWidget#panelPages {
+    background: #0E1116;
+}
 QListWidget#panelNav {
     background: #0E1116;
     border: none;
@@ -61,8 +66,107 @@ QListWidget#panelNav::item:hover {
     color: #C9D1D9;
 }
 QListWidget#panelNav::item:selected {
-    background: #1F6FEB;
+    background: #4C8DFF;
     color: #FFFFFF;
+}
+QLabel#hintLabel {
+    color: #8B949E;
+    font-size: 10pt;
+}
+QGroupBox {
+    border: 1px solid #232A35;
+    border-radius: 10px;
+    margin-top: 14px;
+    padding: 10px 8px 8px 8px;
+    font-weight: 600;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 10px;
+    padding: 0 4px;
+    color: #C9D1D9;
+}
+QPushButton {
+    background: #161B22;
+    border: 1px solid #232A35;
+    border-radius: 6px;
+    padding: 5px 12px;
+    color: #F2F4F7;
+}
+QPushButton:hover {
+    background: #1C232E;
+}
+QPushButton:pressed {
+    background: #10141B;
+}
+QPushButton:focus {
+    border-color: #4C8DFF;
+}
+QPushButton:disabled {
+    color: #57606A;
+    background: #10141B;
+}
+QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {
+    background: #161B22;
+    border: 1px solid #232A35;
+    border-radius: 6px;
+    padding: 4px 8px;
+    color: #F2F4F7;
+    selection-background-color: #4C8DFF;
+}
+QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus {
+    border-color: #4C8DFF;
+}
+QComboBox QAbstractItemView {
+    background: #161B22;
+    border: 1px solid #232A35;
+    color: #F2F4F7;
+    selection-background-color: #4C8DFF;
+}
+QSlider::groove:horizontal {
+    height: 4px;
+    background: #232A35;
+    border-radius: 2px;
+}
+QSlider::handle:horizontal {
+    width: 14px;
+    height: 14px;
+    margin: -5px 0;
+    border-radius: 7px;
+    background: #4C8DFF;
+}
+QSlider::handle:horizontal:hover {
+    background: #6BA3FF;
+}
+QScrollBar:vertical {
+    background: transparent;
+    width: 10px;
+    margin: 2px;
+}
+QScrollBar::handle:vertical {
+    background: #232A35;
+    border-radius: 5px;
+    min-height: 30px;
+}
+QScrollBar::handle:vertical:hover {
+    background: #2E3947;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0;
+}
+QScrollBar:horizontal {
+    background: transparent;
+    height: 10px;
+    margin: 2px;
+}
+QScrollBar::handle:horizontal {
+    background: #232A35;
+    border-radius: 5px;
+    min-width: 30px;
+}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    width: 0;
 }
 """
 
@@ -202,11 +306,18 @@ class ControlPanel(QWidget):
         self._nav.setCurrentRow(0)
 
         self._stack = QStackedWidget()
+        self._stack.setObjectName("panelPages")
+        self._stack.setMaximumWidth(960)  # §3.5.4: content column capped+centered
         for _label, page in self._pages:
             self._stack.addWidget(page)
 
         outer.addWidget(self._nav)
-        outer.addWidget(self._stack, 1)
+        content_box = QHBoxLayout()
+        content_box.setContentsMargins(16, 16, 16, 16)
+        content_box.addStretch(1)
+        content_box.addWidget(self._stack)
+        content_box.addStretch(1)
+        outer.addLayout(content_box, 1)
 
         self._cache_result.connect(self._cache_tab.on_result)
 
