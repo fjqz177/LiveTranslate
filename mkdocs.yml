@@ -1,0 +1,31 @@
+# mkdocs-material 站点配置（GitHub Pages 部署工作流待加，文档先按 GitHub 渲染使用）
+site_name: LiveTranslate 文档
+site_description: 实时字幕翻译工具文档
+docs_dir: docs
+theme:
+  name: material
+  language: zh
+nav:
+  - 首页: index.md
+  - 用户指南:
+      - 快速开始: guide/quickstart.md
+      - 翻译服务配置: guide/translation.md
+      - 字幕与 OBS: guide/subtitles-obs.md
+      - 热键、托盘与更新: guide/hotkeys-and-tray.md
+  - 平台指南:
+      - Windows: platform/windows.md
+      - macOS: platform/macos.md
+      - Linux: platform/linux.md
+  - 常见问题: faq.md
+  - 隐私与数据: privacy.md
+  - 开发者:
+      - 架构: development/architecture.md
+      - 质量门与提交规范: development/quality.md
+      - 引擎矩阵与引擎包: development/engine-packs.md
+      - 更新体系: development/updater.md
+  - 发布流程: release.md
+  - 验收清单:
+      - G3 macOS: checklists/g3-macos.md
+      - G4 Linux: checklists/g4-linux.md
+      - G6 用户试跑: checklists/g6-user-test.md
+      - G7 分发全链路: checklists/g7-release.md

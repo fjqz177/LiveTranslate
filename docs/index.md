@@ -2,6 +2,8 @@
 
 LiveTranslate：采集系统声音 → 语音识别 → LLM 翻译 → 实时双语字幕。**中文为主要文档语言**；英文 README 见仓库根 README_en.md。
 
+> 文档以 GitHub 直接渲染为准；mkdocs-material 站点配置见仓库根 mkdocs.yml（Pages 部署工作流待加）。
+
 ## 用户指南
 
 - [快速开始](guide/quickstart.md) — 安装、首次向导、5 分钟上手
