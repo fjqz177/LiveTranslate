@@ -455,6 +455,8 @@ def build_tray_shell(
 
     # --- Connect overlay signals ---
     overlay.settings_requested.connect(on_toggle_panel)
+    # §3.5.6: the error banner routes straight to the diagnostics cards.
+    overlay.error_banner_clicked.connect(on_open_diagnostics)
     overlay.target_language_changed.connect(live_trans.on_target_language_changed)
 
     def _on_overlay_source_lang(code):
@@ -477,8 +479,11 @@ def build_tray_shell(
     tray.setContextMenu(menu)
 
     # -- empty-state guide (plan §3.5.6): periodic re-evaluation --
+    _idle_shown = [False]
+
     def _refresh_empty_guide():
         if overlay.message_count() > 0:
+            _idle_shown[0] = False
             overlay.hide_empty_guide()
             return
         settings = live_trans.get_settings() if hasattr(live_trans, "get_settings") else {}
@@ -486,6 +491,9 @@ def build_tray_shell(
             overlay.show_empty_guide("translation")
         elif getattr(getattr(live_trans, "_pipeline", None), "running", False):
             overlay.show_empty_guide("no-audio")
+        elif not _idle_shown[0]:
+            _idle_shown[0] = True
+            overlay.show_empty_guide("idle")
 
     def _on_guide_activated(kind: str):
         if kind == "translation":

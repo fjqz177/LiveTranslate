@@ -23,6 +23,7 @@ from typing import Any, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
+from livetranslate.core.errors import classify_translate_error
 from livetranslate.core.i18n import t
 from livetranslate.core.segment_text import (
     is_short_utterance,
@@ -137,6 +138,7 @@ class Pipeline:
         self._overlay: _Overlay | None = None
         self._subwin: _SubtitleWindow | None = None
         self._panel: _Panel | None = None
+        self._error_reporter: Callable[[str], None] | None = None
 
         self._running: bool = False
         self._paused: bool = False
@@ -204,6 +206,11 @@ class Pipeline:
 
     def set_overlay(self, overlay: _Overlay) -> None:
         self._overlay = overlay
+
+    def set_error_reporter(self, callback: Callable[[str], None]) -> None:
+        """Receive classified translation errors (overlay banner +
+        diagnostics recent-errors list)."""
+        self._error_reporter = callback
 
     def set_subtitle_window(self, subwin: _SubtitleWindow) -> None:
         self._subwin = subwin
@@ -796,8 +803,23 @@ class Pipeline:
             else:
                 log.error(f"Translate error: {e}", exc_info=True)
             self._transcript.finalize_no_translation(msg_id)
-            if self._overlay:
+            key = classify_translate_error(
+                e, using_proxy=getattr(self._translator, "proxy", "none") != "none"
+            )
+            if key:
+                copy = t(key)
+                self._report_error(copy)
+                if self._overlay:
+                    self._overlay.update_translation(msg_id, f"[{copy}]", 0)
+            elif self._overlay:
                 self._overlay.update_translation(msg_id, f"[error: {e}]", 0)
+
+    def _report_error(self, text: str) -> None:
+        """Route a classified error to the banner and the app's record."""
+        if self._overlay is not None and hasattr(self._overlay, "show_error"):
+            self._overlay.show_error(text)
+        if self._error_reporter is not None:
+            self._error_reporter(text)
 
     def _translate_extra_langs(
         self, text: str, source_lang: str, extra_langs: set[str], tl_dict: dict[str, str]

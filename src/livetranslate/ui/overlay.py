@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -768,6 +769,70 @@ class DragHandle(QWidget):
         )
 
 
+class ErrorBanner(QWidget):
+    """Slim warning bar under the header (plan §3.5.6 错误态 + §3.6 copy).
+
+    Shows a classified translate error; clicking the diagnostics button
+    routes the user to the network card, ✕ dismisses (auto-hides in 8s).
+    """
+
+    diagnostics_clicked = pyqtSignal()
+    dismissed = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("errorBanner")
+        self.setStyleSheet(
+            "QWidget#errorBanner { background: rgba(90,70,20,220); border-radius: 4px; }"
+            "QLabel { background: transparent; }"
+        )
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(8, 4, 6, 4)
+        layout.setSpacing(6)
+
+        icon = QLabel("⚠")
+        icon.setStyleSheet("color: #D29922; font-weight: 600;")
+        layout.addWidget(icon)
+
+        self._label = QLabel("")
+        self._label.setWordWrap(True)
+        self._label.setStyleSheet("color: #F2F4F7;")
+        layout.addWidget(self._label, 1)
+
+        self._diag_btn = QPushButton(t("banner_open_diagnostics"))
+        self._diag_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self._diag_btn.setStyleSheet(
+            "QPushButton { background: transparent; border: 1px solid rgba(210,153,34,120);"
+            " border-radius: 4px; color: #D29922; padding: 2px 8px; font-size: 11px; }"
+            "QPushButton:hover { background: rgba(210,153,34,40); }"
+        )
+        self._diag_btn.clicked.connect(self.diagnostics_clicked.emit)
+        layout.addWidget(self._diag_btn)
+
+        dismiss = QPushButton("✕")
+        dismiss.setToolTip(t("banner_dismiss"))
+        dismiss.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        dismiss.setStyleSheet(
+            "QPushButton { background: transparent; border: none; color: #A9B2BF;"
+            " padding: 0 4px; }"
+            "QPushButton:hover { color: #F2F4F7; }"
+        )
+        dismiss.clicked.connect(self.dismissed.emit)
+        layout.addWidget(dismiss)
+
+        self._auto_hide = QTimer(self)
+        self._auto_hide.setSingleShot(True)
+        self._auto_hide.setInterval(8000)
+        self._auto_hide.timeout.connect(self.hide)
+
+        self.hide()
+
+    def show_text(self, text: str) -> None:
+        self._label.setText(text)
+        self.show()
+        self._auto_hide.start()
+
+
 class SubtitleOverlay(QWidget):
     """Chat-style overlay window for displaying live transcription."""
 
@@ -791,6 +856,8 @@ class SubtitleOverlay(QWidget):
     subtitle_toggled = pyqtSignal()
     mode_changed = pyqtSignal(str)  # "full" or "compact"
     position_changed = pyqtSignal()
+    error_banner_signal = pyqtSignal(str)  # thread-safe banner update
+    error_banner_clicked = pyqtSignal()
     # Re-exported header checkbox toggles (tray menu subscribes to these
     # instead of reaching into the private DragHandle).
     click_through_toggled = pyqtSignal(bool)
@@ -884,6 +951,13 @@ class SubtitleOverlay(QWidget):
         # Monitor bar (collapsible)
         self._monitor = MonitorBar()
         container_layout.addWidget(self._monitor)
+
+        # Error banner (plan §3.5.6: top-of-window, not a modal)
+        self._error_banner = ErrorBanner()
+        self._error_banner.diagnostics_clicked.connect(self.error_banner_clicked.emit)
+        self._error_banner.dismissed.connect(self._error_banner.hide)
+        container_layout.addWidget(self._error_banner)
+        self.error_banner_signal.connect(self._on_error_banner)
 
         # Scroll area
         self._scroll = QScrollArea()
@@ -1205,6 +1279,14 @@ class SubtitleOverlay(QWidget):
     def update_translation(self, msg_id, translated, translate_ms):
         self.update_translation_signal.emit(msg_id, translated, translate_ms)
 
+    def show_error(self, text: str):
+        """Show a classified error in the banner (thread-safe entry)."""
+        self.error_banner_signal.emit(text)
+
+    @pyqtSlot(str)
+    def _on_error_banner(self, text: str):
+        self._error_banner.show_text(text)
+
     def update_streaming(self, msg_id, partial_text):
         self.update_streaming_signal.emit(msg_id, partial_text)
 
@@ -1232,7 +1314,8 @@ class SubtitleOverlay(QWidget):
     # -- empty-state guide (plan §3.5.6) ------------------------------------
 
     def show_empty_guide(self, kind: str) -> None:
-        """kind: 'translation' (configure API) or 'no-audio' (diagnose)."""
+        """kind: 'translation' (configure API), 'no-audio' (diagnose) or
+        'idle' (normal hint; fades out after 8s per §3.5.6)."""
         if self._messages:
             return
         if kind == "translation":
@@ -1242,15 +1325,39 @@ class SubtitleOverlay(QWidget):
                 + t("empty_guide_translation_link")
                 + "</a>"
             )
-        else:
+        elif kind == "no-audio":
             text = (
                 t("empty_guide_no_audio")
                 + ' <a href="diagnostics">'
                 + t("empty_guide_diagnostics_link")
                 + "</a>"
             )
+        else:
+            text = t("empty_guide_idle")
         self._empty_guide.setText(text)
         self._empty_guide.show()
+        if kind == "idle":
+            QTimer.singleShot(8000, self._fade_out_empty_guide)
+
+    def _fade_out_empty_guide(self) -> None:
+        if not self._empty_guide.isVisible():
+            return
+        if self._reduce_motion:
+            self._empty_guide.hide()
+            return
+        effect = QGraphicsOpacityEffect(self._empty_guide)
+        self._empty_guide.setGraphicsEffect(effect)
+        anim = QPropertyAnimation(effect, b"opacity")
+        anim.setDuration(300)
+        anim.setStartValue(1.0)
+        anim.setEndValue(0.0)
+
+        def _finish() -> None:
+            self._empty_guide.hide()
+            self._empty_guide.setGraphicsEffect(None)
+
+        anim.finished.connect(_finish)
+        anim.start(QPropertyAnimation.DeletionPolicy.DeleteWhenStopped)
 
     def hide_empty_guide(self) -> None:
         self._empty_guide.hide()

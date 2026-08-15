@@ -201,6 +201,12 @@ class LiveTranslateApp:
         self._subwin = None
         self._panel = None
 
+        # Recent classified translate errors (diagnostics network card, §3.4)
+        from collections import deque
+
+        self._recent_errors: deque[str] = deque(maxlen=3)
+        self._pipeline.set_error_reporter(self._recent_errors.append)
+
         # Memory diagnostic state
         import psutil
 

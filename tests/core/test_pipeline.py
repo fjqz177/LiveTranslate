@@ -84,12 +84,16 @@ class FakeOverlay:
         self.translations = []
         self.streaming = []
         self.stats = []
+        self.show_errors = []
 
     def add_message(self, *args):
         self.messages.append(args)
 
     def update_translation(self, *args):
         self.translations.append(args)
+
+    def show_error(self, text):
+        self.show_errors.append(text)
 
     def update_streaming(self, *args):
         self.streaming.append(args)
@@ -333,3 +337,37 @@ class TestLifecycle:
         p.set_interim_interval(3.0)
         assert p._incremental_enabled is True
         assert p._interim_interval == 3.0
+
+
+class _AuthError(Exception):
+    status_code = 401
+
+
+class BoomTranslator(FakeTranslator):
+    def translate_iter(self, text, source_lang):
+        raise _AuthError()
+        yield  # pragma: no cover
+
+    def translate(self, text, source_lang):
+        raise _AuthError()
+
+
+def test_translate_error_classified_reported_and_inline():
+    """§3.6: a 401 becomes the canonical copy on all three surfaces."""
+    from livetranslate.core.i18n import t
+
+    overlay, transcript = FakeOverlay(), FakeTranscript()
+    seen = []
+    p = _make(translator=BoomTranslator(), transcript=transcript)
+    p.set_overlay(overlay)
+    p.set_error_reporter(seen.append)
+    p.set_panel(FakePanel())
+    p._process_segment_text("hello world", "en")
+    deadline = time.monotonic() + 5
+    while not seen and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert seen, "error was not reported"
+    expected = t("err_401")
+    assert seen[0] == expected
+    assert overlay.show_errors == [expected]
+    assert any(tr[1] == f"[{expected}]" for tr in overlay.translations)

@@ -73,6 +73,7 @@ class DiagnosticsView(QWidget):
 
     def _build_cards(self) -> None:
         self._cards.addWidget(self._card_platform())
+        self._cards.addWidget(self._card_network())
         self._cards.addWidget(self._card_audio())
         self._cards.addWidget(self._card_hotkeys())
         self._cards.addWidget(self._card_permissions())
@@ -106,6 +107,40 @@ class DiagnosticsView(QWidget):
             (t("diag_wayland"), "yes" if "WAYLAND_DISPLAY" in os.environ else "no"),
             (t("diag_mem_status"), mem_text),
         ]
+        self._add_rows(box, rows)
+        return box
+
+    def _card_network(self) -> QGroupBox:
+        """§3.4 翻译/网络卡: model/API (脱敏), proxy mode, recent errors."""
+        box = self._group(t("diag_network"))
+        panel = getattr(self._app, "_panel", None)
+        model = (
+            panel.get_active_model()
+            if panel is not None and hasattr(panel, "get_active_model")
+            else None
+        )
+        if model:
+            proxy = model.get("proxy", "none") or "none"
+            proxy_labels = {
+                "none": t("proxy_none"),
+                "system": t("proxy_system"),
+                "custom": t("proxy_custom"),
+            }
+            rows = [
+                (
+                    t("diag_model"),
+                    f"{model.get('name', '?')} ({model.get('model', '?')})",
+                ),
+                (
+                    t("diag_api_base"),
+                    diagnostics.redact_text(str(model.get("api_base", ""))),
+                ),
+                (t("diag_proxy_mode"), proxy_labels.get(proxy, proxy)),
+            ]
+        else:
+            rows = [(t("diag_model"), "unset")]
+        errors = list(getattr(self._app, "_recent_errors", ()))
+        rows.append((t("diag_recent_errors"), chr(10).join(errors) if errors else t("diag_none")))
         self._add_rows(box, rows)
         return box
 

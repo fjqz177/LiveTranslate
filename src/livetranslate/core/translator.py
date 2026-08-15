@@ -137,6 +137,7 @@ class Translator:
         extra_body: dict[str, Any] | None = None,
     ) -> None:
         self._client: OpenAI = make_openai_client(api_base, api_key, proxy, timeout=timeout)
+        self._proxy: str = proxy
         self._no_system_role: bool = no_system_role
         self._no_think: bool = no_think
         self._uses_deepseek_thinking: bool = _uses_deepseek_thinking_control(api_base, model)
@@ -175,6 +176,10 @@ class Translator:
         """(prompt_tokens, completion_tokens) from last translate call."""
         return self._last_prompt_tokens, self._last_completion_tokens
 
+    @property
+    def proxy(self) -> str:
+        return self._proxy
+
     def set_target_language(self, target_language: str) -> None:
         self._target_language = target_language
 
@@ -204,6 +209,7 @@ class Translator:
         """Create a new Translator with a different target language, sharing the same client."""
         t = Translator.__new__(Translator)
         t._client = self._client
+        t._proxy = self._proxy
         t._no_system_role = self._no_system_role
         t._no_think = self._no_think
         t._uses_deepseek_thinking = self._uses_deepseek_thinking
