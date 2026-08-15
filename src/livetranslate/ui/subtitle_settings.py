@@ -3,9 +3,8 @@ Subtitle window settings dialog.
 Configures text lines, background, alignment for the subtitle window.
 """
 
-import os
 
-from PyQt6.QtCore import Qt, pyqtSignal, QTimer
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFontDatabase
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -16,19 +15,18 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
-    QMessageBox,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
-from livetranslate.core.i18n import t, LANGUAGES
-from livetranslate.core.paths import PROJECT_ROOT
+from livetranslate.core.i18n import LANGUAGES, t
 from livetranslate.ui.subtitle_window import DEFAULT_SUBTITLE_WIN_SETTINGS
 
 
@@ -86,12 +84,6 @@ def _make_image_rows(current_path: str, on_change):
             "Images (*.png *.webp *.jpg *.jpeg *.bmp)",
         )
         if path:
-            try:
-                rel = os.path.relpath(path, PROJECT_ROOT)
-                if not rel.startswith(".."):
-                    path = rel.replace("\\", "/")
-            except ValueError:
-                pass
             line_edit.setText(path)
             on_change()
 

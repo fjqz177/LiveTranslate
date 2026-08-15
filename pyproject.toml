@@ -82,7 +82,7 @@ engine-nano = []
 livetranslate = "livetranslate.app:main"
 
 [dependency-groups]
-dev = ["ruff>=0.9.0", "pytest>=8.0.0", "pytest-qt>=4.0"]
+dev = ["ruff>=0.9.0", "pytest>=8.0.0", "pytest-qt>=4.0", "mypy>=1.15", "pre-commit>=4.0"]
 
 [tool.uv]
 managed = true
@@ -112,15 +112,21 @@ torchaudio = [{ index = "pytorch" }]
 
 [tool.ruff]
 # funasr_nano/ is third-party code vendored from the FunASR Nano model repo.
-exclude = ["livetranslate/asr/vendor/funasr_nano"]
+exclude = ["src/livetranslate/asr/vendor/funasr_nano"]
+line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "W"]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "RUF", "TCH", "ARG", "RET", "PERF"]
 ignore = ["E501"]
+# ARG002/ARG005: Qt slot overrides and signal lambdas carry required signatures
+# by position; renaming or dropping them would obscure the framework contract.
+extend-ignore = ["ARG002", "ARG005"]
 # E402 (module import not at top) is allowed only with an inline `# noqa:
-# E402` at the three places that genuinely need it: the entry shim's
-# torch-before-Qt import, model_manager's mid-module re-exports and
-# subtitle_overlay's theme re-export.
+# E402` where a genuine ordering constraint exists: the entry shim's
+# torch-before-Qt import and modeling/manager's mid-module re-exports.
+[tool.ruff.lint.per-file-ignores]
+"src/livetranslate/__main__.py" = ["E402"]
+"src/livetranslate/modeling/manager.py" = ["E402"]
 
 [tool.pytest.ini_options]
 # Tests import modules from the project root (e.g. `import translator`).
@@ -130,3 +136,11 @@ markers = [
     "platform: OS-specific integration tests (real OS only, skipped elsewhere)",
     "engine: tests requiring optional ASR engine extras",
 ]
+[tool.mypy]
+python_version = "3.12"
+strict = true
+exclude = ["src/livetranslate/asr/vendor"]
+[[tool.mypy.overrides]]
+module = ["livetranslate.ui.*", "livetranslate.audio.*", "livetranslate.asr.*", "livetranslate.modeling.*"]
+strict = false
+disallow_untyped_defs = false

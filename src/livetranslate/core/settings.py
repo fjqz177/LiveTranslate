@@ -10,13 +10,14 @@ import json
 import logging
 from pathlib import Path
 
-from livetranslate.core.paths import PROJECT_ROOT
+from livetranslate.core.paths import PROJECT_ROOT, SETTINGS_FILE
 from livetranslate.modeling.registry import migrate_funasr_settings
 
 log = logging.getLogger("LiveTranslate.Settings")
 
-# Canonical location of the user settings file.
-SETTINGS_FILE = PROJECT_ROOT / "user_settings.json"
+# Pre-rewrite location: settings lived next to the sources as
+# user_settings.json. Migrated on first load, kept in place as a backup.
+LEGACY_SETTINGS_FILE = PROJECT_ROOT / "user_settings.json"
 
 
 def load_settings_from(path: Path) -> dict | None:
@@ -30,6 +31,7 @@ def load_settings_from(path: Path) -> dict | None:
 
 def save_settings_to(path: Path, settings: dict):
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(
             json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8"
@@ -40,20 +42,38 @@ def save_settings_to(path: Path, settings: dict):
         log.warning(f"Failed to save settings to {path}: {e}")
 
 
-def load_user_settings() -> dict | None:
-    """Load user_settings.json with legacy funasr settings migration applied.
+def _migrate_legacy_settings() -> dict | None:
+    """Copy a pre-rewrite user_settings.json into the platform config dir.
 
-    Returns None when the file is missing or unreadable. Entry points
-    (main.py, dialogs.py) use this instead of reaching into control_panel's
-    module-level helpers.
+    One-way copy: the legacy file stays in place as a backup, and further
+    edits land in the new location only.
     """
-    data = load_settings_from(SETTINGS_FILE)
+    if SETTINGS_FILE.exists() or not LEGACY_SETTINGS_FILE.exists():
+        return None
+    data = load_settings_from(LEGACY_SETTINGS_FILE)
+    if data is None:
+        return None
+    migrate_funasr_settings(data)
+    save_settings_to(SETTINGS_FILE, data)
+    log.info(f"Migrated legacy settings {LEGACY_SETTINGS_FILE} -> {SETTINGS_FILE}")
+    return data
+
+
+def load_user_settings() -> dict | None:
+    """Load settings with the legacy-layout migration and funasr migration.
+
+    Returns None when no settings exist (first run). Entry points use this
+    instead of reaching into control_panel helpers.
+    """
+    migrated = _migrate_legacy_settings()
+    data = migrated if migrated is not None else load_settings_from(SETTINGS_FILE)
     if data is not None:
-        migrate_funasr_settings(data)
+        if migrated is None:
+            migrate_funasr_settings(data)
         log.info(f"Loaded saved settings from {SETTINGS_FILE}")
     return data
 
 
 def save_user_settings(settings: dict):
-    """Persist the user settings dict atomically to user_settings.json."""
+    """Persist the user settings dict atomically to the canonical location."""
     save_settings_to(SETTINGS_FILE, settings)

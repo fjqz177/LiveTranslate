@@ -1,9 +1,9 @@
-import os
 import contextlib
 import logging
+import os
 from pathlib import Path
 
-from livetranslate.core.paths import PROJECT_ROOT
+from livetranslate.core.paths import models_dir
 
 log = logging.getLogger("LiveTranslate.ModelManager")
 
@@ -64,38 +64,15 @@ def _proxy_env(proxy: str):
             os.environ["NO_PROXY"] = saved_no_proxy
         urllib.request.install_opener(saved_opener)
 
-APP_DIR = PROJECT_ROOT
-MODELS_DIR = APP_DIR / "models"
+MODELS_DIR = models_dir()
 
 # Registry tables and pure normalization helpers live in model_registry.py
 # (no I/O, fully unit-tested). Re-exported here for backward compatibility;
 # new code should import from model_registry directly.
-from livetranslate.modeling.registry import (  # noqa: E402
-    ASR_DISPLAY_NAMES,
-    ASR_MODEL_IDS,
-    ASR_MODEL_IDS_HF,
-    CACHE_MODELS as _CACHE_MODELS,
-    DEFAULT_FUNASR_MODEL,
-    FUNASR_LEGACY_ENGINE_ALIASES,
-    FUNASR_MODEL_PROFILES,
-    MODEL_SIZE_BYTES as _MODEL_SIZE_BYTES,
-    WHISPER_SIZES as _WHISPER_SIZES,
-    asr_model_id,
-    funasr_display_name,
-    funasr_model_id,
-    funasr_model_options,
-    funasr_profile,
-    funasr_supports_padding,
-    migrate_funasr_settings,
-    normalize_asr_engine_selection,
-    normalize_funasr_model_key,
-    whisper_model_id,
-)
-
 # Filesystem cache detection lives in model_cache.py (models_dir
 # parameterized, unit-tested against historical cache-layout bugs).
 # Re-exported here for backward compatibility.
-from livetranslate.modeling.cache import (  # noqa: E402
+from livetranslate.modeling.cache import (
     _has_silero_pkg,
     _ms_model_path,
     get_local_model_path,
@@ -107,6 +84,33 @@ from livetranslate.modeling.cache import (  # noqa: E402
     local_faster_whisper_display_name,
     qwen_weights_present,
     resolve_custom_whisper_model,
+)
+from livetranslate.modeling.registry import (
+    ASR_DISPLAY_NAMES,
+    ASR_MODEL_IDS,
+    ASR_MODEL_IDS_HF,
+    DEFAULT_FUNASR_MODEL,
+    FUNASR_LEGACY_ENGINE_ALIASES,
+    FUNASR_MODEL_PROFILES,
+    asr_model_id,
+    funasr_display_name,
+    funasr_model_id,
+    funasr_model_options,
+    funasr_profile,
+    funasr_supports_padding,
+    migrate_funasr_settings,
+    normalize_asr_engine_selection,
+    normalize_funasr_model_key,
+    whisper_model_id,
+)
+from livetranslate.modeling.registry import (
+    CACHE_MODELS as _CACHE_MODELS,
+)
+from livetranslate.modeling.registry import (
+    MODEL_SIZE_BYTES as _MODEL_SIZE_BYTES,
+)
+from livetranslate.modeling.registry import (
+    WHISPER_SIZES as _WHISPER_SIZES,
 )
 
 # Backward-compatible surface: downstream modules historically import these
@@ -349,12 +353,11 @@ def dir_size(path) -> int:
 def format_size(size_bytes: int) -> str:
     if size_bytes < 1024:
         return f"{size_bytes} B"
-    elif size_bytes < 1024**2:
+    if size_bytes < 1024**2:
         return f"{size_bytes / 1024:.1f} KB"
-    elif size_bytes < 1024**3:
+    if size_bytes < 1024**3:
         return f"{size_bytes / (1024**2):.1f} MB"
-    else:
-        return f"{size_bytes / (1024**3):.2f} GB"
+    return f"{size_bytes / (1024**3):.2f} GB"
 
 
 def get_cache_entries():

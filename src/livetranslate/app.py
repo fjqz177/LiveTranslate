@@ -22,15 +22,26 @@ import yaml
 # shim imports torch before PyQt6 on Windows when it is installed (DLL order);
 # the memory diagnostics below degrade gracefully when it is absent.
 try:
-    import torch  # noqa: F401
+    import torch
 except ImportError:  # base install without engine extras
     torch = None
 
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import (
+    QColor,
+    QFont,
+    QFontDatabase,
+    QIcon,
+    QPainter,
+    QPixmap,
+)
+from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIcon
+
+from livetranslate.asr.controller import AsrController
 from livetranslate.audio.capture import AudioCapture
 from livetranslate.audio.vad.processor import VADProcessor
-from livetranslate.asr.controller import AsrController
-from livetranslate.core.i18n import t, set_lang
-from livetranslate.core.paths import PROJECT_ROOT
+from livetranslate.core.i18n import set_lang, t
+from livetranslate.core.paths import LOG_DIR, PROJECT_ROOT, transcripts_dir
 from livetranslate.core.pipeline import Pipeline
 from livetranslate.core.settings import (
     SETTINGS_FILE,
@@ -63,21 +74,10 @@ from livetranslate.ui.overlay import SubtitleOverlay
 from livetranslate.ui.panel.panel import ControlPanel
 from livetranslate.ui.subtitle_window import SubtitleWindow
 
-from PyQt6.QtCore import QTimer, Qt
-from PyQt6.QtGui import (
-    QColor,
-    QFont,
-    QFontDatabase,
-    QIcon,
-    QPainter,
-    QPixmap,
-)
-from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIcon
-
 
 def setup_logging():
-    log_dir = PROJECT_ROOT / "logs"
-    log_dir.mkdir(exist_ok=True)
+    log_dir = LOG_DIR
+    log_dir.mkdir(exist_ok=True, parents=True)
     log_file = log_dir / f"livetrans_{datetime.now():%Y%m%d_%H%M%S}.log"
 
     file_handler = logging.FileHandler(log_file, encoding="utf-8")
@@ -148,7 +148,7 @@ def create_app_icon() -> QIcon:
 
 def load_config():
     config_path = PROJECT_ROOT / "config.yaml"
-    with open(config_path, "r", encoding="utf-8") as f:
+    with open(config_path, encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 
@@ -184,7 +184,7 @@ class LiveTranslateApp:
         translator.set_context_turns(
             config["translation"].get("context_window", 0)
         )
-        self._transcript = TranscriptWriter(PROJECT_ROOT / "transcripts")
+        self._transcript = TranscriptWriter(transcripts_dir())
 
         # All ASR worker lifecycle state lives in the controller now. The
         # running flag is resolved lazily through the pipeline (which is

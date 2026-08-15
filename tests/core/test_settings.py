@@ -31,25 +31,52 @@ class TestLoadSaveHelpers:
 
 
 class TestUserSettingsEntryPoints:
+    @staticmethod
+    def _isolate(tmp_path, monkeypatch):
+        """Point both the canonical and legacy settings paths at tmp files so
+        the real machine state can never leak into these tests."""
+        settings = tmp_path / "settings.json"
+        legacy = tmp_path / "user_settings.json"
+        monkeypatch.setattr(settings_module, "SETTINGS_FILE", settings)
+        monkeypatch.setattr(settings_module, "LEGACY_SETTINGS_FILE", legacy)
+        return settings, legacy
+
     def test_load_user_settings_migrates_and_returns(self, tmp_path, monkeypatch):
-        path = tmp_path / "user_settings.json"
-        path.write_text(json.dumps({"asr_engine": "sensevoice"}), encoding="utf-8")
-        monkeypatch.setattr(settings_module, "SETTINGS_FILE", path)
+        settings, _ = self._isolate(tmp_path, monkeypatch)
+        settings.write_text(json.dumps({"asr_engine": "sensevoice"}), encoding="utf-8")
         data = settings_module.load_user_settings()
         assert data["asr_engine"] == "funasr"
         assert data["funasr_model"] == "sensevoice-small"
 
     def test_load_user_settings_missing_file_returns_none(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(settings_module, "SETTINGS_FILE", tmp_path / "nope.json")
+        self._isolate(tmp_path, monkeypatch)
         assert settings_module.load_user_settings() is None
 
+    def test_legacy_file_is_copied_on_first_load(self, tmp_path, monkeypatch):
+        settings, legacy = self._isolate(tmp_path, monkeypatch)
+        legacy.write_text(json.dumps({"target_language": "ja"}), encoding="utf-8")
+        data = settings_module.load_user_settings()
+        # migration is one-way: new file created, legacy kept in place
+        assert data["target_language"] == "ja"
+        assert json.loads(settings.read_text(encoding="utf-8"))["target_language"] == "ja"
+        assert legacy.exists()
+
+    def test_legacy_migration_never_overwrites_existing_settings(
+        self, tmp_path, monkeypatch
+    ):
+        settings, legacy = self._isolate(tmp_path, monkeypatch)
+        settings.write_text(json.dumps({"target_language": "en"}), encoding="utf-8")
+        legacy.write_text(json.dumps({"target_language": "ja"}), encoding="utf-8")
+        data = settings_module.load_user_settings()
+        assert data["target_language"] == "en"
+
     def test_save_user_settings_roundtrip(self, tmp_path, monkeypatch):
-        path = tmp_path / "user_settings.json"
-        monkeypatch.setattr(settings_module, "SETTINGS_FILE", path)
+        settings, _ = self._isolate(tmp_path, monkeypatch)
         settings_module.save_user_settings({"target_language": "ja"})
-        assert json.loads(path.read_text(encoding="utf-8"))["target_language"] == "ja"
+        assert json.loads(settings.read_text(encoding="utf-8"))["target_language"] == "ja"
 
-    def test_settings_file_lives_at_project_root(self):
-        from livetranslate.core.paths import PROJECT_ROOT
+    def test_settings_file_lives_in_the_platform_config_dir(self):
+        from livetranslate.core.paths import CONFIG_DIR, PROJECT_ROOT
 
-        assert settings_module.SETTINGS_FILE == PROJECT_ROOT / "user_settings.json"
+        assert settings_module.SETTINGS_FILE == CONFIG_DIR / "settings.json"
+        assert settings_module.LEGACY_SETTINGS_FILE == PROJECT_ROOT / "user_settings.json"

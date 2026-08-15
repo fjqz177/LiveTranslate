@@ -9,7 +9,7 @@ import importlib.util
 import logging
 from pathlib import Path
 
-from livetranslate.core.paths import PROJECT_ROOT
+from livetranslate.core.paths import models_dir
 from livetranslate.modeling.registry import (
     ASR_MODEL_IDS,
     FUNASR_LEGACY_ENGINE_ALIASES,
@@ -24,7 +24,7 @@ from livetranslate.modeling.registry import (
 
 log = logging.getLogger("LiveTranslate.ModelCache")
 
-DEFAULT_MODELS_DIR = PROJECT_ROOT / "models"
+DEFAULT_MODELS_DIR = models_dir()
 
 
 def _dir(models_dir) -> Path:
@@ -306,7 +306,7 @@ def is_asr_cached(engine_type, model_size="medium", hub="ms", models_dir=None) -
             if has_weights and has_config:
                 return True
         return False
-    elif engine_type == "whisper":
+    if engine_type == "whisper":
         if model_size not in WHISPER_SIZES:
             return resolve_custom_whisper_model(model_size, models_dir) is not None
         min_bytes = int(
@@ -365,8 +365,7 @@ def get_local_model_path(
 
     if hub == "ms":
         return _try_ms() or _try_hf()
-    else:
-        return _try_hf() or _try_ms()
+    return _try_hf() or _try_ms()
 
 
 def get_whisper_local_path(model_size, hub="ms", models_dir=None) -> str | None:
@@ -421,5 +420,4 @@ def get_whisper_local_path(model_size, hub="ms", models_dir=None) -> str | None:
 
     if hub == "ms":
         return _try_ms() or _try_hf()
-    else:
-        return _try_hf() or _try_ms()
+    return _try_hf() or _try_ms()

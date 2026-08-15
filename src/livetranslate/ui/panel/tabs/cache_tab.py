@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
 )
 
 from livetranslate.core.i18n import t
-from livetranslate.core.paths import PROJECT_ROOT
+from livetranslate.core.paths import transcripts_dir
 from livetranslate.modeling.manager import (
     MODELS_DIR,
     dir_size,
@@ -80,7 +80,7 @@ class CacheTab(TabBase):
         )
 
     def _open_transcripts_folder(self):
-        ts_dir = PROJECT_ROOT / "transcripts"
+        ts_dir = transcripts_dir()
         ts_dir.mkdir(parents=True, exist_ok=True)
         os.startfile(str(ts_dir))
 
