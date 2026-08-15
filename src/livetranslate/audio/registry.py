@@ -25,6 +25,10 @@ def create_audio_backend() -> AudioBackend:
         from livetranslate.audio.backends.coreaudio import CoreAudioBackend
 
         return CoreAudioBackend()
+    if sys.platform.startswith("linux"):
+        from livetranslate.audio.backends.pipewire import PipeWireBackend
+
+        return PipeWireBackend()
     from livetranslate.audio.backends.null import NullAudioBackend
 
     return NullAudioBackend()
