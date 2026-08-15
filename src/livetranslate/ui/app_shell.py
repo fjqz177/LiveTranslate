@@ -219,10 +219,20 @@ def build_tray_shell(
             panel.show()
             panel.raise_()
 
+    def on_open_diagnostics():
+        from livetranslate.ui.diagnostics import DiagnosticsDialog
+
+        dlg = DiagnosticsDialog(live_trans)
+        dlg.exec()
+
+    diag_action = QAction(t("tray_diagnostics"))
+    diag_action.triggered.connect(on_open_diagnostics)
+
     log_action.triggered.connect(on_toggle_log)
     panel_action.triggered.connect(on_toggle_panel)
     menu.addAction(panel_action)
     menu.addAction(log_action)
+    menu.addAction(diag_action)
     menu.addSeparator()
 
     # --- Overlay submenu (click-through, topmost, auto-scroll, taskbar) ---
