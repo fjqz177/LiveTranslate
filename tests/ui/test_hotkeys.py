@@ -1,67 +1,73 @@
-"""Tests for hotkeys.py dispatch logic (no actual global registration)."""
+"""Tests for the Qt hotkey adapter (fake platform backend, no real
+registration)."""
 
-import ctypes
-from ctypes import wintypes
-
-import pytest
-
-from livetranslate.ui.hotkeys import WM_HOTKEY, HotkeyManager
-
-if not hasattr(ctypes, "windll"):
-    pytest.skip("Windows only", allow_module_level=True)
+from livetranslate.platform.hotkeys import HotkeyCombo, HotkeyStatus
+from livetranslate.ui.hotkeys import HotkeyManager
 
 
-def _msg(message, wparam=0):
-    msg = wintypes.MSG()
-    msg.message = message
-    msg.wParam = wparam
-    return msg
+class FakeBackend:
+    """Records registrations; callbacks fire on demand."""
+
+    name = "fake"
+
+    def __init__(self):
+        self.registered: dict[str, HotkeyCombo] = {}
+        self.callbacks: dict[str, object] = {}
+        self.fail_reason: str | None = None
+
+    def capability(self):
+        return HotkeyStatus(ok=True)
+
+    def register(self, name, combo, callback):
+        if self.fail_reason:
+            return HotkeyStatus(ok=False, reason=self.fail_reason)
+        self.registered[name] = combo
+        self.callbacks[name] = callback
+        return HotkeyStatus(ok=True)
+
+    def unregister(self, name):
+        self.registered.pop(name, None)
+        self.callbacks.pop(name, None)
+
+    def stop(self):
+        self.registered.clear()
+        self.callbacks.clear()
+
+    def fire(self, name):
+        cb = self.callbacks.get(name)
+        if cb is not None:
+            cb()
 
 
-class TestDispatch:
-    def test_known_hotkey_emits_and_consumes(self):
-        mgr = HotkeyManager()
-        mgr._hotkeys[7] = "pause"
-        seen = []
-        mgr.triggered.connect(seen.append)
-        assert mgr.handle_native_message(_msg(WM_HOTKEY, 7)) is True
-        assert seen == ["pause"]
+class TestAdapter:
+    def test_register_accepts_combo_strings(self):
+        backend = FakeBackend()
+        mgr = HotkeyManager(backend=backend)
+        status = mgr.register("pause", "Ctrl+Alt+P")
+        assert status.ok
+        assert backend.registered["pause"] == HotkeyCombo.parse("Ctrl+Alt+P")
 
-    def test_unknown_hotkey_not_consumed(self):
-        mgr = HotkeyManager()
-        mgr._hotkeys[7] = "pause"
-        assert mgr.handle_native_message(_msg(WM_HOTKEY, 99)) is False
+    def test_register_surfaces_failure_reason(self):
+        backend = FakeBackend()
+        backend.fail_reason = "already in use by another app"
+        mgr = HotkeyManager(backend=backend)
+        status = mgr.register("pause", "Ctrl+Alt+P")
+        assert not status.ok
+        assert status.reason == "already in use by another app"
+        assert "pause" not in mgr._combos
 
-    def test_non_hotkey_message_ignored(self):
-        mgr = HotkeyManager()
-        mgr._hotkeys[7] = "pause"
-        assert mgr.handle_native_message(_msg(0x0200, 7)) is False  # WM_MOUSEMOVE
-
-
-class TestRegistry:
-    def test_register_and_unregister_bookkeeping(self, monkeypatch):
-        calls = []
-
-        def fake_register(_hwnd, hk_id, mods, vk):
-            calls.append(("register", hk_id, mods, vk))
-            return 1  # success
-
-        def fake_unregister(_hwnd, hk_id):
-            calls.append(("unregister", hk_id))
-            return 1
-
-        monkeypatch.setattr(ctypes.windll.user32, "RegisterHotKey", fake_register)
-        monkeypatch.setattr(ctypes.windll.user32, "UnregisterHotKey", fake_unregister)
-
-        mgr = HotkeyManager()
-        assert mgr.register("pause", 0x0003, ord("P")) is True
-        assert calls[0][1] == 1  # first id
+    def test_unregister_all_clears_everything(self):
+        backend = FakeBackend()
+        mgr = HotkeyManager(backend=backend)
+        mgr.register("pause", "Ctrl+Alt+P")
+        mgr.register("clear", "Ctrl+Alt+C")
         mgr.unregister_all()
-        assert ("unregister", 1) in calls
-        assert mgr._hotkeys == {}
+        assert backend.registered == {}
+        assert mgr._combos == {}
 
-    def test_failed_registration_returns_false(self, monkeypatch):
-        monkeypatch.setattr(ctypes.windll.user32, "RegisterHotKey", lambda *a: 0)
-        mgr = HotkeyManager()
-        assert mgr.register("pause", 0x0003, ord("P")) is False
-        assert mgr._hotkeys == {}
+    def test_stop_releases_backend(self):
+        backend = FakeBackend()
+        mgr = HotkeyManager(backend=backend)
+        mgr.register("pause", "Ctrl+Alt+P")
+        mgr.stop()
+        assert backend.registered == {}

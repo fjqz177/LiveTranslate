@@ -1,87 +1,65 @@
-"""Global hotkeys via Win32 RegisterHotKey (no pywin32 dependency).
+"""Global-hotkey adapter: Qt signals over the platform backend.
 
-Hotkeys are registered on the Qt main thread and delivered through a
-QAbstractNativeEventFilter installed on the QApplication; HotkeyManager
-emits triggered(name) for each registered combination.
+The concrete registration lives in livetranslate.platform (Win32 backend
+today; Carbon/portal in Phase 3/4). This module only adapts: backend
+callbacks arrive on the backend's thread and are marshalled onto the Qt
+main thread before triggered(name) fires.
 """
 
-import contextlib
-import ctypes
+from __future__ import annotations
+
 import logging
 
-from PyQt6.QtCore import QAbstractNativeEventFilter, QObject, pyqtSignal
+from PyQt6.QtCore import Q_ARG, QMetaObject, QObject, Qt, pyqtSignal, pyqtSlot
+
+from livetranslate.platform.hotkeys import HotkeyCombo, HotkeyStatus
+from livetranslate.platform.registry import create_hotkey_backend
 
 log = logging.getLogger("LiveTranslate.Hotkeys")
 
-MOD_ALT = 0x0001
-MOD_CONTROL = 0x0002
-MOD_SHIFT = 0x0004
-MOD_WIN = 0x0008
-MOD_NOREPEAT = 0x4000
-WM_HOTKEY = 0x0312
-
 
 class HotkeyManager(QObject):
-    """Registry of global hotkeys; dispatch happens via handle_native_message."""
+    """Registry of global hotkeys with Qt-signal dispatch."""
 
     triggered = pyqtSignal(str)
 
-    def __init__(self, parent=None):
+    def __init__(
+        self, parent: QObject | None = None, backend: object | None = None
+    ) -> None:
         super().__init__(parent)
-        self._hotkeys = {}  # id -> name
-        self._next_id = 1
+        self._backend = backend if backend is not None else create_hotkey_backend()
+        self._combos: dict[str, HotkeyCombo] = {}
 
-    def register(self, name: str, mods: int, vk: int) -> bool:
-        """Register a hotkey on the calling thread (must be the Qt thread).
-
-        vk is a Win32 virtual-key code (e.g. ord('P')).
-        """
-        hk_id = self._next_id
-        self._next_id += 1
-        try:
-            ok = bool(ctypes.windll.user32.RegisterHotKey(None, hk_id, mods | MOD_NOREPEAT, vk))
-        except (AttributeError, OSError):
-            log.warning("RegisterHotKey unavailable on this platform")
-            return False
-        if ok:
-            self._hotkeys[hk_id] = name
-            log.info(f"Hotkey registered: {name}")
+    def register(self, name: str, combo: HotkeyCombo | str) -> HotkeyStatus:
+        """Register name -> combo; returns a status with a user-facing reason
+        on failure (already in use / platform unsupported)."""
+        parsed = combo if isinstance(combo, HotkeyCombo) else HotkeyCombo.parse(combo)
+        status = self._backend.register(name, parsed, lambda n=name: self._on_hotkey(n))
+        if status.ok:
+            self._combos[name] = parsed
+            log.info(f"Hotkey registered: {name} ({parsed})")
         else:
-            log.warning(f"Hotkey registration failed (already in use?): {name} mods={mods} vk={vk}")
-        return ok
+            log.warning(f"Hotkey registration failed: {name} ({parsed}): {status.reason}")
+        return status
 
-    def _unregister_one(self, hk_id):
-        with contextlib.suppress(AttributeError, OSError):
-            ctypes.windll.user32.UnregisterHotKey(None, hk_id)
+    def unregister(self, name: str) -> None:
+        self._backend.unregister(name)
+        self._combos.pop(name, None)
 
-    def unregister_all(self):
-        for hk_id in list(self._hotkeys):
-            self._unregister_one(hk_id)
-        self._hotkeys.clear()
+    def unregister_all(self) -> None:
+        for name in list(self._combos):
+            self.unregister(name)
 
-    def handle_native_message(self, msg) -> bool:
-        """Return True when msg was a hotkey we own (and was dispatched)."""
-        if msg.message == WM_HOTKEY:
-            name = self._hotkeys.get(msg.wParam)
-            if name is not None:
-                self.triggered.emit(name)
-                return True
-        return False
+    def stop(self) -> None:
+        self.unregister_all()
+        self._backend.stop()
 
+    # Called on the backend's thread.
+    def _on_hotkey(self, name: str) -> None:
+        QMetaObject.invokeMethod(
+            self, "_emit_triggered", Qt.ConnectionType.QueuedConnection, Q_ARG(str, name)
+        )
 
-class HotkeyEventFilter(QAbstractNativeEventFilter):
-    """Bridges the Windows message queue to HotkeyManager."""
-
-    def __init__(self, manager: HotkeyManager):
-        super().__init__()
-        self._manager = manager
-
-    def nativeEventFilter(self, event_type, message):
-        try:
-            if event_type in (b"windows_generic_MSG", "windows_generic_MSG"):
-                msg = ctypes.wintypes.MSG.from_address(int(message))
-                if self._manager.handle_native_message(msg):
-                    return True, 0
-        except Exception:
-            log.debug("Native event filter error", exc_info=True)
-        return False, 0
+    @pyqtSlot(str)
+    def _emit_triggered(self, name: str) -> None:
+        self.triggered.emit(name)

@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (
 )
 
 from livetranslate.core.i18n import COMMON_LANG_CODES, LANGUAGES, t
-from livetranslate.ui.hotkeys import MOD_ALT, MOD_CONTROL, HotkeyEventFilter, HotkeyManager
+from livetranslate.ui.hotkeys import HotkeyManager
 
 log = logging.getLogger("LiveTranslate.Shell")
 
@@ -383,14 +383,13 @@ def build_tray_shell(
     quit_action = QAction(t("quit"))
 
     hotkeys = HotkeyManager()
-    app.installNativeEventFilter(HotkeyEventFilter(hotkeys))
 
     def _register_hotkeys():
         # Ctrl+Alt+P pause/resume, H overlay, S subtitle window, C clear
-        hotkeys.register("pause", MOD_CONTROL | MOD_ALT, ord("P"))
-        hotkeys.register("overlay", MOD_CONTROL | MOD_ALT, ord("H"))
-        hotkeys.register("subtitle", MOD_CONTROL | MOD_ALT, ord("S"))
-        hotkeys.register("clear", MOD_CONTROL | MOD_ALT, ord("C"))
+        hotkeys.register("pause", "Ctrl+Alt+P")
+        hotkeys.register("overlay", "Ctrl+Alt+H")
+        hotkeys.register("subtitle", "Ctrl+Alt+S")
+        hotkeys.register("clear", "Ctrl+Alt+C")
 
     def _on_hotkey(name):
         if name == "pause":
@@ -406,7 +405,7 @@ def build_tray_shell(
     QTimer.singleShot(500, _register_hotkeys)
 
     def on_quit():
-        hotkeys.unregister_all()
+        hotkeys.stop()
         live_trans.stop()
         app.quit()
 
