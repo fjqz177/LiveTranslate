@@ -905,6 +905,18 @@ class SubtitleOverlay(QWidget):
         self._msg_layout.setSpacing(2)
         self._msg_layout.addStretch()
 
+        # Empty-state guide (plan §3.5.6): branch A = translation not
+        # configured, branch B = listening but nothing recognized.
+        self._empty_guide = QLabel("")
+        self._empty_guide.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._empty_guide.setWordWrap(True)
+        self._empty_guide.setStyleSheet(
+            "color: #9AA3B2; background: transparent; padding: 12px;"
+        )
+        self._empty_guide.linkActivated.connect(self.empty_guide_activated)
+        self._empty_guide.hide()
+        self._msg_layout.insertWidget(0, self._empty_guide)
+
         self._scroll.setWidget(self._msg_container)
         container_layout.addWidget(self._scroll)
 
@@ -1071,6 +1083,7 @@ class SubtitleOverlay(QWidget):
             self._msg_layout.removeWidget(old_msg)
             old_msg.deleteLater()
 
+        self._empty_guide.hide()
         QTimer.singleShot(50, self._scroll_to_bottom)
 
     @pyqtSlot(int, str, float)
@@ -1091,6 +1104,7 @@ class SubtitleOverlay(QWidget):
             self._msg_layout.removeWidget(msg)
             msg.deleteLater()
         self._messages.clear()
+        # The app re-decides whether an empty guide applies after a clear.
 
     def _scroll_to_bottom(self):
         if not self._handle.auto_scroll:
@@ -1196,3 +1210,33 @@ class SubtitleOverlay(QWidget):
 
     def clear(self):
         self.clear_signal.emit()
+
+    # -- empty-state guide (plan §3.5.6) ------------------------------------
+
+    def show_empty_guide(self, kind: str) -> None:
+        """kind: 'translation' (configure API) or 'no-audio' (diagnose)."""
+        if self._messages:
+            return
+        if kind == "translation":
+            text = (
+                t("empty_guide_translation")
+                + ' <a href="translation">'
+                + t("empty_guide_translation_link")
+                + "</a>"
+            )
+        else:
+            text = (
+                t("empty_guide_no_audio")
+                + ' <a href="diagnostics">'
+                + t("empty_guide_diagnostics_link")
+                + "</a>"
+            )
+        self._empty_guide.setText(text)
+        self._empty_guide.show()
+
+    def hide_empty_guide(self) -> None:
+        self._empty_guide.hide()
+
+    # Emitted when the user clicks a guide link; the shell routes
+    # 'translation' -> settings, 'diagnostics' -> diagnostics dialog.
+    empty_guide_activated = pyqtSignal(str)

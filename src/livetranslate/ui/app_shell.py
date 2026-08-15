@@ -445,6 +445,30 @@ def build_tray_shell(
 
     tray.setContextMenu(menu)
 
+    # -- empty-state guide (plan §3.5.6): periodic re-evaluation --
+    def _refresh_empty_guide():
+        if overlay.message_count() > 0:
+            overlay.hide_empty_guide()
+            return
+        settings = live_trans.get_settings() if hasattr(live_trans, "get_settings") else {}
+        if not settings.get("models"):
+            overlay.show_empty_guide("translation")
+        elif getattr(getattr(live_trans, "_pipeline", None), "running", False):
+            overlay.show_empty_guide("no-audio")
+
+    def _on_guide_activated(kind: str):
+        if kind == "translation":
+            on_toggle_panel()
+        elif kind == "diagnostics":
+            on_open_diagnostics()
+
+    overlay.empty_guide_activated.connect(_on_guide_activated)
+    empty_state_timer = QTimer()
+    empty_state_timer.setInterval(10000)
+    empty_state_timer.timeout.connect(_refresh_empty_guide)
+    empty_state_timer.start()
+    QTimer.singleShot(2000, _refresh_empty_guide)
+
     def _on_memory_warning(rss_mb: float):
         tray.showMessage(
             "LiveTranslate",

@@ -747,42 +747,28 @@ def main():
     _app_icon = create_app_icon()
     app.setWindowIcon(_app_icon)
 
-    # First launch → setup wizard (hub + download) → configure translation API
+    # First launch: business wizard (languages + translation) -> download
+    # stage (hub/proxy are technical defaults, advanced collapsible).
     if not SETTINGS_FILE.exists():
+        from livetranslate.ui.wizard import BusinessWizardDialog
+
+        business = BusinessWizardDialog()
+        if business.exec() != QDialog.DialogCode.Accepted:
+            sys.exit(0)
+        answers = business.data()
+
         wizard = SetupWizardDialog()
         if wizard.exec() != QDialog.DialogCode.Accepted:
             sys.exit(0)
-        saved = load_user_settings()
+        saved = load_user_settings() or {}
+        saved["asr_language"] = answers["source_language"]
+        saved["target_language"] = answers["target_language"]
+        if answers["translation"]:
+            saved["models"] = [answers["translation"]]
+            saved["active_model"] = 0
+            log.info(f"Translation API configured: {answers['translation']['name']}")
+        save_user_settings(saved)
         log.info("Setup wizard completed")
-
-        # Prompt user to configure translation API
-        from livetranslate.ui.dialogs import ModelEditDialog
-
-        info = QMessageBox(
-            QMessageBox.Icon.Information,
-            t("window_setup"),
-            t("setup_api_hint"),
-        )
-        info.exec()
-
-        dlg = ModelEditDialog(
-            None,
-            {
-                "name": "hunyuan-mt-chimera-7b",
-                "api_base": "http://127.0.0.1:1234/v1",
-                "api_key": "",
-                "model": "hunyuan-mt-chimera-7b",
-            },
-        )
-        dlg.setWindowTitle(t("setup_api_title"))
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            data = dlg.get_data()
-            if data.get("api_key"):
-                saved["models"] = [data]
-                saved["active_model"] = 0
-                save_user_settings(saved)
-                log.info(f"Translation API configured: {data['name']}")
-        # If user skips, ControlPanel will create default placeholder from config.yaml
 
     # Non-first launch but models missing → download dialog
     else:
