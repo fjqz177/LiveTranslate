@@ -119,6 +119,28 @@ def test_layers_do_not_reach_up():
     assert not offenders, f"upward cross-layer imports: {offenders}"
 
 
+def test_platform_layer_stays_below_the_ui():
+    """platform/ must never reach up into ui/ or the engine backends."""
+    offenders = []
+    for p in _python_files(PACKAGE / "platform"):
+        rel = _relative(p)
+        for prefix in ("livetranslate.ui", "livetranslate.asr.engines"):
+            if _has_import(p, prefix):
+                offenders.append(f"{rel} -> {prefix}")
+    assert not offenders, f"platform layer may not import ui/engines: {offenders}"
+
+
+def test_only_window_module_may_import_qt():
+    """Qt is allowed in platform/window.py only (native window tweaks)."""
+    offenders = []
+    for p in _python_files(PACKAGE / "platform"):
+        if p.name == "window.py":
+            continue
+        if _has_import(p, "PyQt6"):
+            offenders.append(_relative(p))
+    assert not offenders, f"only platform/window.py may import Qt: {offenders}"
+
+
 def test_engines_stay_behind_the_contract():
     """asr/engines may only depend on protocol/i18n/paths/modeling/vendor."""
     forbidden = (
