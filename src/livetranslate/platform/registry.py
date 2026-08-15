@@ -48,11 +48,21 @@ def create_hotkey_backend() -> HotkeyBackend:
 
 
 def create_system_integration() -> SystemIntegration:
+    from livetranslate.core.paths import CONFIG_DIR
+
+    lock_path = CONFIG_DIR / "single-instance.lock"
     if sys.platform == "win32":
-        from livetranslate.core.paths import CONFIG_DIR
         from livetranslate.platform.system_backends.win32 import Win32SystemIntegration
 
-        return Win32SystemIntegration(CONFIG_DIR / "single-instance.lock")
+        return Win32SystemIntegration(lock_path)
+    if sys.platform == "darwin":
+        from livetranslate.platform.system_backends.macos import MacSystemIntegration
+
+        return MacSystemIntegration(lock_path)
+    if sys.platform.startswith("linux"):
+        from livetranslate.platform.system_backends.linux import LinuxSystemIntegration
+
+        return LinuxSystemIntegration(lock_path)
     from livetranslate.platform.system_backends.unavailable import (
         UnavailableSystemIntegration,
     )
