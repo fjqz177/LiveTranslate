@@ -39,7 +39,10 @@ class SenseVoiceEngine(ASREngineBase):
         )
 
         local = get_local_model_path("sensevoice", hub=hub)
-        model = local or model_name or asr_model_id("sensevoice", hub)
+        # funasr 1.4.x cannot load a local directory path ("model ... is not
+        # registered"); prefer the registered id, which resolves through the
+        # ModelScope cache anyway (MODELSCOPE_CACHE points at models_dir()).
+        model = model_name or asr_model_id("sensevoice", hub)
         neutralize_funasr_requirements(local)
         self._set_precision(device)
         model_kwargs = {

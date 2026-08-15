@@ -73,6 +73,10 @@ engine-funasr = [
 # CUDA variant (Windows/Linux only — macOS has no CUDA wheels). VAD stays on
 # CPU onnxruntime (microsecond latency, GPU EPs arrive via engine packs).
 engine-cuda = ["torch==2.11.0; sys_platform != 'darwin'"]
+# Frontend (fbank/LFR) uses torchaudio; the neural part runs in
+# onnxruntime (base). The ONNX model itself is produced by
+# scripts/export_sensevoice_onnx.py or a community export.
+engine-sensevoice-onnx = ["torchaudio==2.11.0"]
 # Bindings locked after the Phase 2/3 spikes (decision D13 in 重做执行计划.md).
 engine-mlx = []
 engine-whispercpp = []
@@ -82,7 +86,7 @@ engine-nano = []
 livetranslate = "livetranslate.app:main"
 
 [dependency-groups]
-dev = ["ruff>=0.9.0", "pytest>=8.0.0", "pytest-qt>=4.0", "mypy>=1.15", "pre-commit>=4.0"]
+dev = ["ruff>=0.9.0", "pytest>=8.0.0", "pytest-qt>=4.0", "mypy>=1.15", "pre-commit>=4.0", "onnx>=1.16", "silero-vad>=5.0,<7"]
 
 [tool.uv]
 managed = true

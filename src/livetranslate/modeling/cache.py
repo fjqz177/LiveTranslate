@@ -169,7 +169,10 @@ def _ms_model_path(org, name, models_dir=None):
     if snap_root.is_dir():
         snaps = sorted(d for d in snap_root.iterdir() if d.is_dir())
         if snaps:
-            return snaps[-1]
+            # Prefer the revision that actually contains the checkpoint;
+            # stray artifact dirs (e.g. an onnx export) must not win.
+            complete = [d for d in snaps if (d / "model.pt").is_file()]
+            return (complete or snaps)[-1]
     return ms_root / org / name
 
 

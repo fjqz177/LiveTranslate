@@ -20,9 +20,14 @@ def _deps_block() -> str:
 
 
 def _extras_block() -> str:
+    """The extras table only — cut off at the next TOML section so the
+    dependency-groups below cannot pollute the assertions."""
     text = _pyproject()
     start = text.index("[project.optional-dependencies]")
-    return text[start:]
+    end = text.find("\n[", start + 1)
+    if end == -1:
+        end = len(text)
+    return text[start:end]
 
 
 def test_base_dependencies_are_torch_free():
@@ -54,9 +59,11 @@ def test_torch_stays_a_matched_pair_inside_extras():
     extras = _extras_block()
     assert "torch==2.11.0" in extras
     assert "torchaudio==2.11.0" in extras
-    # every plain torch pin carries the matching torchaudio pin (the CUDA
-    # variant is platform-marked, so it is excluded from the pair count)
-    assert extras.count('"torch==2.11.0"') == extras.count('"torchaudio==2.11.0"')
+    # every torch pin carries the matching torchaudio pin
+    # (engine-sensevoice-onnx legitimately declares torchaudio alone — its
+    # inference is onnxruntime, the frontend needs only torchaudio)
+    assert extras.count('"torch==2.11.0"') == 1
+    assert extras.count('"torchaudio==2.11.0"') == 2
 
 
 def test_windows_audio_capture_is_platform_marked():
