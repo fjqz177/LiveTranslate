@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "livetranslate-server"
+version = "0.1.0"
+description = "Remote GPU ASR server for LiveTranslate (faster-whisper over HTTP)"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "faster-whisper>=1.0,<2",
+    "fastapi>=0.110.0",
+    "uvicorn>=0.29.0",
+    "numpy>=2.0",
+]
+
+[project.scripts]
+livetranslate-server = "livetranslate_server.__main__:main"

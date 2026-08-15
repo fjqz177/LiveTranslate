@@ -1,13 +1,16 @@
-"""
-Remote ASR server for LiveTranslate, using faster-whisper.
+"""Remote ASR server for LiveTranslate, using faster-whisper.
 
 Run this on a machine with a GPU, then point LiveTranslate's "Remote Whisper"
-engine at it (Settings -> VAD/ASR -> Remote ASR Server URL). The client
-(asr_remote.py) POSTs raw float32 PCM (16 kHz mono) to /transcribe and gets
-back the transcription as JSON.
+engine at it (Settings -> Recognition -> Remote ASR Server URL). The client
+(livetranslate.asr.remote) POSTs raw float32 PCM (16 kHz mono) to /transcribe
+and gets back the transcription as JSON.
+
+    uv run livetranslate-server --host 0.0.0.0 --port 8765 --model large-v3 --device cuda
+
+Or from a plain pip environment:
 
     pip install faster-whisper fastapi uvicorn numpy
-    python asr_server.py --host 0.0.0.0 --port 8765 --model large-v3 --device cuda --compute-type float16
+    livetranslate-server --host 0.0.0.0 --port 8765 --model large-v3 --device cuda --compute-type float16
 
 Notes:
 - For CUDA, faster-whisper/CTranslate2 needs the CUDA 12 cuBLAS and cuDNN 9
@@ -24,11 +27,11 @@ import struct
 import time
 
 import numpy as np
+import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from faster_whisper import WhisperModel
-import uvicorn
 
 log = logging.getLogger("ASR-Server")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -124,7 +127,7 @@ async def health():
     return {"status": "ok", "model": app.state.args.model}
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description="Remote ASR Server")
     parser.add_argument("--host", default="0.0.0.0", help="Bind address")
     parser.add_argument("--port", type=int, default=8765, help="Bind port")
@@ -135,3 +138,7 @@ if __name__ == "__main__":
 
     app.state.args = args
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

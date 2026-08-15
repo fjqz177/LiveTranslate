@@ -10,7 +10,7 @@ import ast
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = PROJECT_ROOT / "livetranslate"
+PACKAGE = PROJECT_ROOT / "src" / "livetranslate"
 VENDOR = PACKAGE / "asr" / "vendor"
 
 
@@ -33,7 +33,9 @@ def _imports_of(path: Path):
 
 
 def _relative(path: Path) -> str:
-    return path.relative_to(PROJECT_ROOT).as_posix()
+    # Package-relative ("livetranslate/core/...") so layer prefixes below
+    # don't depend on the src/ layout.
+    return path.relative_to(PACKAGE.parent).as_posix()
 
 
 def _has_import(path: Path, prefix: str) -> bool:
@@ -43,16 +45,18 @@ def _has_import(path: Path, prefix: str) -> bool:
 # ── Root whitelist ───────────────────────────────────────────────────────
 
 
-def test_root_contains_only_the_entry_shim():
+def test_root_is_module_free():
+    # The only entry point is src/livetranslate/__main__.py; the repository
+    # root must contain no importable modules at all.
     root_modules = sorted(p.name for p in PROJECT_ROOT.glob("*.py"))
-    assert root_modules == ["main.py"], (
-        "the repository root must stay a single-module namespace; "
-        "new modules belong inside livetranslate/"
+    assert root_modules == [], (
+        "the repository root must contain no .py modules; "
+        "new modules belong inside src/livetranslate/"
     )
 
 
 def test_entry_shim_owns_the_import_order():
-    shim = PROJECT_ROOT / "main.py"
+    shim = PACKAGE / "__main__.py"
     lines = shim.read_text(encoding="utf-8").splitlines()
     cache_env_line = next(
         i for i, line in enumerate(lines) if "apply_cache_env()" in line
@@ -146,6 +150,7 @@ def test_composition_root_is_not_imported_by_the_package():
     offenders = [
         _relative(p)
         for p in _python_files(PACKAGE)
-        if p.name != "app.py" and _has_import(p, "livetranslate.app")
+        if p.name not in ("app.py", "__main__.py")
+        and _has_import(p, "livetranslate.app")
     ]
     assert not offenders, f"livetranslate.app is the composition root: {offenders}"

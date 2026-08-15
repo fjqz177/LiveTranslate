@@ -8,5 +8,5 @@ paths stable when modules move between packages.
 
 from pathlib import Path
 
-# livetranslate/core/paths.py -> repository root
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# src/livetranslate/core/paths.py -> repository root
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
