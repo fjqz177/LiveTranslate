@@ -52,51 +52,27 @@
 
 ## 🚀 快速开始
 
-### 方式一:绿色版(免装 Python,推荐新手)
-
-1. 从 [Releases](https://github.com/TheDeathDragon/LiveTranslate/releases) 下载 `LiveTranslate-portable-*.zip`
-2. 解压到任意目录(避免需要管理员权限的路径,如 `C:\Program Files`)
-3. 双击 **`start.bat`** — 首次运行会自动下载便携版 Python 3.12 并按显卡安装 CUDA / CPU 依赖
-
-之后每次使用都只需双击 `start.bat`;更新时双击 **`update.bat`**。
-
-### 方式二:从源码运行
+> ⚠ 重做进行中（rewrite 分支）：以下为新的安装工作流。Windows 安装器 / macOS DMG /
+> Linux AppImage 等正式发行物随重做 Phase 7 推出；在此之前请按下方命令运行。
 
 ```bash
+# 先安装 uv: https://docs.astral.sh/uv/ （或 winget install astral-sh.uv）
+
 git clone https://github.com/TheDeathDragon/LiveTranslate.git
 cd LiveTranslate
-```
 
-双击 **`install.bat`**,脚本自动完成:
-
-1. 检测并安装 uv(winget → 官方脚本 → PyPI / 华为云镜像多重兜底,GitHub 不通也能装)
-2. 自动下载受管 Python 3.12(无需预装任何 Python)
-3. 检测 NVIDIA 显卡并选择 CUDA / CPU 版 PyTorch
-4. 通过 `uv sync` 安装全部依赖
-
-安装完成后双击 **`start.bat`** 启动;更新时双击 **`update.bat`**(自动拉取最新代码并更新依赖,缺少 Git 时通过 winget 自动安装)。
-
-### 方式三:手动安装(开发者)
-
-<details>
-<summary>展开</summary>
-
-```bash
-# 先安装 uv:https://docs.astral.sh/uv/  (或 winget install astral-sh.uv)
-
-# PyTorch 三选一(缺省 cu126)
-uv sync                                                           # CUDA(RTX 30/40 系列等)
-uv sync --index "pytorch=https://download.pytorch.org/whl/cu128"  # CUDA(RTX 50 系列)
-uv sync --index "pytorch=https://download.pytorch.org/whl/cpu"    # 仅 CPU
-
-# 手动切换 PyTorch 变体后,务必记录选择(start.bat / update.bat 会读取并保持一致):
-echo cu126 > .venv\.torch-index   # 或 cu128 / cpu
+# 安装基础依赖 + 默认引擎（Windows/Linux + NVIDIA GPU）：
+uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper
+# 无 NVIDIA GPU 时，改用 CPU 版 torch：
+#   uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper \
+#     --index "pytorch=https://download.pytorch.org/whl/cpu"
 
 # 启动
-uv run main.py
+uv run livetranslate
 ```
 
-</details>
+首次启动会弹出设置向导并下载 ASR 模型（约 1GB）。
+
 
 ## 🎬 五分钟上手
 

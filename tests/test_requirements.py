@@ -3,65 +3,113 @@ from pathlib import Path
 import pytest
 
 
-INSTALL_ENTRYPOINTS = ("install.ps1", "update.bat", "build_release.ps1")
-
-
 def _pyproject() -> str:
     return Path("pyproject.toml").read_text(encoding="utf-8").lower()
 
 
-def test_funasr_uses_published_dependency_metadata():
-    deps = _pyproject()
+def _deps_block() -> str:
+    """Return the [project] dependencies section only (not the extras)."""
+    text = _pyproject()
+    start = text.index("dependencies = [")
+    end = text.index("]", start)
+    # Only dependency strings count — comments inside the block (which may
+    # legitimately mention "torch-free") must not pollute substring checks.
+    return "\n".join(
+        line.strip() for line in text[start:end].splitlines() if line.strip().startswith('"')
+    )
 
-    assert "funasr==1.4.2" in deps
-    assert "hydra-core>=1.3.2" in deps
-    assert "soundfile>=0.12.1" in deps
-    assert "editdistance-s" not in deps
+
+def _extras_block() -> str:
+    text = _pyproject()
+    start = text.index("[project.optional-dependencies]")
+    return text[start:]
+
+
+def test_base_dependencies_are_torch_free():
+    """The base install must not pull any GPU framework; engines own their
+    backends via extras so the GUI/CLI can run on plain CPU wheels."""
+    deps = _deps_block()
+
+    assert "torch" not in deps
+    assert "torchaudio" not in deps
+    assert "funasr" not in deps
+    assert "silero-vad" not in deps
+    assert "faster-whisper" not in deps
+    assert "onnxruntime" in deps
+
+
+def test_engine_extras_carry_their_backends():
+    extras = _extras_block()
+
+    assert "engine-whisper" in extras
+    assert "engine-funasr" in extras
+    assert "engine-torch-vad" in extras  # temporary: Phase 2 deletes this group
+    assert "funasr==1.4.2" in extras
+    assert "faster-whisper>=1.0,<2" in extras
+    assert "silero-vad>=5.0,<7" in extras
+
+
+def test_torch_stays_a_matched_pair_inside_extras():
+    """torch/torchaudio pins must appear together wherever torch is declared."""
+    extras = _extras_block()
+    assert "torch==2.11.0" in extras
+    assert "torchaudio==2.11.0" in extras
+    # every plain torch pin carries the matching torchaudio pin (the CUDA
+    # variant is platform-marked, so it is excluded from the pair count)
+    assert extras.count('"torch==2.11.0"') == extras.count('"torchaudio==2.11.0"')
+
+
+def test_windows_audio_capture_is_platform_marked():
+    """PyAudioWPatch ships Windows-only wheels; the marker keeps macOS/Linux
+    resolution viable."""
+    deps = _deps_block()
+    assert "pyaudiowpatch==0.2.12.8" in deps
+    assert "sys_platform == 'win32'" in deps
 
 
 def test_critical_dependency_pins():
-    # torch/torchaudio stay a matched pair; major-version drift is blocked.
-    # openai was raised to >=3.0.0; the <4 re-verification note lives in pyproject.
-    deps = _pyproject()
+    """Major-version drift on the HTTP/UI stack stays blocked."""
+    deps = _deps_block()
 
-    assert "torch==2.11.0" in deps
-    assert "torchaudio==2.11.0" in deps
-    assert "transformers>=5.0,<6" in deps
     assert "openai>=3.0.0" in deps
-
-
-def test_numpy_numba_versions_support_python_312_resolution():
-    deps = _pyproject()
-
     assert "numpy>=2.2.6" in deps
-    assert "numba>=0.59.0" in deps
+    assert "pyqt6>=6.5.0,<7" in deps
+    assert "pysbd>=0.3.4,<1" in deps
 
 
-@pytest.mark.parametrize("path", INSTALL_ENTRYPOINTS)
-def test_install_entrypoints_sync_dependencies_via_uv(path: str):
-    installer = Path(path).read_text(encoding="utf-8").lower()
+def test_funasr_uses_published_dependency_metadata():
+    """Install a current FunASR normally instead of copying its dependencies."""
+    extras = _extras_block()
 
-    # update.bat addresses uv as %uvcmd% (PATH or the tools copy); the
-    # release builder delegates its uv sync to the bootstrap template.
-    if path == "build_release.ps1":
-        bootstrap = Path("release_templates/bootstrap.ps1.tpl").read_text(
-            encoding="utf-8"
-        ).lower()
-        assert "uv sync" in bootstrap
-        return
-    assert "uv sync" in installer or "%uvcmd% sync" in installer
-    assert "-r requirements.txt" not in installer
+    assert "hydra-core>=1.3.2" in extras
+    assert "soundfile>=0.12.1" in extras
+    assert "numba>=0.59.0" in extras
+    assert "editdistance-s" not in extras
 
 
-def test_update_stops_when_dependency_installation_fails():
-    updater = Path("update.bat").read_text(encoding="utf-8").lower()
-    dependency_block = updater.split("%uvcmd% sync", 1)[1]
+@pytest.mark.parametrize("readme", ["README.md", "README_zh.md"])
+def test_readmes_do_not_describe_the_removed_editdistance_workaround(readme: str):
+    text = Path(readme).read_text(encoding="utf-8").lower()
+    assert "--no-deps" not in text
+    assert "editdistance-s" not in text
 
-    assert "exit /b 1" in dependency_block
+
+def test_project_is_installable_with_a_console_script():
+    text = _pyproject()
+    assert "[project.scripts]" in text
+    assert 'livetranslate = "livetranslate.app:main"' in text
+    assert "[build-system]" in text
+    assert "hatchling" in text
+    assert "package = true" in text
 
 
-def test_readmes_do_not_describe_the_removed_editdistance_workaround():
-    for path in (Path("README.md"), Path("README_zh.md")):
-        text = path.read_text(encoding="utf-8").lower()
-        assert "--no-deps" not in text
-        assert "editdistance-s" not in text
+def test_workspace_contains_the_server_package():
+    text = _pyproject()
+    assert "[tool.uv.workspace]" in text
+    assert "src/livetranslate_server" in text
+    server = Path("src/livetranslate_server/pyproject.toml").read_text(
+        encoding="utf-8"
+    ).lower()
+    assert "fastapi" in server
+    assert "uvicorn" in server
+    assert "faster-whisper" in server

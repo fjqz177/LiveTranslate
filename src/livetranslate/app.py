@@ -18,9 +18,13 @@ from pathlib import Path
 
 import yaml
 
-# The entry shim imports torch before PyQt6 (DLL order); the memory
-# diagnostics in this module read torch.cuda directly.
-import torch  # noqa: F401
+# torch is optional at the GUI layer (engine groups own it). The entry
+# shim imports torch before PyQt6 on Windows when it is installed (DLL order);
+# the memory diagnostics below degrade gracefully when it is absent.
+try:
+    import torch  # noqa: F401
+except ImportError:  # base install without engine extras
+    torch = None
 
 from livetranslate.audio.capture import AudioCapture
 from livetranslate.audio.vad.processor import VADProcessor
@@ -33,7 +37,6 @@ from livetranslate.core.settings import (
     load_user_settings,
     save_user_settings,
 )
-from livetranslate.core.torch_env import check_variant
 from livetranslate.core.transcript_writer import TranscriptWriter
 from livetranslate.core.translator import Translator
 from livetranslate.modeling.manager import (
@@ -604,7 +607,7 @@ class LiveTranslateApp:
         gpu_alloc_mb = 0.0
         gpu_reserved_mb = 0.0
         try:
-            if torch.cuda.is_available():
+            if torch is not None and torch.cuda.is_available():
                 gpu_alloc_mb = torch.cuda.memory_allocated() / 1024 / 1024
                 gpu_reserved_mb = torch.cuda.memory_reserved() / 1024 / 1024
         except Exception:
@@ -640,7 +643,7 @@ class LiveTranslateApp:
     def _release_memory_caches(self):
         gc.collect()
         try:
-            if torch.cuda.is_available():
+            if torch is not None and torch.cuda.is_available():
                 torch.cuda.empty_cache()
         except Exception:
             pass
@@ -727,18 +730,6 @@ def main():
     config["asr"].setdefault("funasr_model", DEFAULT_FUNASR_MODEL)
     saved = load_user_settings()
     migrate_funasr_settings(saved)
-
-    # Warn when the installed torch build does not match the recorded
-    # variant: a stray `uv run`/`uv sync` without the index flag silently
-    # reinstalls torch and changes the variant.
-    recorded_variant, installed_cuda, variant_ok = check_variant()
-    if not variant_ok:
-        log.warning(
-            f"torch variant mismatch: recorded='{recorded_variant}', "
-            f"installed cuda={installed_cuda}. Re-run install.bat/update.bat "
-            f"or `uv sync --index pytorch=https://download.pytorch.org/whl/<variant>` "
-            f"to restore the recorded variant."
-        )
 
     # Log actual effective config
     _asr_eng = (saved or {}).get("asr_engine", config["asr"].get("asr_engine", "funasr"))

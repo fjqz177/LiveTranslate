@@ -8,8 +8,8 @@ jobs:
   check:
     # Phase 0 skeleton: Windows runs the full gate; macOS/Linux legs are
     # lockfile + lint only for now. They unlock progressively once platform
-    # dependencies are split (Phase 1-2): sync/pytest fail on non-Windows
-    # because PyAudioWPatch ships Windows-only wheels.
+    # backends split (Phase 2): sync/pytest fail on non-Windows because
+    # PyAudioWPatch ships Windows-only wheels.
     strategy:
       fail-fast: false
       matrix:
@@ -35,16 +35,16 @@ jobs:
         run: uvx ruff check .
 
       # Full check (sync + tests) is Windows-gated until Phase 2 splits the
-      # platform backends; CPU torch is ~200MB vs ~2.5GB for cu126, and every
-      # uv command below passes the CPU index so the lockfile isn't re-resolved
-      # back to cu126.
-      - name: Sync environment (CPU torch variant)
+      # platform backends. CPU torch keeps the CI cache small; unsafe-best-match
+      # lets non-torch packages resolve from PyPI while torch is explicitly
+      # routed to the PyTorch index via [tool.uv.sources].
+      - name: Sync environment (CPU torch + engine extras)
         if: matrix.os == 'windows-latest'
-        run: uv sync --index "pytorch=https://download.pytorch.org/whl/cpu"
+        run: uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
 
       - name: Tests
         if: matrix.os == 'windows-latest'
-        run: uv run --index "pytorch=https://download.pytorch.org/whl/cpu" pytest tests/
+        run: uv run pytest tests/
 
   smoke-cpu:
     # Full environment install smoke test (manual trigger).
@@ -58,7 +58,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: Sync with CPU PyTorch variant
-        run: uv sync --index "pytorch=https://download.pytorch.org/whl/cpu"
+        run: uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
 
       - name: Verify torch imports
-        run: uv run --index "pytorch=https://download.pytorch.org/whl/cpu" python -c "import torch, torchaudio; print(torch.__version__, torch.cuda.is_available())"
+        run: uv run python -c "import torch, torchaudio; print(torch.__version__, torch.cuda.is_available())"

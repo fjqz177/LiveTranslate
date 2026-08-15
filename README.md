@@ -52,51 +52,28 @@
 
 ## 🚀 Quick Start
 
-### Option 1: Portable build (no Python required, recommended for non-developers)
-
-1. Download `LiveTranslate-portable-*.zip` from [Releases](https://github.com/TheDeathDragon/LiveTranslate/releases)
-2. Extract it anywhere (avoid admin-only paths like `C:\Program Files`)
-3. Double-click **`start.bat`** — the first run auto-downloads a portable Python 3.12 and installs GPU-aware dependencies
-
-After that, just double-click `start.bat` every time; run **`update.bat`** to update.
-
-### Option 2: From source
-
-```bash
-git clone https://github.com/TheDeathDragon/LiveTranslate.git
-cd LiveTranslate
-```
-
-Double-click **`install.bat`** — the installer will:
-
-1. Detect and install uv (winget → official script → PyPI / python.org mirrors, so it works even when GitHub is blocked)
-2. Auto-download a managed Python 3.12 (no Python installation needed)
-3. Detect your NVIDIA GPU and let you choose the CUDA / CPU PyTorch build
-4. Install all dependencies via `uv sync`
-
-Then double-click **`start.bat`** to launch. To update, double-click **`update.bat`** — it pulls the latest code and updates dependencies (auto-installs Git via winget if missing).
-
-### Option 3: Manual install (developers)
-
-<details>
-<summary>Expand</summary>
+> ⚠ Rewrite in progress (rewrite branch): this is the new workflow. Official
+> installers (Windows MSI / macOS DMG / Linux AppImage) land in Phase 7; until
+> then, run from source as below.
 
 ```bash
 # Install uv first: https://docs.astral.sh/uv/  (or: winget install astral-sh.uv)
 
-# PyTorch (choose one, default is cu126)
-uv sync                                                          # CUDA (RTX 30/40 etc.)
-uv sync --index "pytorch=https://download.pytorch.org/whl/cu128" # CUDA (RTX 50xx)
-uv sync --index "pytorch=https://download.pytorch.org/whl/cpu"   # CPU only
+git clone https://github.com/TheDeathDragon/LiveTranslate.git
+cd LiveTranslate
 
-# After a manual variant switch, record the choice (start.bat / update.bat read it):
-echo cu126 > .venv\.torch-index   # or cu128 / cpu
+# Base dependencies + default engines (Windows/Linux + NVIDIA GPU):
+uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper
+# No NVIDIA GPU? Use CPU-only torch instead:
+#   uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper \
+#     --index "pytorch=https://download.pytorch.org/whl/cpu"
 
 # Launch
-uv run main.py
+uv run livetranslate
 ```
 
-</details>
+The first run opens a setup wizard and downloads the ASR models (~1GB).
+
 
 ## 🎬 5-Minute Guide
 

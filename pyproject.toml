@@ -9,39 +9,52 @@ description = "Real-time audio translation for Windows video players"
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
 dependencies = [
-    # Core
-    # Cap NumPy within the range supported by current Numba wheels; numba is a
-    # transitive dep (funasr -> umap-learn -> pynndescent). Re-verify the cap
-    # against numba's release notes before bumping.
+    # Core — deliberately torch-free: VAD (Phase 2) and SenseVoice (Phase 5)
+    # move to onnxruntime, whisper runs on ctranslate2/whisper.cpp/mlx, so the
+    # base install never pulls a GPU framework.
     "numpy>=2.2.6",
-    "numba>=0.59.0",
     "PyYAML>=6.0",
     "httpx>=0.28.0",
-    # >=1.40: structured outputs (response_format=json_schema) that translator.py
-    # relies on. <4: openai 3.x swapped its HTTP stack to httpx2 and only accepts
-    # our httpx.Client through a legacy shim — re-verify make_openai_client()
-    # before drifting further.
+    # openai 3.x is the validated baseline; the <4 re-verification note lives
+    # in core/translator.py (make_openai_client, httpx2 shim).
     "openai>=3.0.0",
     "psutil>=7.2.2",
     "pysbd>=0.3.4,<1",  # unmaintained since 2021; block a hypothetical 1.x
+    "pydantic>=2.0",
+    "platformdirs>=4.0",
+    # VAD runtime (Phase 2) and the SenseVoice-onnx engine share onnxruntime.
+    # The CPU wheel is the baseline; GPU EPs arrive via engine packs (Phase 5)
+    # so onnxruntime-gpu never has to coexist with the CPU wheel.
+    "onnxruntime>=1.17,<2",
 
     # Audio capture (Windows WASAPI loopback). Windows-only wheels — do not
     # expect resolution on non-Windows platforms.
-    "PyAudioWPatch==0.2.12.8",
+    "PyAudioWPatch==0.2.12.8; sys_platform == 'win32'",
 
-    # ASR engines
-    # funasr is pinned exactly: it anchors a large, loosely-constrained
-    # transitive subtree (librosa/scipy/transformers/umap-learn/...). Bump it
-    # deliberately via `uv lock --upgrade-package funasr` + engine smoke tests.
+    # Model hubs
+    "modelscope>=1.20,<2",
+    "huggingface_hub>=0.20.0,<2",
+
+    # UI
+    # Qt is API-stable within a major; <7 blocks the Qt 7 transition.
+    # Use ==6.11.0 instead if byte-identical UI behavior is wanted.
+    "PyQt6>=6.5.0,<7",
+]
+
+[project.optional-dependencies]
+# ASR engine groups: only the worker process loads these backends
+# (tests/test_architecture.py forbids GUI-side imports).
+engine-whisper = ["faster-whisper>=1.0,<2"]
+# funasr is pinned exactly: it anchors a large, loosely-constrained transitive
+# subtree (librosa/scipy/transformers/umap-learn/...). Bump it deliberately via
+# `uv lock --upgrade-package funasr` + engine smoke tests. The explicit
+# transitive floors keep resolution off ancient releases.
+engine-funasr = [
     "funasr==1.4.2",
-    "faster-whisper>=1.0,<2",
-    # 5.x is the validated baseline: lock/venv already run 5.15.0 and the
-    # SenseVoice / Fun-ASR-Nano / anime-whisper paths all work on it. <6 blocks
-    # the next major. Verified APIs: pipeline(), AutoModelForCausalLM,
-    # trust_remote_code.
+    "torch==2.11.0",
+    "torchaudio==2.11.0",
+    "numba>=0.59.0",
     "transformers>=5.0,<6",
-    # The rest of this block are transitive floors inherited from funasr,
-    # declared directly to keep resolution off ancient releases.
     "omegaconf>=2.3.0",
     "kaldiio>=2.18.0",
     "torch-complex>=0.4.0",
@@ -53,39 +66,23 @@ dependencies = [
     "six>=1.16.0",
     "sentencepiece>=0.2.0",
     "tiktoken>=0.7.0",
-
-    # VAD — the wheel bundles the Silero model (6.x: torch JIT runtime,
-    # zero network). <7 keeps the bundled-model API contract.
-    "silero-vad>=5.0,<7",
-
-    # Model hubs
-    "modelscope>=1.20,<2",
-    "huggingface_hub>=0.20.0,<2",
-
-    # UI
-    # Qt is API-stable within a major; <7 blocks the Qt 7 transition.
-    # Use ==6.11.0 instead if byte-identical UI behavior is wanted.
-    "PyQt6>=6.5.0,<7",
-
-    # Installed from the PyTorch index (see [tool.uv.sources]). Pinned as an
-    # exactly-matched pair: pytorch-index wheels carry no dependency metadata,
-    # so only explicit pins keep torch/torchaudio in lockstep (torchaudio's
-    # PyPI metadata requires torch==<same-version>). 2.11.0 is the newest
-    # matched pair on the cu126 index. The pins match any local suffix, so the
-    # CUDA variant is still chosen at sync time, e.g.:
-    #   uv sync --index "pytorch=https://download.pytorch.org/whl/cu128"   # RTX 50xx
-    #   uv sync --index "pytorch=https://download.pytorch.org/whl/cpu"     # no NVIDIA GPU
-    "torch==2.11.0",
-    "torchaudio==2.11.0",
 ]
+# Temporary group (Phase 1 only): the current Silero VAD still runs on torch
+# JIT. Phase 2 switches VAD to onnxruntime and deletes this group.
+engine-torch-vad = ["silero-vad>=5.0,<7", "torch==2.11.0", "torchaudio==2.11.0"]
+# CUDA variant (Windows/Linux only — macOS has no CUDA wheels). VAD stays on
+# CPU onnxruntime (microsecond latency, GPU EPs arrive via engine packs).
+engine-cuda = ["torch==2.11.0; sys_platform != 'darwin'"]
+# Bindings locked after the Phase 2/3 spikes (decision D13 in 重做执行计划.md).
+engine-mlx = []
+engine-whispercpp = []
+engine-nano = []
 
 [project.scripts]
 livetranslate = "livetranslate.app:main"
 
 [dependency-groups]
-dev = ["ruff>=0.9.0", "pytest>=8.0.0"]
-# Dependencies for asr_server.py (remote GPU ASR), see REMOTE_ASR.md.
-remote-server = ["fastapi>=0.110.0", "uvicorn>=0.29.0"]
+dev = ["ruff>=0.9.0", "pytest>=8.0.0", "pytest-qt>=4.0"]
 
 [tool.uv]
 managed = true
