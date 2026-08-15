@@ -96,13 +96,16 @@ def run_benchmark(
                     t0 = time.perf_counter()
                     # The openai SDK stubs cannot express our dynamic provider
                     # payloads; the call result is treated as a typed-blob.
-                    stream = cast("Any", client.chat.completions.create(
-                        model=m["model"],
-                        messages=cast("Any", messages),
-                        max_tokens=256,
-                        temperature=0.3,
-                        stream=True,
-                    ))
+                    stream = cast(
+                        "Any",
+                        client.chat.completions.create(
+                            model=m["model"],
+                            messages=cast("Any", messages),
+                            max_tokens=256,
+                            temperature=0.3,
+                            stream=True,
+                        ),
+                    )
                     ttft = None
                     chunks = []
                     for chunk in stream:
@@ -116,13 +119,16 @@ def run_benchmark(
                     ttft = ttft or total_ms
                 except Exception:
                     t0 = time.perf_counter()
-                    resp = cast("Any", client.chat.completions.create(
-                        model=m["model"],
-                        messages=cast("Any", messages),
-                        max_tokens=256,
-                        temperature=0.3,
-                        stream=False,
-                    ))
+                    resp = cast(
+                        "Any",
+                        client.chat.completions.create(
+                            model=m["model"],
+                            messages=cast("Any", messages),
+                            max_tokens=256,
+                            temperature=0.3,
+                            stream=False,
+                        ),
+                    )
                     total_ms = (time.perf_counter() - t0) * 1000
                     ttft = total_ms
                     result_text = resp.choices[0].message.content.strip()

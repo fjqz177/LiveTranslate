@@ -15,10 +15,13 @@ import logging
 import queue
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
+from typing import Any, Protocol
 
 import numpy as np
+from numpy.typing import NDArray
 
 from livetranslate.core.i18n import t
 from livetranslate.core.segment_text import (
@@ -26,9 +29,85 @@ from livetranslate.core.segment_text import (
     split_sentences,
     strip_committed_overlap,
 )
-from livetranslate.core.translator import RepetitionError
+from livetranslate.core.transcript_writer import TranscriptWriter
+from livetranslate.core.translator import RepetitionError, Translator
 
 log = logging.getLogger("LiveTranslate.Pipeline")
+
+FloatArray = NDArray[np.float32]
+
+
+# ── Injected collaborators ────────────────────────────────────────────────
+# core cannot import the audio/asr/ui modules (layering rule), so these
+# Protocols declare the minimal interfaces the pipeline actually uses.
+
+
+class _VAD(Protocol):
+    def is_speaking(self) -> bool: ...
+    def effective_silence_limit(self) -> int: ...
+    def process_chunk(self, audio_chunk: FloatArray) -> FloatArray | None: ...
+    def current_confidence(self) -> float: ...
+    def buffered_samples(self) -> int: ...
+    def force_flush(self) -> FloatArray | None: ...
+    def flush(self) -> FloatArray | None: ...
+    def peek_buffer(self) -> tuple[FloatArray, float] | None: ...
+    def trim_front(self, n_samples: int) -> None: ...
+
+
+class _AudioCapture(Protocol):
+    def start(self) -> None: ...
+    def stop(self) -> None: ...
+    def get_audio(self, timeout: float) -> tuple[FloatArray, float | None] | None: ...
+
+
+class _TranscriptionResult(Protocol):
+    text: str
+    language: str
+
+
+class _AsrController(Protocol):
+    @property
+    def ready(self) -> bool: ...
+
+    def transcribe(
+        self, audio: FloatArray, kind: str
+    ) -> tuple[_TranscriptionResult | None, float]: ...
+
+    def maybe_recycle_worker(self) -> None: ...
+    def maybe_ping_worker(self) -> None: ...
+    def shutdown_worker(self) -> None: ...
+
+
+class _Overlay(Protocol):
+    def add_message(
+        self, msg_id: int, timestamp: str, text: str, lang: str, asr_ms: float
+    ) -> None: ...
+
+    def update_translation(self, msg_id: int, text: str | None, ms: float) -> None: ...
+    def update_streaming(self, msg_id: int, partial: str) -> None: ...
+
+    def update_stats(
+        self,
+        asr_count: int,
+        tl_count: int,
+        prompt_tokens: int,
+        completion_tokens: int,
+        cost: float,
+    ) -> None: ...
+
+    def update_monitor(
+        self, rms: float, confidence: float, mic_rms: float | None = None
+    ) -> None: ...
+
+
+class _SubtitleWindow(Protocol):
+    def get_target_languages(self) -> set[str]: ...
+    def isVisible(self) -> bool: ...
+    def update_text(self, text: str, translations: dict[str, str]) -> None: ...
+
+
+class _Panel(Protocol):
+    def get_settings(self) -> dict[str, Any]: ...
 
 
 class Pipeline:
@@ -36,55 +115,55 @@ class Pipeline:
 
     def __init__(
         self,
-        config,
-        vad,
-        audio,
-        asr_ctl,
-        translator,
-        transcript,
-        start_hook=None,
-        stop_hook=None,
-    ):
+        config: dict[str, Any],
+        vad: _VAD,
+        audio: _AudioCapture,
+        asr_ctl: _AsrController,
+        translator: Translator,
+        transcript: TranscriptWriter,
+        start_hook: Callable[[], None] | None = None,
+        stop_hook: Callable[[], None] | None = None,
+    ) -> None:
         self._config = config
         self._vad = vad
         self._audio = audio
         self._asr_ctl = asr_ctl
         self._translator = translator
         self._transcript = transcript
-        self._start_hook = start_hook or (lambda: None)
-        self._stop_hook = stop_hook or (lambda: None)
+        self._start_hook: Callable[[], None] = start_hook or (lambda: None)
+        self._stop_hook: Callable[[], None] = stop_hook or (lambda: None)
 
-        self._overlay = None
-        self._subwin = None
-        self._panel = None
+        self._overlay: _Overlay | None = None
+        self._subwin: _SubtitleWindow | None = None
+        self._panel: _Panel | None = None
 
-        self._running = False
-        self._paused = False
-        self._capture_thread = None
-        self._asr_thread = None
-        self._asr_queue = queue.Queue(maxsize=16)
-        self._tl_executor = ThreadPoolExecutor(max_workers=8)
+        self._running: bool = False
+        self._paused: bool = False
+        self._capture_thread: threading.Thread | None = None
+        self._asr_thread: threading.Thread | None = None
+        self._asr_queue: queue.Queue[tuple[str, FloatArray | None] | None] = queue.Queue(maxsize=16)
+        self._tl_executor: ThreadPoolExecutor = ThreadPoolExecutor(max_workers=8)
 
-        self._target_language = config["translation"]["target_language"]
+        self._target_language: str = config["translation"]["target_language"]
 
-        self._asr_count = 0
-        self._translate_count = 0
-        self._total_prompt_tokens = 0
-        self._total_completion_tokens = 0
-        self._input_price = 0.0
-        self._output_price = 0.0
-        self._msg_id = 0
-        self._last_original = ""
-        self._last_msg_id = 0
+        self._asr_count: int = 0
+        self._translate_count: int = 0
+        self._total_prompt_tokens: int = 0
+        self._total_completion_tokens: int = 0
+        self._input_price: float = 0.0
+        self._output_price: float = 0.0
+        self._msg_id: int = 0
+        self._last_original: str = ""
+        self._last_msg_id: int = 0
 
         # Incremental ASR state
-        self._incremental_enabled = False
-        self._interim_interval = 2.0
-        self._interim_pending = ""
-        self._interim_active = False
-        self._last_interim_samples = 0
-        self._last_interim_check_time = 0.0
-        self._interim_committed_tail = ""
+        self._incremental_enabled: bool = False
+        self._interim_interval: float = 2.0
+        self._interim_pending: str = ""
+        self._interim_active: bool = False
+        self._last_interim_samples: int = 0
+        self._last_interim_check_time: float = 0.0
+        self._interim_committed_tail: str = ""
 
     # --- Accessors for the app layer ---
 
@@ -93,19 +172,19 @@ class Pipeline:
         return self._running
 
     @property
-    def vad(self):
+    def vad(self) -> _VAD:
         return self._vad
 
     @property
-    def audio(self):
+    def audio(self) -> _AudioCapture:
         return self._audio
 
     @property
-    def translator(self):
+    def translator(self) -> Translator:
         return self._translator
 
     @property
-    def transcript(self):
+    def transcript(self) -> TranscriptWriter:
         return self._transcript
 
     @property
@@ -122,36 +201,36 @@ class Pipeline:
 
     # --- Wiring ---
 
-    def set_overlay(self, overlay):
+    def set_overlay(self, overlay: _Overlay) -> None:
         self._overlay = overlay
 
-    def set_subtitle_window(self, subwin):
+    def set_subtitle_window(self, subwin: _SubtitleWindow) -> None:
         self._subwin = subwin
 
-    def set_panel(self, panel):
+    def set_panel(self, panel: _Panel) -> None:
         self._panel = panel
 
-    def set_translator(self, translator):
+    def set_translator(self, translator: Translator) -> None:
         self._translator = translator
 
-    def set_prices(self, input_price: float, output_price: float):
+    def set_prices(self, input_price: float, output_price: float) -> None:
         self._input_price = input_price
         self._output_price = output_price
 
-    def set_target_language(self, lang: str):
+    def set_target_language(self, lang: str) -> None:
         self._target_language = lang
         if self._translator:
             self._translator.set_target_language(lang)
 
-    def set_incremental(self, enabled: bool):
+    def set_incremental(self, enabled: bool) -> None:
         self._incremental_enabled = bool(enabled)
 
-    def set_interim_interval(self, seconds: float):
+    def set_interim_interval(self, seconds: float) -> None:
         self._interim_interval = seconds
 
     # --- Lifecycle ---
 
-    def start(self):
+    def start(self) -> None:
         if self._running:
             return
         n = len(self._subwin.get_target_languages()) if self._subwin else 1
@@ -167,7 +246,7 @@ class Pipeline:
         self._start_hook()
         log.info("Pipeline started (capture + ASR threads)")
 
-    def stop(self):
+    def stop(self) -> None:
         self._running = False
         self._audio.stop()
         if self._capture_thread:
@@ -199,7 +278,7 @@ class Pipeline:
         self._asr_ctl.shutdown_worker()
         log.info("Pipeline stopped")
 
-    def pause(self):
+    def pause(self) -> None:
         self._paused = True
         self._interim_active = False
         self._interim_pending = ""
@@ -210,13 +289,13 @@ class Pipeline:
             self._overlay.update_monitor(0.0, 0.0)
         log.info("Pipeline paused")
 
-    def resume(self):
+    def resume(self) -> None:
         self._paused = False
         log.info("Pipeline resumed")
 
     # --- Segment processing (ASR thread) ---
 
-    def _process_segment(self, speech_segment):
+    def _process_segment(self, speech_segment: FloatArray) -> None:
         """Run ASR + translation on a speech segment. Called from ASR thread and stop()."""
         seg_len = len(speech_segment) / 16000
         log.info(f"Speech segment: {seg_len:.1f}s")
@@ -275,7 +354,7 @@ class Pipeline:
         target_lang = self._target_language
 
         # Collect extra languages needed by subtitle window (beyond the primary target)
-        extra_langs = set()
+        extra_langs: set[str] = set()
         if self._subwin and self._subwin.isVisible():
             subwin_langs = self._subwin.get_target_languages()
             # Remove primary target and source (no need to translate those)
@@ -418,7 +497,7 @@ class Pipeline:
         )
         return True
 
-    def _process_segment_text(self, text: str, source_lang: str, asr_ms: float = 0):
+    def _process_segment_text(self, text: str, source_lang: str, asr_ms: float = 0) -> None:
         """Output a text result (from interim or final) — similar to _process_segment but skips ASR."""
         original_text = text.strip()
         if not original_text or not any(c.isalnum() for c in original_text):
@@ -447,7 +526,7 @@ class Pipeline:
         self._last_msg_id = msg_id
 
         target_lang = self._target_language
-        extra_langs = set()
+        extra_langs: set[str] = set()
         if self._subwin and self._subwin.isVisible():
             subwin_langs = self._subwin.get_target_languages()
             extra_langs = subwin_langs - {target_lang, source_lang}
@@ -480,7 +559,7 @@ class Pipeline:
             except RuntimeError:
                 log.warning("Translation executor shut down, skipping")
 
-    def _process_interim_final(self, speech_segment):
+    def _process_interim_final(self, speech_segment: FloatArray) -> None:
         """Handle VAD flush after interim outputs were already made."""
         seg_len = len(speech_segment) / 16000
         log.info(f"Interim final segment: {seg_len:.1f}s")
@@ -533,7 +612,7 @@ class Pipeline:
 
     # --- Worker threads ---
 
-    def _capture_loop(self):
+    def _capture_loop(self) -> None:
         silence_chunk = np.zeros(
             int(self._config["audio"]["sample_rate"] * self._config["audio"]["chunk_duration"]),
             dtype=np.float32,
@@ -585,13 +664,14 @@ class Pipeline:
 
             self._enqueue_asr("vad_flush", speech_segment)
 
-    def _enqueue_asr(self, seg_type: str, segment):
+    def _enqueue_asr(self, seg_type: str, segment: FloatArray | None) -> None:
         try:
             self._asr_queue.put_nowait((seg_type, segment))
         except queue.Full:
             try:
                 dropped = self._asr_queue.get_nowait()
-                log.warning(f"ASR queue full, dropped {dropped[0]} segment")
+                if dropped is not None:
+                    log.warning(f"ASR queue full, dropped {dropped[0]} segment")
             except queue.Empty:
                 pass
             try:
@@ -599,7 +679,7 @@ class Pipeline:
             except queue.Full:
                 log.warning("ASR queue still full after drop, skipping segment")
 
-    def _asr_loop(self):
+    def _asr_loop(self) -> None:
         while self._running:
             try:
                 item = self._asr_queue.get(timeout=1.0)
@@ -619,6 +699,8 @@ class Pipeline:
             seg_type, segment = item
 
             if seg_type == "vad_flush":
+                if segment is None:  # vad_flush always carries audio; guard for the type checker
+                    continue
                 if self._interim_active:
                     self._process_interim_final(segment)
                 else:
@@ -633,7 +715,7 @@ class Pipeline:
                 self._do_interim_asr()
                 self._last_interim_samples = self._vad.buffered_samples()
 
-    def _drain_interim_duplicates(self):
+    def _drain_interim_duplicates(self) -> None:
         while True:
             try:
                 item = self._asr_queue.get_nowait()
@@ -645,7 +727,7 @@ class Pipeline:
 
     # --- Translation ---
 
-    def _compute_cost(self):
+    def _compute_cost(self) -> float:
         if self._input_price > 0 or self._output_price > 0:
             return (
                 self._total_prompt_tokens * self._input_price
@@ -653,11 +735,13 @@ class Pipeline:
             ) / 1_000_000
         return 0.0
 
-    def _translate_async(self, msg_id, text, source_lang, extra_langs=None):
+    def _translate_async(
+        self, msg_id: int, text: str, source_lang: str, extra_langs: set[str] | None = None
+    ) -> None:
         """Translate text and update UI with streaming display."""
         try:
             tl_start = time.perf_counter()
-            translated = None
+            translated: str | None = None
             for partial in self._translator.translate_iter(text, source_lang):
                 translated = partial
                 if self._overlay:
@@ -713,17 +797,19 @@ class Pipeline:
             if self._overlay:
                 self._overlay.update_translation(msg_id, f"[error: {e}]", 0)
 
-    def _translate_extra_langs(self, text, source_lang, extra_langs, tl_dict):
+    def _translate_extra_langs(
+        self, text: str, source_lang: str, extra_langs: set[str], tl_dict: dict[str, str]
+    ) -> None:
         """Translate into additional languages for subtitle window (parallel)."""
         from concurrent.futures import as_completed
 
-        def _do_translate(lang):
+        def _do_translate(lang: str) -> tuple[str, str]:
             translator = self._translator.with_target_language(lang)
             return lang, translator.translate(text, source_lang)
 
         futures = [self._tl_executor.submit(_do_translate, lang) for lang in extra_langs]
 
-        def _record(future):
+        def _record(future: Future[tuple[str, str]]) -> None:
             try:
                 lang, result = future.result()
                 tl_dict[lang] = result
@@ -749,7 +835,7 @@ class Pipeline:
         for future in as_completed(futures):
             _record(future)
 
-    def _translate_subwin_only(self, text, source_lang, extra_langs):
+    def _translate_subwin_only(self, text: str, source_lang: str, extra_langs: set[str]) -> None:
         """Translate only for subtitle window when primary target == source language."""
         tl_dict = {self._target_language: text}  # same language, use original
         self._translate_extra_langs(text, source_lang, extra_langs, tl_dict)

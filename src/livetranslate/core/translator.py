@@ -156,7 +156,9 @@ class Translator:
         self._temperature: float = temperature
         self._streaming: bool = streaming
         self._timeout: float = timeout
-        self._overrides: dict[str, Any] = {k: v for k, v in (overrides or {}).items() if v is not None}
+        self._overrides: dict[str, Any] = {
+            k: v for k, v in (overrides or {}).items() if v is not None
+        }
         self._extra_body: dict[str, Any] = dict(extra_body) if extra_body else {}
         if self._overrides:
             log.info(f"Translator overrides: {self._overrides}")
@@ -262,7 +264,9 @@ class Translator:
             if len(self._history) > max_keep:
                 self._history = self._history[-self._context_turns :]
 
-    def _build_request_kwargs(self, system_prompt: str, text: str, stream: bool = False) -> dict[str, Any]:
+    def _build_request_kwargs(
+        self, system_prompt: str, text: str, stream: bool = False
+    ) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
             "model": self._model,
             "messages": self._build_messages(system_prompt, text),

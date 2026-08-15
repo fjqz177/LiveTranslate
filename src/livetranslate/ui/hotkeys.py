@@ -23,9 +23,7 @@ class HotkeyManager(QObject):
 
     triggered = pyqtSignal(str)
 
-    def __init__(
-        self, parent: QObject | None = None, backend: object | None = None
-    ) -> None:
+    def __init__(self, parent: QObject | None = None, backend: object | None = None) -> None:
         super().__init__(parent)
         self._backend = backend if backend is not None else create_hotkey_backend()
         self._combos: dict[str, HotkeyCombo] = {}

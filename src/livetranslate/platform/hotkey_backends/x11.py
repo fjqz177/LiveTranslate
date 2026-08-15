@@ -94,9 +94,7 @@ class X11HotkeyBackend:
         except OSError:
             return HotkeyStatus(ok=False, reason="libX11 not available")
 
-    def register(
-        self, name: str, combo: HotkeyCombo, callback: Any
-    ) -> HotkeyStatus:
+    def register(self, name: str, combo: HotkeyCombo, callback: Any) -> HotkeyStatus:
         if combo.key not in _XK_KEYS:
             return HotkeyStatus(ok=False, reason=f"unsupported key: {combo.key}")
         self.unregister(name)
@@ -151,9 +149,7 @@ class X11HotkeyBackend:
             ctypes.c_int,
         ]
         x11.XUngrabKey.restype = ctypes.c_int
-        x11.XUngrabKey.argtypes = [
-            ctypes.c_void_p, ctypes.c_int, ctypes.c_uint, ctypes.c_ulong
-        ]
+        x11.XUngrabKey.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint, ctypes.c_ulong]
         x11.XPending.restype = ctypes.c_int
         x11.XPending.argtypes = [ctypes.c_void_p]
         x11.XNextEvent.restype = ctypes.c_int
@@ -223,9 +219,7 @@ class X11HotkeyBackend:
                         x11.XUngrabKey(display, keycode, mask, root)
                     self._replies.put(
                         (
-                            HotkeyStatus(
-                                ok=False, reason="already in use by another app"
-                            ),
+                            HotkeyStatus(ok=False, reason="already in use by another app"),
                             None,
                         )
                     )

@@ -8,9 +8,7 @@ from livetranslate.platform.hotkeys import HotkeyCombo
 
 
 class TestCarbonKeyTable:
-    @pytest.mark.parametrize(
-        "key", ["A", "Z", "0", "9", "P", "SPACE", "ENTER", "ESC", "F1", "F24"]
-    )
+    @pytest.mark.parametrize("key", ["A", "Z", "0", "9", "P", "SPACE", "ENTER", "ESC", "F1", "F24"])
     def test_default_hotkey_keys_are_mapped(self, key):
         assert key in m._CARBON_KEYS
 
@@ -26,7 +24,7 @@ class TestCarbonModTable:
     def test_flags_are_distinct_bits(self):
         values = list(m._CARBON_MODS.values())
         for i, v in enumerate(values):
-            for w in values[i + 1:]:
+            for w in values[i + 1 :]:
                 assert not (v & w)
 
 

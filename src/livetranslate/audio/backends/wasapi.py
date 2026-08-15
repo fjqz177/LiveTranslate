@@ -100,9 +100,7 @@ class WasapiBackend:
     def __init__(self) -> None:
         self.sample_rate = 16000
         self.chunk_duration = 0.032
-        self.audio_queue: queue.Queue[tuple[np.ndarray, float | None]] = queue.Queue(
-            maxsize=100
-        )
+        self.audio_queue: queue.Queue[tuple[np.ndarray, float | None]] = queue.Queue(maxsize=100)
         self._stream: Any = None
         self._running = False
         self._device_name: str | None = None
@@ -257,8 +255,7 @@ class WasapiBackend:
 
         log.info(f"Loopback device: {loopback_dev['name']}")
         log.info(
-            f"Native: {self._native_rate}Hz, {self._native_channels}ch -> "
-            f"{self.sample_rate}Hz mono"
+            f"Native: {self._native_rate}Hz, {self._native_channels}ch -> {self.sample_rate}Hz mono"
         )
 
         native_chunk = int(self._native_rate * self.chunk_duration)
@@ -309,8 +306,7 @@ class WasapiBackend:
         self._mic_native_rate = int(dev["defaultSampleRate"])
         native_chunk = int(self._mic_native_rate * self.chunk_duration)
         log.info(
-            f"Mic device: {dev['name']} ({self._mic_native_rate}Hz, "
-            f"{self._mic_native_channels}ch)"
+            f"Mic device: {dev['name']} ({self._mic_native_rate}Hz, {self._mic_native_channels}ch)"
         )
         self._mic_stream = self._pa.open(
             format=pyaudio.paFloat32,
@@ -430,9 +426,7 @@ class WasapiBackend:
                             )
                             log.info("Restarting audio capture for new device...")
                             self._restart_stream()
-                            log.info(
-                                f"Audio capture restarted on: {self._current_device_name}"
-                            )
+                            log.info(f"Audio capture restarted on: {self._current_device_name}")
                     except Exception as e:
                         log.warning(f"Device check error: {e}")
 
@@ -451,9 +445,7 @@ class WasapiBackend:
                             time.sleep(0.005)
                             continue
                         if self._stream.get_read_available() >= native_chunk:
-                            data = self._stream.read(
-                                native_chunk, exception_on_overflow=False
-                            )
+                            data = self._stream.read(native_chunk, exception_on_overflow=False)
                     if data is not None:
                         loopback_audio = resample_to_mono(
                             data,
@@ -480,9 +472,7 @@ class WasapiBackend:
                 try:
                     avail = self._mic_stream.get_read_available()
                     if avail > 0:
-                        mic_data = self._mic_stream.read(
-                            avail, exception_on_overflow=False
-                        )
+                        mic_data = self._mic_stream.read(avail, exception_on_overflow=False)
                         mic_16k = resample_to_mono(
                             mic_data,
                             self._mic_native_channels,

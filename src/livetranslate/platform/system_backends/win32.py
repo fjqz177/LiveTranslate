@@ -24,9 +24,7 @@ _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 def _pid_alive(pid: int) -> bool:
     """Best-effort liveness check without pywin32."""
     try:
-        handle = ctypes.windll.kernel32.OpenProcess(
-            _PROCESS_QUERY_LIMITED_INFORMATION, False, pid
-        )
+        handle = ctypes.windll.kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     except OSError:
         return False
     if not handle:
@@ -65,9 +63,7 @@ class Win32SystemIntegration:
             winreg.HKEY_CURRENT_USER, _AUTOSTART_KEY, 0, winreg.KEY_SET_VALUE
         ) as key:
             if enabled:
-                winreg.SetValueEx(
-                    key, _AUTOSTART_NAME, 0, winreg.REG_SZ, _launch_command()
-                )
+                winreg.SetValueEx(key, _AUTOSTART_NAME, 0, winreg.REG_SZ, _launch_command())
             else:
                 with contextlib.suppress(FileNotFoundError):
                     winreg.DeleteValue(key, _AUTOSTART_NAME)
