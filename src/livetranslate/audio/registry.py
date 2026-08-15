@@ -21,6 +21,10 @@ def create_audio_backend() -> AudioBackend:
         from livetranslate.audio.backends.wasapi import WasapiBackend
 
         return WasapiBackend()
+    if sys.platform == "darwin":
+        from livetranslate.audio.backends.coreaudio import CoreAudioBackend
+
+        return CoreAudioBackend()
     from livetranslate.audio.backends.null import NullAudioBackend
 
     return NullAudioBackend()

@@ -179,7 +179,14 @@ disable_error_code = [
     "import-not-found",
 ]
 
+# macOS-only optional modules (permissions-macos extra): importing them
+# only fails on non-macOS dev machines, where the state degrades to
+# "unknown" by design.
+[[tool.mypy.overrides]]
+module = "livetranslate.platform.permission_backends.macos"
+disable_error_code = ["import-not-found"]
+
 # Third-party modules without stubs.
 [[tool.mypy.overrides]]
-module = ["pyaudiowpatch", "funasr", "faster_whisper", "silero_vad", "modelscope", "pysbd", "jaconv", "jamo", "omegaconf", "kaldiio", "librosa", "hydra", "torch", "torchaudio", "fastapi", "uvicorn"]
+module = ["pyaudiowpatch", "funasr", "faster_whisper", "silero_vad", "modelscope", "pysbd", "jaconv", "jamo", "omegaconf", "kaldiio", "librosa", "hydra", "torch", "torchaudio", "fastapi", "uvicorn", "AVFoundation", "miniaudio"]
 disable_error_code = ["import-untyped", "no-untyped-def", "no-untyped-call"]
