@@ -17,12 +17,11 @@ Requires Python 3.10+ and an NVIDIA GPU. The server needs only the
 
 ```bash
 uv sync --group remote-server
-uv run python server/asr_server.py --host 0.0.0.0 --port 8765 \
-    --model large-v3 --device cuda --compute-type float16
+uv run livetranslate-server --host 0.0.0.0 --port 8765 --model large-v3 --device cuda --compute-type float16
 ```
 
 (If you don't use uv on the server machine:
-`pip install faster-whisper fastapi uvicorn numpy` and run `python server/asr_server.py ...`)
+`pip install faster-whisper fastapi uvicorn numpy  # 或 uv sync --group remote-server` and run `livetranslate-server ...`)
 
 `--model` accepts any faster-whisper size: `tiny`, `base`, `small`, `medium`,
 `large-v3`. On an 8 GB card, `large-v3` (float16) uses ~4 GB and is the most

@@ -16,6 +16,15 @@ from livetranslate.core.paths import models_dir
 
 EngineStatus = Literal["available", "needs-extras", "needs-model", "unsupported"]
 
+# extra -> importable module probe (shared with the panel install button)
+EXTRAS_PROBE_MAP: dict[str, tuple[str, ...]] = {
+    "engine-whisper": ("faster_whisper",),
+    "engine-funasr": ("funasr",),
+    "engine-mlx": ("mlx_whisper",),
+    "engine-nano": ("llama_cpp",),
+    "engine-sensevoice-onnx": ("torchaudio",),
+}
+
 
 def extras_installed(module_names: tuple[str, ...]) -> bool:
     """True when every module can be imported (extras presence probe)."""
@@ -36,15 +45,8 @@ def engine_status(engine_id: str, platform: str) -> EngineStatus:
         raise KeyError(f"unknown engine id: {engine_id}")
     if platform not in spec.platforms:
         return "unsupported"
-    probe_map = {
-        "engine-whisper": ("faster_whisper",),
-        "engine-funasr": ("funasr",),
-        "engine-mlx": ("mlx_whisper",),
-        "engine-nano": ("llama_cpp",),
-        "engine-sensevoice-onnx": ("torchaudio",),
-    }
     for extra in spec.extras:
-        if not extras_installed(probe_map.get(extra, (extra,))):
+        if not extras_installed(EXTRAS_PROBE_MAP.get(extra, (extra,))):
             return "needs-extras"
     if engine_id == "sensevoice-onnx" and not sensevoice_onnx_model_present():
         return "needs-model"

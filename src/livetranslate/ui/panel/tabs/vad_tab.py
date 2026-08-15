@@ -1,8 +1,9 @@
 """VAD / ASR tab: engine selection, devices, VAD thresholds and timing."""
 
 from pathlib import Path
+from typing import ClassVar
 
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -34,6 +35,16 @@ from livetranslate.ui.panel._tab_base import TabBase
 
 
 class VadTab(TabBase):
+    engine_install_finished = pyqtSignal()
+
+    # combo index -> ENGINE_REGISTRY id (kept in sync with the addItems list)
+    _ENGINE_IDS: ClassVar[list[str]] = [
+        "faster-whisper",
+        "sensevoice-funasr",
+        "anime-whisper",
+        "remote",
+    ]
+
     def __init__(self, panel):
         super().__init__(panel)
         layout = QVBoxLayout(self)
@@ -67,6 +78,21 @@ class VadTab(TabBase):
         asr_layout.addWidget(QLabel(t("label_engine")), 0, 0)
         asr_layout.addWidget(self._asr_engine, 0, 1)
         self._asr_engine.currentIndexChanged.connect(self.auto_save)
+
+        # Engine availability + one-click dependency install (§3.2/ADR-006)
+        self._engine_status_label = QLabel()
+        self._engine_status_label.setObjectName("hintLabel")
+        self._engine_status_label.setWordWrap(True)
+        self._engine_install_btn = QPushButton(t("btn_install_engine"))
+        self._engine_install_btn.hide()
+        self._engine_install_btn.clicked.connect(self._install_engine_deps)
+        self.engine_install_finished.connect(self._on_engine_install_finished)
+        status_row = QHBoxLayout()
+        status_row.addWidget(self._engine_status_label, 1)
+        status_row.addWidget(self._engine_install_btn)
+        layout.addLayout(status_row)
+        self._refresh_engine_status()
+        self._asr_engine.currentIndexChanged.connect(lambda _i: self._refresh_engine_status())
 
         self._asr_lang = QComboBox()
         for code, native in LANGUAGES:
@@ -352,6 +378,84 @@ class VadTab(TabBase):
         layout.addWidget(timing_group)
 
         layout.addStretch()
+
+    def _selected_engine_id(self) -> str:
+        return self._ENGINE_IDS[self._asr_engine.currentIndex()]
+
+    def _refresh_engine_status(self) -> None:
+        import sys as _sys
+
+        from livetranslate.asr.availability import engine_status
+        from livetranslate.asr.registry import ENGINE_REGISTRY
+
+        engine_id = self._selected_engine_id()
+        spec = ENGINE_REGISTRY.get(engine_id)
+        if spec is None:
+            return
+        status = engine_status(engine_id, _sys.platform)
+        if status == "available":
+            text, show_btn = t("engine_status_available"), False
+        elif status == "needs-extras":
+            text = t("engine_status_needs_extras").format(size=spec.download_gb)
+            show_btn = True
+        elif status == "needs-model":
+            text, show_btn = t("engine_status_needs_model"), False
+        else:
+            text, show_btn = t("engine_status_unsupported"), False
+        self._engine_status_label.setText(text)
+        if show_btn and getattr(_sys, "frozen", False):
+            # Frozen builds get engine packs (ADR-006), shipped per release.
+            self._engine_install_btn.setEnabled(False)
+            self._engine_install_btn.setToolTip(t("engine_pack_note"))
+            self._engine_install_btn.show()
+        elif show_btn:
+            self._engine_install_btn.setEnabled(True)
+            self._engine_install_btn.setToolTip("")
+            self._engine_install_btn.show()
+        else:
+            self._engine_install_btn.hide()
+
+    def _install_engine_deps(self) -> None:
+        import shutil
+        import subprocess
+        import threading
+
+        from livetranslate.asr.availability import EXTRAS_PROBE_MAP, extras_installed
+        from livetranslate.asr.registry import ENGINE_REGISTRY
+        from livetranslate.core.paths import PROJECT_ROOT
+
+        if shutil.which("uv") is None:
+            QMessageBox.warning(self, t("btn_install_engine"), t("engine_install_needs_uv"))
+            return
+        spec = ENGINE_REGISTRY[self._selected_engine_id()]
+        extras = list(spec.extras)
+        # uv sync prunes unlisted groups — keep every already-installed extra.
+        for other in EXTRAS_PROBE_MAP:
+            if other not in extras and extras_installed(EXTRAS_PROBE_MAP[other]):
+                extras.append(other)
+        cmd = ["uv", "sync"] + [f"--extra {e}" for e in extras]
+        self._install_ok = False
+        self._engine_install_btn.setEnabled(False)
+        self._engine_install_btn.setText(t("engine_installing"))
+
+        def _run() -> None:
+            proc = subprocess.run(cmd, cwd=str(PROJECT_ROOT), capture_output=True, text=True)
+            self._install_ok = proc.returncode == 0
+            self._install_tail = proc.stderr[-400:]
+            self.engine_install_finished.emit()
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    @pyqtSlot()
+    def _on_engine_install_finished(self) -> None:
+        self._engine_install_btn.setText(t("btn_install_engine"))
+        self._refresh_engine_status()
+        if not self._install_ok:
+            QMessageBox.warning(
+                self,
+                t("btn_install_engine"),
+                t("engine_install_failed") + chr(10) + str(getattr(self, "_install_tail", "")),
+            )
 
     def collect(self):
         """Write this tab's widget state into the shared settings dict."""

@@ -1,0 +1,42 @@
+# 许可快照
+
+> 状态：**部分完成**——依赖与模型许可整理如下；SenseVoice 模型许可的最终结论**待人工复核后归档**（计划要求在其成为默认引擎前完成；当前默认引擎为 FunASR/SenseVoice 旧路径，ONNX 版为可选）。
+
+## 应用代码
+
+- LiveTranslate 自身代码：MIT（见仓库根 LICENSE）
+
+## 主要运行时依赖（base）
+
+| 依赖 | 许可 |
+|---|---|
+| PyQt6 | GPLv3 / 商业双许可（发行打包需确认 GPL 合规或商业授权） |
+| onnxruntime | MIT |
+| numpy | BSD-3-Clause |
+| openai | Apache-2.0 |
+| httpx / PyYAML / pydantic / platformdirs / psutil / pysbd / cryptography / packaging | MIT / Apache-2.0 / BSD（各包 METADATA 为准） |
+| modelscope | Apache-2.0 |
+| huggingface_hub | Apache-2.0 |
+| PyAudioWPatch | MIT |
+
+## 引擎 extras（可选安装）
+
+| 依赖 | 许可 |
+|---|---|
+| funasr / torch / torchaudio / transformers / librosa | Apache-2.0 / BSD-3-Clause / Apache-2.0 / ISC |
+| faster-whisper / ctranslate2 | MIT |
+
+## 模型权重
+
+| 模型 | 许可 | 状态 |
+|---|---|---|
+| Silero VAD | CC BY-NC 4.0（非商用）——商用场景需替换 | 已记录 |
+| SenseVoiceSmall（iic/SenseVoiceSmall，ModelScope） | 以 ModelScope 模型卡为准 | **待复核归档** |
+| faster-whisper 系列（Systran） | 以 HuggingFace 模型卡为准 | 以模型卡为准 |
+| Whisper（OpenAI） | MIT | 已记录 |
+
+## 发布前待办
+
+- [ ] SenseVoice 模型许可复核归档（docs/development/licenses.md 本页）
+- [ ] 依赖 license 快照生成脚本（pip-licenses/uv 依赖树导出）接入发布检查单
+- [ ] PyQt6 发行许可确认（GPL vs 商业）

@@ -492,3 +492,14 @@ note_wayland_positioning: "当前桌面（Wayland）无法保存窗口位置，�
 diag_tray: "系统托盘"
 diag_yes: "可用"
 diag_no: "不可用"
+
+# 引擎状态与安装（识别页）
+engine_status_available: "引擎可用"
+engine_status_needs_extras: "该引擎需要额外组件（模型约 {size} GB），点击安装后自动启用。"
+engine_status_needs_model: "引擎已就绪，切换后将自动下载模型。"
+engine_status_unsupported: "当前平台不支持该引擎。"
+btn_install_engine: "安装缺失依赖"
+engine_installing: "安装中…"
+engine_install_failed: "依赖安装失败，请查看日志。"
+engine_install_needs_uv: "需要安装 uv（https://docs.astral.sh/uv/）才能安装引擎依赖。"
+engine_pack_note: "冻结版引擎以引擎包分发（ADR-006），随发布版本提供；开发版用 uv 安装。"

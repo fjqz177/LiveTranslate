@@ -493,3 +493,14 @@ note_wayland_positioning: "This Wayland desktop cannot save window positions; po
 diag_tray: "System tray"
 diag_yes: "Available"
 diag_no: "Unavailable"
+
+# Engine status & install (recognition page)
+engine_status_available: "Engine ready"
+engine_status_needs_extras: "This engine needs extra components (model ~{size} GB). Install to enable it."
+engine_status_needs_model: "Engine ready; the model downloads automatically on switch."
+engine_status_unsupported: "Not supported on this platform."
+btn_install_engine: "Install missing deps"
+engine_installing: "Installing…"
+engine_install_failed: "Dependency install failed; see the log."
+engine_install_needs_uv: "uv (https://docs.astral.sh/uv/) is required to install engine dependencies."
+engine_pack_note: "Frozen builds get engines as engine packs (ADR-006), shipped with releases; dev builds use uv."

@@ -1,0 +1,72 @@
+"""Engine status row + one-click dependency install tests (识别页 §3.2)."""
+
+import sys
+
+import pytest
+from PyQt6.QtWidgets import QMessageBox
+
+from livetranslate.core.i18n import t
+from livetranslate.ui.panel.panel import ControlPanel
+
+CONFIG = {
+    "translation": {
+        "model": "gpt-test",
+        "api_base": "https://example.com/v1",
+        "api_key": "sk-test",
+        "target_language": "zh",
+    },
+    "asr": {
+        "vad_threshold": 0.5,
+        "min_speech_duration": 0.3,
+        "max_speech_duration": 20.0,
+        "language": "auto",
+        "device": "cpu",
+    },
+}
+
+
+@pytest.fixture
+def panel(qapp, tmp_path, monkeypatch):
+    assert qapp is not None
+    monkeypatch.setattr("livetranslate.ui.panel.panel.SETTINGS_FILE", tmp_path / "s.json")
+    p = ControlPanel(CONFIG)
+    yield p
+    p.close()
+
+
+def _status(status: str, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "livetranslate.asr.availability.engine_status",
+        lambda engine_id, platform: status,
+    )
+
+
+def test_available_engine_hides_install_button(panel, monkeypatch):
+    _status("available", monkeypatch)
+    panel._vad_tab._refresh_engine_status()
+    assert panel._vad_tab._engine_status_label.text() == t("engine_status_available")
+    assert panel._vad_tab._engine_install_btn.isHidden()
+
+
+def test_needs_extras_shows_install_button(panel, monkeypatch):
+    _status("needs-extras", monkeypatch)
+    panel._vad_tab._refresh_engine_status()
+    assert not panel._vad_tab._engine_install_btn.isHidden()
+    assert panel._vad_tab._engine_install_btn.isEnabled()
+    assert "GB" in panel._vad_tab._engine_status_label.text()
+
+
+def test_frozen_needs_extras_disables_with_pack_note(panel, monkeypatch):
+    _status("needs-extras", monkeypatch)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    panel._vad_tab._refresh_engine_status()
+    assert not panel._vad_tab._engine_install_btn.isEnabled()
+    assert panel._vad_tab._engine_install_btn.toolTip() == t("engine_pack_note")
+
+
+def test_install_requires_uv(panel, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda _name: None)
+    warned = []
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: warned.append(a)))
+    panel._vad_tab._install_engine_deps()
+    assert warned, "no uv -> user-facing warning expected"
