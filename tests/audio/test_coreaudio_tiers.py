@@ -40,9 +40,7 @@ class TestTierSelection:
         assert tier.name != "tap"
 
     def test_blackhole_fallback(self):
-        tier = select_capture_tier(
-            (13, 0), tap_available=False, devices=[_dev("BlackHole 2ch")]
-        )
+        tier = select_capture_tier((13, 0), tap_available=False, devices=[_dev("BlackHole 2ch")])
         assert tier.name == "blackhole"
 
     def test_blackhole_only_counts_inputs(self):

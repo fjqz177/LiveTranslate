@@ -18,8 +18,8 @@ from livetranslate.core.systeminfo import detect_accelerator
 if TYPE_CHECKING:
     from livetranslate.platform.system import AcceleratorInfo
 
-_AUTOSTART_DIR = Path.home() / '.config' / 'autostart'
-_AUTOSTART_FILE = _AUTOSTART_DIR / 'livetranslate.desktop'
+_AUTOSTART_DIR = Path.home() / ".config" / "autostart"
+_AUTOSTART_FILE = _AUTOSTART_DIR / "livetranslate.desktop"
 
 
 def _launch_command() -> str:
@@ -55,11 +55,11 @@ class LinuxSystemIntegration:
     def set_autostart(self, enabled: bool) -> None:
         if enabled:
             _AUTOSTART_DIR.mkdir(parents=True, exist_ok=True)
-            content = "[Desktop Entry]\n" "Type=Application\n"
+            content = "[Desktop Entry]\nType=Application\n"
             content += "Name=LiveTranslate\n"
             content += f"Exec={_launch_command()}\n"
             content += "X-GNOME-Autostart-enabled=true\n"
-            _AUTOSTART_FILE.write_text(content, encoding='utf-8')
+            _AUTOSTART_FILE.write_text(content, encoding="utf-8")
         else:
             with contextlib.suppress(FileNotFoundError):
                 _AUTOSTART_FILE.unlink()

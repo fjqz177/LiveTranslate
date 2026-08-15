@@ -42,13 +42,15 @@ class TestRedactDict:
 
     def test_non_string_values_untouched(self):
         out = redact_dict({"api_key": 42, "n": 1})
-        assert out == {'api_key': 42, 'n': 1}
+        assert out == {"api_key": 42, "n": 1}
 
 
 class TestSummary:
     def test_minimal_summary(self, monkeypatch):
         monkeypatch.setattr("livetranslate.core.diagnostics.LOG_DIR", Path("/nonexistent"))
-        summary = collect_summary(platform='win32', accelerator=None, audio_diag=None, hotkey_status=None)
+        summary = collect_summary(
+            platform="win32", accelerator=None, audio_diag=None, hotkey_status=None
+        )
         assert summary["app"] == "LiveTranslate"
         assert summary["platform"] == "win32"
         assert summary["engine"] == "unset"
@@ -57,14 +59,14 @@ class TestSummary:
 class TestRedactedZip:
     def test_zip_contains_summary(self, tmp_path, monkeypatch):
         monkeypatch.setattr("livetranslate.core.diagnostics.LOG_DIR", Path("/nonexistent"))
-        out = tmp_path / 'diag.zip'
+        out = tmp_path / "diag.zip"
         report = write_redacted_zip(out)
         assert out.exists()
-        assert report['files'] == 1  # summary.json only
-        assert report['size_bytes'] > 0
+        assert report["files"] == 1  # summary.json only
+        assert report["size_bytes"] > 0
 
     def test_subtitle_included_only_on_opt_in(self, tmp_path, monkeypatch):
         monkeypatch.setattr("livetranslate.core.diagnostics.LOG_DIR", Path("/nonexistent"))
-        out = tmp_path / 'diag.zip'
-        report = write_redacted_zip(out, include_recent_subtitle=True, recent_subtitle='hello')
-        assert report['files'] == 2
+        out = tmp_path / "diag.zip"
+        report = write_redacted_zip(out, include_recent_subtitle=True, recent_subtitle="hello")
+        assert report["files"] == 2

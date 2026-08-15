@@ -42,14 +42,18 @@ class TestDefaultMonitor:
     def test_running_sink_wins(self):
         sinks = parse_pactl_short_lines("\n".join(SINKS))
         sources = parse_pactl_short_lines("\n".join(SOURCES))
-        assert default_monitor_source(sinks, sources) == "alsa_output.usb-0b0e_Jabra.analog-stereo.monitor"
+        assert (
+            default_monitor_source(sinks, sources)
+            == "alsa_output.usb-0b0e_Jabra.analog-stereo.monitor"
+        )
 
     def test_first_sink_fallback_when_none_running(self):
-        sinks = parse_pactl_short_lines(
-            "\n".join(SINKS).replace("RUNNING", "SUSPENDED")
-        )
+        sinks = parse_pactl_short_lines("\n".join(SINKS).replace("RUNNING", "SUSPENDED"))
         sources = parse_pactl_short_lines("\n".join(SOURCES))
-        assert default_monitor_source(sinks, sources) == "alsa_output.pci-0000_00_1f.3.analog-stereo.monitor"
+        assert (
+            default_monitor_source(sinks, sources)
+            == "alsa_output.pci-0000_00_1f.3.analog-stereo.monitor"
+        )
 
     def test_alias_wins_when_present(self):
         alias = "9\t@DEFAULT_SINK@.monitor\tmodule.c\ts16le 2ch 48000Hz\tRUNNING"

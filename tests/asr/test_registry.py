@@ -1,6 +1,5 @@
 """Tests for the ASR engine registry and per-platform recommendation."""
 
-
 from livetranslate.asr.registry import ENGINE_REGISTRY, recommend_engine
 from livetranslate.platform.system import AcceleratorInfo
 
@@ -19,7 +18,9 @@ class TestRegistry:
         }
 
     def test_extras_only_declared_where_needed(self):
-        assert ENGINE_REGISTRY["sensevoice-onnx"].extras == ("engine-sensevoice-onnx",)  # torchaudio frontend
+        assert ENGINE_REGISTRY["sensevoice-onnx"].extras == (
+            "engine-sensevoice-onnx",
+        )  # torchaudio frontend
         assert ENGINE_REGISTRY["faster-whisper"].extras == ("engine-whisper",)
         assert ENGINE_REGISTRY["mlx-whisper"].platforms == ("darwin",)
 

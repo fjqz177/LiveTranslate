@@ -20,8 +20,14 @@ pytestmark = pytest.mark.engine
 
 _EXAMPLE = (
     Path(__file__).resolve().parents[2]
-    / "models" / "modelscope" / "models" / "iic--SenseVoiceSmall"
-    / "snapshots" / "master" / "example" / "zh.mp3"
+    / "models"
+    / "modelscope"
+    / "models"
+    / "iic--SenseVoiceSmall"
+    / "snapshots"
+    / "master"
+    / "example"
+    / "zh.mp3"
 )
 _ONNX_MODEL = models_dir() / "sensevoice" / "sensevoice-small.onnx"
 
@@ -52,9 +58,7 @@ def test_onnx_matches_legacy_text():
     # Deterministic features shared by BOTH paths.
     speech = _apply_lfr(_fbank(audio.astype("float32")))[None].astype("float32")
 
-    legacy = AutoModel(
-        model="iic/SenseVoiceSmall", hub="ms", device="cpu", disable_update=True
-    )
+    legacy = AutoModel(model="iic/SenseVoiceSmall", hub="ms", device="cpu", disable_update=True)
     result = legacy.generate(
         input=torch.from_numpy(speech),
         input_len=torch.tensor([speech.shape[1]]),

@@ -19,9 +19,9 @@ from livetranslate.core.systeminfo import detect_accelerator
 if TYPE_CHECKING:
     from livetranslate.platform.system import AcceleratorInfo
 
-_LAUNCH_AGENTS = Path.home() / 'Library' / 'LaunchAgents'
-_PLIST = _LAUNCH_AGENTS / 'com.livetranslate.app.plist'
-_LABEL = 'com.livetranslate.app'
+_LAUNCH_AGENTS = Path.home() / "Library" / "LaunchAgents"
+_PLIST = _LAUNCH_AGENTS / "com.livetranslate.app.plist"
+_LABEL = "com.livetranslate.app"
 
 
 def _launch_command() -> str:

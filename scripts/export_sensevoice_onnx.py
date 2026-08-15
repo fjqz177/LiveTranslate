@@ -28,7 +28,6 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 
-
 class _EncoderCTC(torch.nn.Module):
     """Traceable wrapper: encoder -> ctc linear -> log_softmax."""
 
@@ -44,9 +43,7 @@ class _EncoderCTC(torch.nn.Module):
         sos, eos = self.model.sos, self.model.eos
         lid_auto = next(iter(self.model.lid_int_dict))
         withitn = next(iter(self.model.textnorm_int_dict))
-        text = torch.tensor(
-            [[sos, lid_auto, eos, withitn]], dtype=torch.int64
-        ).repeat(batch, 1)
+        text = torch.tensor([[sos, lid_auto, eos, withitn]], dtype=torch.int64).repeat(batch, 1)
         encoder_out, _encoder_out_lens = self.model.encode(speech, lengths, text)
         # CTC over the FULL encoder output: the first 4 frames carry the
         # language / emotion / textnorm special tokens (<|zh|>...), exactly
@@ -56,7 +53,6 @@ class _EncoderCTC(torch.nn.Module):
 
 def main() -> None:
     from funasr import AutoModel
-
 
     # funasr 1.4.x cannot load a local directory path ("model ... is not
     # registered"); the registered ModelScope id resolves through the local

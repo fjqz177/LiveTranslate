@@ -1,6 +1,5 @@
 """Offscreen smoke test for the diagnostics dialog."""
 
-
 from livetranslate.ui.diagnostics import DiagnosticsDialog
 
 
@@ -8,7 +7,13 @@ class FakeAudio:
     name = "wasapi"
 
     def diagnostics(self):
-        return {"backend": "wasapi", "device": None, "rate": 16000, "status": "stopped", "last_error": None}
+        return {
+            "backend": "wasapi",
+            "device": None,
+            "rate": 16000,
+            "status": "stopped",
+            "last_error": None,
+        }
 
 
 class FakeApp:

@@ -58,9 +58,7 @@ def parse_pactl_short_lines(output: str) -> list[PulseDevice]:
     return devices
 
 
-def default_monitor_source(
-    sinks: list[PulseDevice], sources: list[PulseDevice]
-) -> str | None:
+def default_monitor_source(sinks: list[PulseDevice], sources: list[PulseDevice]) -> str | None:
     """The monitor source of the current default sink.
 
     The default sink is the RUNNING one (fallback: first non-monitor sink);
@@ -84,9 +82,7 @@ def default_monitor_source(
 
 
 def _pactl(*args: str) -> str:
-    proc = subprocess.run(
-        ["pactl", *args], capture_output=True, text=True, timeout=5, check=False
-    )
+    proc = subprocess.run(["pactl", *args], capture_output=True, text=True, timeout=5, check=False)
     return proc.stdout
 
 

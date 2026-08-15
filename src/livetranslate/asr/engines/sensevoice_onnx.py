@@ -69,9 +69,7 @@ def _apply_lfr(feats: np.ndarray) -> np.ndarray:
     num_padding = LFR_M - (t_pad - last_idx * LFR_N)
     if num_padding > 0:
         num_padding = int(
-            (2 * LFR_M - 2 * t_pad + (t_lfr - 1 + last_idx) * LFR_N)
-            / 2
-            * (t_lfr - last_idx)
+            (2 * LFR_M - 2 * t_pad + (t_lfr - 1 + last_idx) * LFR_N) / 2 * (t_lfr - last_idx)
         )
         padded = np.vstack([padded] + [padded[-1:]] * num_padding)
     return np.lib.stride_tricks.as_strided(
@@ -118,7 +116,11 @@ class SenseVoiceOnnxEngine(ASREngineBase):
 
         from livetranslate.core.paths import models_dir
 
-        path = Path(model_path) if model_path else models_dir() / "sensevoice" / "sensevoice-small.onnx"
+        path = (
+            Path(model_path)
+            if model_path
+            else models_dir() / "sensevoice" / "sensevoice-small.onnx"
+        )
         if not path.exists():
             raise FileNotFoundError(
                 f"SenseVoice ONNX model not found at {path}. "
@@ -192,6 +194,4 @@ class SenseVoiceOnnxEngine(ASREngineBase):
         text, detected_lang = _decode(logits, self._tokenizer)
         if not text:
             return None
-        return TranscriptionResult(
-            text=text, language=detected_lang, language_name=detected_lang
-        )
+        return TranscriptionResult(text=text, language=detected_lang, language_name=detected_lang)

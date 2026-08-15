@@ -31,15 +31,11 @@ class TestEngineStatus:
         )
 
     def test_sensevoice_onnx_without_model(self, monkeypatch):
-        monkeypatch.setattr(
-            availability, "sensevoice_onnx_model_present", lambda: False
-        )
+        monkeypatch.setattr(availability, "sensevoice_onnx_model_present", lambda: False)
         monkeypatch.setattr(availability, "extras_installed", lambda _m: True)
         assert availability.engine_status("sensevoice-onnx", "win32") == "needs-model"
 
     def test_sensevoice_onnx_available(self, monkeypatch):
-        monkeypatch.setattr(
-            availability, "sensevoice_onnx_model_present", lambda: True
-        )
+        monkeypatch.setattr(availability, "sensevoice_onnx_model_present", lambda: True)
         monkeypatch.setattr(availability, "extras_installed", lambda _m: True)
         assert availability.engine_status("sensevoice-onnx", "win32") == "available"

@@ -41,9 +41,7 @@ class MacPermissionStatus:
     def _cg(self) -> ctypes.CDLL | None:
         if self._core_graphics is None:
             try:
-                cg = ctypes.CDLL(
-                    "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
-                )
+                cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
                 cg.CGPreflightScreenCaptureAccess.restype = ctypes.c_bool
                 cg.CGRequestScreenCaptureAccess.restype = ctypes.c_bool
                 self._core_graphics = cg
@@ -76,8 +74,7 @@ class MacPermissionStatus:
         if self._app_services is None:
             try:
                 asf = ctypes.CDLL(
-                    "/System/Library/Frameworks/ApplicationServices.framework/"
-                    "ApplicationServices"
+                    "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
                 )
                 asf.AXIsProcessTrusted.restype = ctypes.c_bool
                 self._app_services = asf

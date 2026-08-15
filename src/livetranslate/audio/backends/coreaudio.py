@@ -159,8 +159,7 @@ class CoreAudioBackend:
         log.info(f"macOS capture tier selected: {tier.name} ({tier.explanation})")
         if tier.name == "sck":
             self._last_error = (
-                "ScreenCaptureKit tier requires the Phase 3 spike "
-                "(pyobjc ScreenCaptureKit path)"
+                "ScreenCaptureKit tier requires the Phase 3 spike (pyobjc ScreenCaptureKit path)"
             )
             log.error(self._last_error)
             return
