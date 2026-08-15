@@ -57,6 +57,7 @@ from livetranslate.modeling.manager import (
     normalize_funasr_model_key,
     resolve_custom_whisper_model,
 )
+from livetranslate.platform.registry import create_system_integration
 from livetranslate.ui.app_shell import build_tray_shell
 from livetranslate.ui.dialogs import (
     ModelDownloadDialog,
@@ -67,6 +68,7 @@ from livetranslate.ui.icons import create_app_icon
 from livetranslate.ui.log_window import LogWindow
 from livetranslate.ui.overlay import SubtitleOverlay
 from livetranslate.ui.panel.panel import ControlPanel
+from livetranslate.ui.single_instance import acquire_single_instance
 from livetranslate.ui.subtitle_window import SubtitleWindow
 
 
@@ -733,6 +735,13 @@ def main():
         app.setFont(QFont("Segoe UI", 9))
     _app_icon = create_app_icon()
     app.setWindowIcon(_app_icon)
+
+    # Single-instance gate (§3.7): a second launch wakes the running
+    # instance (overlay + tray hint) and exits instead of double-capturing.
+    _system = create_system_integration()
+    _is_primary, _wake_server = acquire_single_instance("livetranslate", _system)
+    if not _is_primary:
+        sys.exit(0)
 
     # First launch: business wizard (languages + translation) -> download
     # stage (hub/proxy are technical defaults, advanced collapsible).

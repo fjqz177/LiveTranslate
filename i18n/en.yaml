@@ -457,3 +457,12 @@ err_blackhole: "This macOS setup needs the free BlackHole virtual audio driver. 
 err_update_failed: "Update incomplete; the previous version was restored. Retry later or check the log."
 mem_long_run_hint: "Running for {hours} hours with high memory usage — restart when convenient."
 single_instance_msg: "LiveTranslate is already running. Bringing its window to front."
+
+# Hotkeys (recognition page §3.2/§3.7)
+group_hotkeys: "Global hotkeys"
+hotkey_pause: "Pause / resume"
+hotkey_overlay: "Show / hide overlay"
+hotkey_subtitle: "Show / hide subtitle window"
+hotkey_clear: "Clear subtitles"
+hotkey_capture_hint: "Press a new combination… (Esc to cancel)"
+hotkey_duplicate: "This combination is already assigned to {action}. Pick another one."

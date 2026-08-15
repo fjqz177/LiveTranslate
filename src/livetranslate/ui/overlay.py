@@ -206,16 +206,20 @@ def _escape(text: str) -> str:
 
 _BTN_CSS = """
     QPushButton {
-        background: rgba(255,255,255,20);
-        border: 1px solid rgba(255,255,255,40);
-        border-radius: 3px;
-        color: #aaa;
+        background: rgba(22,27,34,160);
+        border: 1px solid rgba(35,42,53,200);
+        border-radius: 4px;
+        color: #A9B2BF;
         font-size: 11px;
-        padding: 0 6px;
+        padding: 0 8px;
     }
     QPushButton:hover {
-        background: rgba(255,255,255,40);
-        color: #ddd;
+        background: rgba(35,42,53,200);
+        color: #F2F4F7;
+    }
+    QPushButton:pressed {
+        background: rgba(16,20,27,220);
+        padding-top: 1px;
     }
 """
 
@@ -463,24 +467,25 @@ class _DragArea(QWidget):
 
 _COMBO_CSS = """
     QComboBox {
-        background: rgba(255,255,255,20);
-        border: 1px solid rgba(255,255,255,40);
-        border-radius: 3px;
-        color: #aaa;
+        background: rgba(22,27,34,160);
+        border: 1px solid rgba(35,42,53,200);
+        border-radius: 4px;
+        color: #A9B2BF;
         font-size: 11px;
         padding: 0 4px;
     }
-    QComboBox:hover { background: rgba(255,255,255,40); color: #ddd; }
+    QComboBox:hover { background: rgba(35,42,53,200); color: #F2F4F7; }
     QComboBox::drop-down { border: none; width: 14px; }
     QComboBox::down-arrow { image: none; border: none; }
     QComboBox QAbstractItemView {
-        background: #2a2a3a; color: #ccc; selection-background-color: #444;
+        background: #161B22; color: #C9D1D9; selection-background-color: #4C8DFF;
     }
 """
 
 _CHECK_CSS = (
-    "QCheckBox { color: #888; background: transparent; spacing: 3px; }"
+    "QCheckBox { color: #A9B2BF; background: transparent; spacing: 4px; }"
     "QCheckBox::indicator { width: 12px; height: 12px; }"
+    "QCheckBox:hover { color: #F2F4F7; }"
 )
 
 
@@ -571,8 +576,8 @@ class DragHandle(QWidget):
 
         quit_btn = _btn(t("quit"))
         quit_btn.setStyleSheet(
-            _BTN_CSS.replace("rgba(255,255,255,20)", "rgba(200,60,60,40)").replace(
-                "rgba(255,255,255,40)", "rgba(200,60,60,80)"
+            _BTN_CSS.replace("rgba(22,27,34,160)", "rgba(90,35,35,180)").replace(
+                "rgba(35,42,53,200)", "rgba(150,60,60,220)"
             )
         )
         quit_btn.clicked.connect(self.quit_clicked.emit)
@@ -585,12 +590,12 @@ class DragHandle(QWidget):
         self._row2_widget.setStyleSheet("background: transparent;")
         row2_outer = QVBoxLayout(self._row2_widget)
         row2_outer.setContentsMargins(0, 0, 0, 0)
-        row2_outer.setSpacing(2)
+        row2_outer.setSpacing(4)
 
         # Row 2a: checkboxes
         row2a = QHBoxLayout()
         row2a.setContentsMargins(0, 0, 0, 0)
-        row2a.setSpacing(6)
+        row2a.setSpacing(8)  # §3.5.4: 8pt between the row-2 toggle group
 
         self._ct_check = QCheckBox(t("click_through"))
         self._ct_check.setFont(QFont("Consolas", 8))
@@ -629,7 +634,7 @@ class DragHandle(QWidget):
         # Row 2b: model + source language + target language combos (stretch to fill)
         row2b = QHBoxLayout()
         row2b.setContentsMargins(0, 0, 0, 0)
-        row2b.setSpacing(4)
+        row2b.setSpacing(8)  # §3.5.4: 8pt between the combos
 
         _lbl_css = "color: #888; background: transparent;"
         _lbl_font = QFont("Consolas", 8)
@@ -695,8 +700,8 @@ class DragHandle(QWidget):
         else:
             self.start_clicked.emit()
 
-    _PAUSED_CSS = _BTN_CSS.replace("rgba(255,255,255,20)", "rgba(220,180,60,50)").replace(
-        "color: #aaa", "color: #ddb"
+    _PAUSED_CSS = _BTN_CSS.replace("rgba(22,27,34,160)", "rgba(90,75,20,180)").replace(
+        "color: #A9B2BF", "color: #DDB"
     )
 
     def set_target_language(self, lang: str):
@@ -755,8 +760,8 @@ class DragHandle(QWidget):
 
     def set_subtitle_checked(self, checked: bool):
         self._subtitle_btn.setStyleSheet(
-            _BTN_CSS.replace("rgba(255,255,255,20)", "rgba(80,180,80,40)").replace(
-                "rgba(255,255,255,40)", "rgba(80,180,80,80)"
+            _BTN_CSS.replace("rgba(22,27,34,160)", "rgba(40,80,40,180)").replace(
+                "rgba(35,42,53,200)", "rgba(80,140,80,220)"
             )
             if checked
             else _BTN_CSS

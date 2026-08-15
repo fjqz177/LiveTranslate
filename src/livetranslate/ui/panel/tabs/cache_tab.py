@@ -3,6 +3,7 @@
 import logging
 import threading
 
+from PyQt6 import sip
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QApplication,
@@ -90,7 +91,13 @@ class CacheTab(TabBase):
             for name, path in entries:
                 size = dir_size(path)
                 results.append((name, str(path), size))
-            self.panel._cache_result.emit(results)
+            # The panel may be gone by the time the scan finishes (test
+            # teardown / app shutdown); a destroyed-QObject emit raises.
+            try:
+                if not sip.isdeleted(self.panel):
+                    self.panel._cache_result.emit(results)
+            except RuntimeError:
+                pass
 
         threading.Thread(target=_scan, daemon=True).start()
 

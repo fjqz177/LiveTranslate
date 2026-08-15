@@ -17,6 +17,22 @@ from livetranslate.platform.registry import create_hotkey_backend
 
 log = logging.getLogger("LiveTranslate.Hotkeys")
 
+# Default bindings (plan §3.7 三平台一致项). Stored per-user under
+# settings["hotkeys"]; the panel edits them and the shell re-registers.
+DEFAULT_HOTKEYS = {
+    "pause": "Ctrl+Alt+P",
+    "overlay": "Ctrl+Alt+H",
+    "subtitle": "Ctrl+Alt+S",
+    "clear": "Ctrl+Alt+C",
+}
+
+HOTKEY_ACTION_KEYS = {  # action name -> i18n key for its label
+    "pause": "hotkey_pause",
+    "overlay": "hotkey_overlay",
+    "subtitle": "hotkey_subtitle",
+    "clear": "hotkey_clear",
+}
+
 
 class HotkeyManager(QObject):
     """Registry of global hotkeys with Qt-signal dispatch."""

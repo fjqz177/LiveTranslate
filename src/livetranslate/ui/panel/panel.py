@@ -34,6 +34,7 @@ from livetranslate.ui.panel.tabs.benchmark_dialog import BenchmarkDialog
 from livetranslate.ui.panel.tabs.cache_tab import CacheTab
 from livetranslate.ui.panel.tabs.diagnostics_tab import DiagnosticsTab
 from livetranslate.ui.panel.tabs.general_tab import GeneralTab
+from livetranslate.ui.panel.tabs.hotkeys_group import HotkeysGroup
 from livetranslate.ui.panel.tabs.style_tab import StyleTab
 from livetranslate.ui.panel.tabs.subtitle_tab import SubtitleTab
 from livetranslate.ui.panel.tabs.translation_tab import TranslationTab
@@ -179,6 +180,7 @@ class ControlPanel(QWidget):
     models_list_changed = pyqtSignal(list, int)
     subtitle_settings_changed = pyqtSignal(dict)
     asr_language_changed = pyqtSignal(str)
+    hotkeys_changed = pyqtSignal(dict)
     _bench_result = pyqtSignal(str)
     _cache_result = pyqtSignal(list)
     reset_positions = pyqtSignal()
@@ -256,6 +258,9 @@ class ControlPanel(QWidget):
             "whisper_pad_seconds",
             config["asr"].get("whisper_pad_seconds", 0.5),
         )
+        from livetranslate.ui.hotkeys import DEFAULT_HOTKEYS
+
+        self._current_settings.setdefault("hotkeys", dict(DEFAULT_HOTKEYS))
 
         # When no settings file existed yet, the defaults built above are a
         # separate dict — re-attach them to the store so the very first
@@ -339,6 +344,8 @@ class ControlPanel(QWidget):
         row.addWidget(bench_btn)
         row.addStretch(1)
         layout.addLayout(row)
+        self._hotkeys_group = HotkeysGroup(self)  # §3.2/§3.7: 设置 → 识别
+        layout.addWidget(self._hotkeys_group)
         layout.addWidget(self._vad_tab, 1)
         return page
 
@@ -416,6 +423,10 @@ class ControlPanel(QWidget):
     def refresh_model_list(self):
         """Re-render the translation tab's model list (called from the tray)."""
         self._translation_tab.refresh_model_list()
+
+    def set_hotkey_combo(self, name: str, combo: str):
+        """Revert a hotkey binding after an OS-level conflict (shell path)."""
+        self._hotkeys_group.set_combo(name, combo)
 
     def set_asr_language(self, code: str):
         """Update the ASR language setting and sync the panel combo."""

@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (
 )
 
 from livetranslate.core.i18n import COMMON_LANG_CODES, LANGUAGES, t
-from livetranslate.ui.hotkeys import HotkeyManager
+from livetranslate.ui.hotkeys import DEFAULT_HOTKEYS, HotkeyManager
 from livetranslate.ui.icons import create_app_icon
 
 log = logging.getLogger("LiveTranslate.Shell")
@@ -397,13 +397,37 @@ def build_tray_shell(
     quit_action = QAction(t("quit"))
 
     hotkeys = HotkeyManager()
+    _active_hotkeys = [dict(DEFAULT_HOTKEYS)]
 
-    def _register_hotkeys():
-        # Ctrl+Alt+P pause/resume, H overlay, S subtitle window, C clear
-        hotkeys.register("pause", "Ctrl+Alt+P")
-        hotkeys.register("overlay", "Ctrl+Alt+H")
-        hotkeys.register("subtitle", "Ctrl+Alt+S")
-        hotkeys.register("clear", "Ctrl+Alt+C")
+    def _apply_hotkeys(combos: dict, interactive: bool = False) -> None:
+        # Re-register from scratch. OS conflicts revert to the last-good
+        # combo; user-initiated changes surface the §3.6 conflict copy.
+        for name in list(hotkeys._combos):
+            hotkeys.unregister(name)
+        applied: dict[str, str] = {}
+        failed: list[str] = []
+        for name in DEFAULT_HOTKEYS:
+            combo = combos.get(name, DEFAULT_HOTKEYS[name])
+            status = hotkeys.register(name, combo)
+            if status.ok:
+                applied[name] = combo
+            else:
+                failed.append(name)
+                fallback = _active_hotkeys[0].get(name, DEFAULT_HOTKEYS[name])
+                hotkeys.register(name, fallback)
+                applied[name] = fallback
+        _active_hotkeys[0] = applied
+        if failed:
+            if interactive:
+                name = failed[0]
+                tray.showMessage(
+                    "LiveTranslate",
+                    t("err_hotkey_conflict").format(combo=combos.get(name, "")),
+                    QSystemTrayIcon.MessageIcon.Warning,
+                    6000,
+                )
+                panel.set_hotkey_combo(name, applied[name])
+            log.warning(f"Hotkey registration failed for {failed} — kept fallbacks")
 
     def _on_hotkey(name):
         if name == "pause":
@@ -416,7 +440,10 @@ def build_tray_shell(
             overlay.clear()
 
     hotkeys.triggered.connect(_on_hotkey)
-    QTimer.singleShot(500, _register_hotkeys)
+    panel.hotkeys_changed.connect(lambda c: _apply_hotkeys(c, interactive=True))
+    QTimer.singleShot(
+        500, lambda: _apply_hotkeys(panel.get_settings().get("hotkeys") or dict(DEFAULT_HOTKEYS))
+    )
 
     def on_quit():
         hotkeys.stop()

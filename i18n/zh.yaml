@@ -456,3 +456,12 @@ err_blackhole: "此版本的 macOS 需要安装免费的 BlackHole 虚拟声卡�
 err_update_failed: "更新未完成，已恢复到上一版本。可以稍后再试，或查看日志了解原因。"
 mem_long_run_hint: "已运行 {hours} 小时，内存占用偏高，方便时可重启应用。"
 single_instance_msg: "LiveTranslate 已在运行。已为你打开主窗口。"
+
+# 热键（识别页 §3.2/§3.7）
+group_hotkeys: "全局热键"
+hotkey_pause: "暂停 / 继续"
+hotkey_overlay: "显示 / 隐藏悬浮窗"
+hotkey_subtitle: "显示 / 隐藏字幕窗"
+hotkey_clear: "清空字幕"
+hotkey_capture_hint: "按下新组合键…（Esc 取消）"
+hotkey_duplicate: "该组合已分配给「{action}」，请换一个组合。"
