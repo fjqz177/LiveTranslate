@@ -82,10 +82,20 @@ def _load_anime_whisper(config: dict):
     return AnimeWhisperEngine(device=worker_device, hub=config.get("hub", "ms"))
 
 
+def _load_sensevoice_onnx(config: dict):
+    from livetranslate.asr.engines.sensevoice_onnx import SenseVoiceOnnxEngine
+
+    return SenseVoiceOnnxEngine(
+        model_path=config.get("onnx_model_path"),
+        pad_seconds=config.get("pad_seconds"),
+    )
+
+
 _ENGINE_FACTORIES = {
     "whisper": _load_whisper,
     "funasr": _load_funasr,
     "anime-whisper": _load_anime_whisper,
+    "sensevoice-onnx": _load_sensevoice_onnx,
 }
 
 

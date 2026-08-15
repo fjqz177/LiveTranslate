@@ -583,6 +583,11 @@ class LiveTranslateApp:
             if torch is not None and torch.cuda.is_available():
                 gpu_alloc_mb = torch.cuda.memory_allocated() / 1024 / 1024
                 gpu_reserved_mb = torch.cuda.memory_reserved() / 1024 / 1024
+            elif torch is not None and hasattr(torch, "mps") and torch.backends.mps.is_available():
+                # Apple Silicon: MPS has no reserved/allocated split — report
+                # the driver allocation as "reserved" and the active as "alloc".
+                gpu_alloc_mb = torch.mps.current_allocated_memory() / 1024 / 1024
+                gpu_reserved_mb = torch.mps.driver_allocated_memory() / 1024 / 1024
         except Exception:
             pass
         msgs = self._overlay.message_count() if self._overlay else 0
@@ -618,6 +623,8 @@ class LiveTranslateApp:
         try:
             if torch is not None and torch.cuda.is_available():
                 torch.cuda.empty_cache()
+            elif torch is not None and hasattr(torch, "mps") and torch.backends.mps.is_available():
+                torch.mps.empty_cache()
         except Exception:
             pass
 

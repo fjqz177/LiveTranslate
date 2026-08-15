@@ -133,6 +133,7 @@ def test_factory_registry_covers_expected_engines():
         "whisper",
         "funasr",
         "anime-whisper",
+        "sensevoice-onnx",
     }
 
 

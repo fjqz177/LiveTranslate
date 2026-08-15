@@ -1,0 +1,51 @@
+"""Engine availability: which extras/artifacts are present.
+
+The panel uses engine_status() to render each ENGINE_REGISTRY entry:
+available (deps + model artifact present), needs-extras, or
+needs-model. Frozen builds get the same signal through the artifact
+checks; the actual installation UX (uv extras in dev, engine packs in
+Phase 7) keys off these statuses.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+from typing import Literal
+
+from livetranslate.core.paths import models_dir
+
+EngineStatus = Literal["available", "needs-extras", "needs-model", "unsupported"]
+
+
+def extras_installed(module_names: tuple[str, ...]) -> bool:
+    """True when every module can be imported (extras presence probe)."""
+    return all(importlib.util.find_spec(name) is not None for name in module_names)
+
+
+def sensevoice_onnx_model_present() -> bool:
+    path = models_dir() / "sensevoice" / "sensevoice-small.onnx"
+    return path.is_file()
+
+
+def engine_status(engine_id: str, platform: str) -> EngineStatus:
+    """Availability of one ENGINE_REGISTRY entry on this machine."""
+    from livetranslate.asr.registry import ENGINE_REGISTRY
+
+    spec = ENGINE_REGISTRY.get(engine_id)
+    if spec is None:
+        raise KeyError(f"unknown engine id: {engine_id}")
+    if platform not in spec.platforms:
+        return "unsupported"
+    probe_map = {
+        "engine-whisper": ("faster_whisper",),
+        "engine-funasr": ("funasr",),
+        "engine-mlx": ("mlx_whisper",),
+        "engine-nano": ("llama_cpp",),
+        "engine-sensevoice-onnx": ("torchaudio",),
+    }
+    for extra in spec.extras:
+        if not extras_installed(probe_map.get(extra, (extra,))):
+            return "needs-extras"
+    if engine_id == "sensevoice-onnx" and not sensevoice_onnx_model_present():
+        return "needs-model"
+    return "available"
