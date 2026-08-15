@@ -109,12 +109,14 @@ def setup_logging():
     _logger = logging.getLogger("LiveTranslate")
 
     def _excepthook(exc_type, exc_value, exc_tb):
+        UNCAUGHT_ERRORS.append(f"{exc_type.__name__}: {exc_value}")
         _logger.critical("Uncaught exception", exc_info=(exc_type, exc_value, exc_tb))
         sys.__excepthook__(exc_type, exc_value, exc_tb)
 
     sys.excepthook = _excepthook
 
     def _thread_excepthook(args):
+        UNCAUGHT_ERRORS.append(f"{args.exc_type.__name__}: {args.exc_value}")
         _logger.critical(
             f"Uncaught exception in thread {args.thread}",
             exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
@@ -126,6 +128,9 @@ def setup_logging():
 
 
 log = logging.getLogger("LiveTranslate")
+
+# Uncaught thread exceptions land here too (smoke mode fails on them).
+UNCAUGHT_ERRORS: list[str] = []
 
 
 def load_config():
@@ -206,6 +211,7 @@ class LiveTranslateApp:
 
         self._recent_errors: deque[str] = deque(maxlen=3)
         self._pipeline.set_error_reporter(self._recent_errors.append)
+        self._smoke = "--smoke" in sys.argv
 
         # Memory diagnostic state
         import psutil
@@ -330,23 +336,33 @@ class LiveTranslateApp:
         timeout = 10
         if self._panel:
             timeout = self._panel.get_settings().get("timeout", 10)
-        translator = Translator(
-            api_base=model_config["api_base"],
-            api_key=model_config["api_key"],
-            model=model_config["model"],
-            target_language=self._pipeline.target_language,
-            max_tokens=self._config["translation"]["max_tokens"],
-            temperature=self._config["translation"]["temperature"],
-            streaming=model_config.get("streaming", True),
-            system_prompt=prompt,
-            proxy=model_config.get("proxy", "none"),
-            no_system_role=model_config.get("no_system_role", False),
-            no_think=model_config.get("no_think", True),
-            json_response=model_config.get("json_response", False),
-            timeout=timeout,
-            overrides=model_config.get("overrides"),
-            extra_body=model_config.get("extra_body"),
-        )
+        try:
+            translator = Translator(
+                api_base=model_config["api_base"],
+                api_key=model_config["api_key"],
+                model=model_config["model"],
+                target_language=self._pipeline.target_language,
+                max_tokens=self._config["translation"]["max_tokens"],
+                temperature=self._config["translation"]["temperature"],
+                streaming=model_config.get("streaming", True),
+                system_prompt=prompt,
+                proxy=model_config.get("proxy", "none"),
+                no_system_role=model_config.get("no_system_role", False),
+                no_think=model_config.get("no_think", True),
+                json_response=model_config.get("json_response", False),
+                timeout=timeout,
+                overrides=model_config.get("overrides"),
+                extra_body=model_config.get("extra_body"),
+            )
+        except Exception as e:
+            # Degrade instead of crashing (e.g. the shipped default model has
+            # no API key until the wizard fills it in): keep the previous
+            # translator and surface the copy in the banner.
+            log.warning(f"Translator init failed for {model_config.get('name')}: {e}")
+            self._recent_errors.append(t("err_401") if "401" in str(e) else str(e))
+            if self._overlay:
+                self._overlay.show_error(str(e))
+            return
         context_turns = model_config.get(
             "context_turns", self._config["translation"].get("context_window", 0)
         )
@@ -465,7 +481,7 @@ class LiveTranslateApp:
         if not cached:
             missing = get_missing_models(engine_type, cache_model_key, hub)
             missing = [m for m in missing if m["type"] != "silero-vad"]
-            if missing:
+            if missing and not self._smoke:
                 dlg = ModelDownloadDialog(missing, hub=hub, proxy=download_proxy, parent=parent)
                 if dlg.exec() != QDialog.DialogCode.Accepted:
                     log.info(f"Download cancelled/failed: {engine_type}")
@@ -702,6 +718,11 @@ class LiveTranslateApp:
 
 
 def main():
+    # CI/frozen-build smoke mode (L4 打包冒烟, §7.4): the real startup path
+    # runs offscreen with a fresh portable dir (env set in __main__), skips
+    # interactive dialogs and quits automatically. Never shown to users.
+    _SMOKE = "--smoke" in sys.argv
+
     setup_logging()
     log.info("LiveTranslate starting...")
     config = load_config()
@@ -751,7 +772,8 @@ def main():
 
     # First launch: business wizard (languages + translation) -> download
     # stage (hub/proxy are technical defaults, advanced collapsible).
-    if not SETTINGS_FILE.exists():
+    # Smoke mode (CI) skips every interactive dialog.
+    if not SETTINGS_FILE.exists() and not _SMOKE:
         from livetranslate.ui.wizard import BusinessWizardDialog
 
         business = BusinessWizardDialog()
@@ -785,7 +807,7 @@ def main():
             ),
             saved.get("hub", "ms"),
         )
-        if missing:
+        if missing and not _SMOKE:
             log.info(f"Missing models: {[m['name'] for m in missing]}")
             dlg = ModelDownloadDialog(
                 missing,
@@ -863,14 +885,33 @@ def main():
 
     tray.show()
 
-    QTimer.singleShot(500, shell.on_start)
+    # Smoke mode proves the full UI composition path but skips capture
+    # start: the pipeline would trigger multi-GB model downloads.
+    if not _SMOKE:
+        QTimer.singleShot(500, shell.on_start)
 
     signal.signal(signal.SIGINT, lambda *_: shell.on_quit())
     timer = QTimer()
     timer.timeout.connect(lambda: None)
     timer.start(200)
 
-    sys.exit(app.exec())
+    # L4 packaging smoke (CI): full startup path proven, then clean exit.
+    if _SMOKE:
+        log.info("Smoke mode: auto-quit in 10s")
+        QTimer.singleShot(10000, shell.on_quit)
+
+    exit_code = app.exec()
+    # Detach the Qt log handler before teardown: emitting into a destroyed
+    # LogWindow raises from the logging machinery during interpreter exit.
+    logging.getLogger().removeHandler(log_handler)
+    if _SMOKE:
+        if UNCAUGHT_ERRORS:
+            log.error(f"Smoke failed: {len(UNCAUGHT_ERRORS)} uncaught error(s)")
+            for err in UNCAUGHT_ERRORS:
+                log.error(f"  - {err}")
+            sys.exit(1)
+        log.info("Smoke OK: startup path clean")
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":

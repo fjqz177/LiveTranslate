@@ -4,9 +4,21 @@ apply_cache_env() must run before torch (TORCH_HOME resolution), and on
 Windows torch must be imported before PyQt6 to avoid the c10.dll conflict
 (pytorch#166628). The torch-before-Qt constraint is Windows-only; keep it
 platform-gated so non-Windows starts clean.
+
+The console script ([project.scripts]) points here too, so smoke-mode
+environment setup runs for both 'uv run livetranslate' and 'python -m
+livetranslate'.
 """
 
+import os
 import sys
+import tempfile
+
+# Smoke mode (CI L4 packaging checks): isolate all data in a temp dir and
+# run headless. Must run BEFORE paths.py computes CONFIG_DIR (import-time).
+if "--smoke" in sys.argv:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    os.environ["LIVETRANSLATE_PORTABLE_DIR"] = tempfile.mkdtemp(prefix="livetranslate-smoke-")
 
 from livetranslate.modeling.manager import apply_cache_env
 
@@ -14,9 +26,19 @@ from livetranslate.modeling.manager import apply_cache_env
 apply_cache_env()
 
 if sys.platform == "win32":
-    import torch  # noqa: F401  # must precede PyQt6 on Windows
+    # torch must precede PyQt6 on Windows when installed (DLL order); frozen
+    # base builds ship engines as packs (ADR-006), so torch is optional.
+    try:
+        import torch
+    except ImportError:
+        torch = None
 
-from livetranslate.app import main
+from livetranslate.app import main as _app_main
+
+
+def main() -> None:
+    _app_main()
+
 
 if __name__ == "__main__":
     main()

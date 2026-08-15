@@ -42,6 +42,17 @@ datas += collect_data_files("pysbd")
 # Model hubs are runtime-imported for downloads; make the import explicit.
 hiddenimports += ["modelscope", "huggingface_hub"]
 
+# Silero VAD ONNX (torch-free runtime): silero-vad is a dev-only package
+# (it pulls torch), so bundle its model export instead of the package.
+# The scorer resolves _MEIPASS/models/vad/silero_vad.onnx in frozen mode.
+import importlib.util as _ilu
+
+_sv_spec = _ilu.find_spec("silero_vad")
+if _sv_spec and _sv_spec.submodule_search_locations:
+    _sv_onnx = Path(_sv_spec.submodule_search_locations[0]) / "data" / "silero_vad.onnx"
+    if _sv_onnx.exists():
+        datas.append((str(_sv_onnx), "models/vad"))
+
 a = Analysis(
     [str(ROOT / "src" / "livetranslate" / "__main__.py")],
     pathex=[str(ROOT / "src")],

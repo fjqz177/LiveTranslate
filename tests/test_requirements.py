@@ -104,7 +104,7 @@ def test_readmes_do_not_describe_the_removed_editdistance_workaround(readme: str
 def test_project_is_installable_with_a_console_script():
     text = _pyproject()
     assert "[project.scripts]" in text
-    assert 'livetranslate = "livetranslate.app:main"' in text
+    assert 'livetranslate = "livetranslate.__main__:main"' in text
     assert "[build-system]" in text
     assert "hatchling" in text
     assert "package = true" in text

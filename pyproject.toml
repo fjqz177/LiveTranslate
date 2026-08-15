@@ -87,7 +87,7 @@ engine-whispercpp = []
 engine-nano = []
 
 [project.scripts]
-livetranslate = "livetranslate.app:main"
+livetranslate = "livetranslate.__main__:main"
 
 [dependency-groups]
 dev = ["ruff>=0.9.0", "pytest>=8.0.0", "pytest-qt>=4.0", "mypy>=1.15", "pre-commit>=4.0", "onnx>=1.16", "silero-vad>=5.0,<7", "pillow>=10.0", "pyinstaller>=6.0"]

@@ -42,6 +42,10 @@ def _exe_dir() -> Path:
 
 
 def _portable_anchor() -> Path | None:
+    # Explicit data-root override (CI smoke runs); highest priority.
+    env_dir = os.environ.get("LIVETRANSLATE_PORTABLE_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir)
     env = os.environ.get("LIVETRANSLATE_PORTABLE", "").strip().lower()
     if env in ("1", "true", "yes", "on"):
         return _exe_dir()
@@ -67,9 +71,12 @@ def models_dir() -> Path:
     """
     if _PORTABLE is not None:
         return _PORTABLE / "models"
-    legacy = PROJECT_ROOT / "models"
-    if legacy.exists():
-        return legacy
+    # The legacy repo-root models/ fallback is a dev-migration rule; frozen
+    # installs must never write models into the bundle (_MEIPASS).
+    if not getattr(sys, "frozen", False):
+        legacy = PROJECT_ROOT / "models"
+        if legacy.exists():
+            return legacy
     return DATA_DIR / "models"
 
 

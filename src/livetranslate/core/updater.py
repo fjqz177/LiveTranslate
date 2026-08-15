@@ -213,6 +213,7 @@ def fetch_and_check(
     current_version: str,
     channel: str = "stable",
     timeout: float = 10.0,
+    tag: str | None = None,
 ) -> UpdateCheckResult:
     """Full cycle over HTTP: manifest + detached signature, verify, compare."""
     try:
@@ -226,7 +227,7 @@ def fetch_and_check(
             return UpdateCheckResult(kind="error", detail="signature not published")
         sig_resp.raise_for_status()
         manifest = verify_manifest(manifest_resp.content, sig_resp.text.strip(), public_key_hex)
-        info = check_for_update(manifest, current_version, channel)
+        info = check_for_update(manifest, current_version, channel, tag=tag)
         if info is None:
             return UpdateCheckResult(kind="uptodate")
         return UpdateCheckResult(kind="new", info=info)

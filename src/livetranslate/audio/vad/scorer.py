@@ -15,6 +15,7 @@ onnxruntime, so the base install needs no GPU framework.
 from __future__ import annotations
 
 import logging
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -28,7 +29,8 @@ def default_onnx_path() -> Path:
     """Locate the Silero VAD ONNX model.
 
     Preference order: the silero-vad pip package's bundled export (dev),
-    then the per-user model cache (frozen installs download it there).
+    the frozen bundle's copy (spec collects it into models/vad), then the
+    per-user model cache.
     """
     try:
         import silero_vad  # heavy import only when present
@@ -38,6 +40,10 @@ def default_onnx_path() -> Path:
             return bundled
     except ImportError:
         pass
+    if getattr(sys, "frozen", False):
+        bundled = Path(getattr(sys, "_MEIPASS", "")) / "models" / "vad" / "silero_vad.onnx"
+        if bundled.exists():
+            return bundled
     return models_dir() / "vad" / "silero_vad.onnx"
 
 

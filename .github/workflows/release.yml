@@ -1,41 +1,126 @@
-name: Build portable release
+name: Release
+
+# Plan §5.3: tag push (v*) or manual dispatch builds the three-platform
+# matrix, smokes every frozen bundle (offscreen --smoke), assembles + signs
+# latest.json and publishes a GitHub Release.
+#
+# Honest annotations:
+# - Real Windows/macOS signing needs the cert Secrets (WINDOWS_CERT_PFX /
+#   APPLE_SIGN_IDENTITY / APPLE_API_KEY_*). Without them artifacts are
+#   unsigned (CI smoke still runs) — releases must set them.
+# - macOS notarization + Sparkle runtime integration are secrets-gated /
+#   deferred (see 重做执行计划.md Phase 7 checklist).
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ["v*"]
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version label for the zip (optional, e.g. v1.0.0)'
-        required: false
-        default: ''
 
 permissions:
   contents: write
 
 jobs:
   build:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, platform: win32 }
+          - { os: macos-14, platform: darwin-arm64 }
+          - { os: ubuntu-22.04, platform: linux-x86_64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ github.ref_name }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v4
 
-      - name: Build portable zip
-        shell: pwsh
-        run: |
-          $version = "${{ github.event.inputs.version }}"
-          if (-not $version -and "${{ github.ref_type }}" -eq "tag") { $version = "${{ github.ref_name }}" }
-          if ($version) { ./build_release.ps1 -Version $version } else { ./build_release.ps1 }
-
-      - name: Upload workflow artifact
-        uses: actions/upload-artifact@v7
+      - uses: astral-sh/setup-uv@v5
         with:
-          name: LiveTranslate-portable
-          path: release/*.zip
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
 
-      - name: Attach to GitHub Release
-        if: github.ref_type == 'tag'
+      # Base deps only: the spec excludes engine extras (ADR-006 — engine
+      # packs ship separately), so the frozen build never needs torch.
+      - name: Sync (base only)
+        run: uv sync --locked --group dev
+
+      - name: Build onedir
+        run: uv run pyinstaller packaging/livetranslate.spec --noconfirm
+
+      - name: Frozen smoke (offscreen, auto-quit)
+        shell: bash
+        run: |
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            ./dist/LiveTranslate/LiveTranslate.exe --smoke
+          else
+            ./dist/LiveTranslate/LiveTranslate --smoke
+          fi
+
+      - name: Windows extras (sidecar + portable zip + Inno)
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          uv run pyinstaller packaging/sidecar.spec --noconfirm
+          uv run python scripts/build_portable.py --version "${VERSION#v}"
+          choco install innosetup -y --no-progress
+          iscc //DMyAppVersion="${VERSION#v}" packaging/installer.iss
+
+      - name: macOS DMG (codesign/notarize secrets-gated)
+        if: matrix.os == 'macos-14'
+        run: bash scripts/package_macos.sh
+
+      - name: Linux AppImage + deb/rpm
+        if: matrix.os == 'ubuntu-22.04'
+        run: bash scripts/package_linux.sh
+
+      - name: SHA256 sums
+        shell: bash
+        run: |
+          cd dist
+          find . -maxdepth 1 -type f ! -name '*.sha256' -print0 | xargs -0 shasum -a 256 > SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.platform }}
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/*.dmg
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.rpm
+            dist/SHA256SUMS.txt
+
+  update-manifest:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-all
+          merge-multiple: true
+
+      - name: Assemble latest.json
+        run: |
+          V="${VERSION#v}"
+          uv run python scripts/build_latest_json.py             --version "$V" --channel stable             --base-url "https://github.com/fjqz177/LiveTranslate/releases/download/${VERSION}"             --artifact "dist-all/LiveTranslate-$V-setup.exe:win32"             --artifact "dist-all/LiveTranslate-portable-$V.zip:win32-portable"             --artifact "dist-all/LiveTranslate-$V-macos.dmg:darwin-arm64"             --artifact "dist-all/LiveTranslate-$V-x86_64.AppImage:linux-x86_64"             --out dist-all/latest.json
+
+      - name: Sign manifest (Ed25519, §4.9)
+        env:
+          UPDATE_ED25519_PRIVATE_KEY: ${{ secrets.UPDATE_ED25519_PRIVATE_KEY }}
+        run: |
+          uv run python scripts/sign_release.py sign dist-all/latest.json
+          uv run python scripts/sign_release.py verify dist-all/latest.json dist-all/latest.json.sig
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: release/*.zip
+          files: |
+            dist-all/**
+

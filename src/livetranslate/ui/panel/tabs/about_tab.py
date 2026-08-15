@@ -144,7 +144,13 @@ class AboutTab(TabBase):
         self._check_btn.setText(t("checking_update"))
 
         def _run() -> None:
-            result = fetch_and_check(UPDATE_MANIFEST_URL, public_key, app_version(), channel)
+            from livetranslate.core.paths import is_portable
+            from livetranslate.core.updater import platform_tag
+
+            tag = platform_tag() + ("-portable" if is_portable() else "")
+            result = fetch_and_check(
+                UPDATE_MANIFEST_URL, public_key, app_version(), channel, tag=tag
+            )
             payload: object = result.info if result.kind == "new" and result.info else result.detail
             self.update_result.emit(result.kind, payload)
 

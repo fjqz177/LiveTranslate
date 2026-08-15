@@ -8,7 +8,9 @@
 ; Honest annotation: compiled in CI — not built on this dev machine.
 
 #define MyAppName "LiveTranslate"
-#define MyAppVersion "0.1.0"
+#ifndef MyAppVersion
+  #define MyAppVersion GetEnv("VERSION")
+#endif
 #define MyAppExeName "LiveTranslate.exe"
 
 [Setup]
