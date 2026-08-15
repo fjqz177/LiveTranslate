@@ -6,30 +6,44 @@ on:
 
 jobs:
   check:
-    runs-on: windows-latest
+    # Phase 0 skeleton: Windows runs the full gate; macOS/Linux legs are
+    # lockfile + lint only for now. They unlock progressively once platform
+    # dependencies are split (Phase 1-2): sync/pytest fail on non-Windows
+    # because PyAudioWPatch ships Windows-only wheels.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, platform: win32 }
+          - { os: macos-latest, platform: darwin-arm64 }
+          - { os: ubuntu-22.04, platform: linux }
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v5
         with:
+          enable-cache: true
           cache-dependency-glob: "uv.lock"
 
       - name: Lockfile is current
         run: uv lock --check
 
-      # Tests import the app modules (translator needs openai/httpx), so a real
-      # sync is required. CPU torch is ~200MB versus ~2.5GB for cu126; every uv
-      # command below passes the CPU index so the lockfile isn't re-resolved
+      - name: Lint (all platforms)
+        run: uvx ruff check .
+
+      # Full check (sync + tests) is Windows-gated until Phase 2 splits the
+      # platform backends; CPU torch is ~200MB vs ~2.5GB for cu126, and every
+      # uv command below passes the CPU index so the lockfile isn't re-resolved
       # back to cu126.
       - name: Sync environment (CPU torch variant)
+        if: matrix.os == 'windows-latest'
         run: uv sync --index "pytorch=https://download.pytorch.org/whl/cpu"
 
-      - name: Lint
-        run: uv run --index "pytorch=https://download.pytorch.org/whl/cpu" ruff check .
-
       - name: Tests
+        if: matrix.os == 'windows-latest'
         run: uv run --index "pytorch=https://download.pytorch.org/whl/cpu" pytest tests/
 
   smoke-cpu:
@@ -38,10 +52,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v5
 
       - name: Sync with CPU PyTorch variant
         run: uv sync --index "pytorch=https://download.pytorch.org/whl/cpu"

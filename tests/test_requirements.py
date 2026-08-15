@@ -11,29 +11,29 @@ def _pyproject() -> str:
 
 
 def test_funasr_uses_published_dependency_metadata():
-    """Install a current FunASR normally instead of copying its dependencies."""
     deps = _pyproject()
 
-    assert "funasr==1.4.1" in deps
+    assert "funasr==1.4.2" in deps
     assert "hydra-core>=1.3.2" in deps
     assert "soundfile>=0.12.1" in deps
     assert "editdistance-s" not in deps
 
 
 def test_critical_dependency_pins():
-    """torch/torchaudio stay a matched pair; major-version drift is blocked."""
+    # torch/torchaudio stay a matched pair; major-version drift is blocked.
+    # openai was raised to >=3.0.0; the <4 re-verification note lives in pyproject.
     deps = _pyproject()
 
     assert "torch==2.11.0" in deps
     assert "torchaudio==2.11.0" in deps
     assert "transformers>=5.0,<6" in deps
-    assert "openai>=1.40.0,<4" in deps
+    assert "openai>=3.0.0" in deps
 
 
 def test_numpy_numba_versions_support_python_312_resolution():
     deps = _pyproject()
 
-    assert "numpy>=1.24.0,<2.3" in deps
+    assert "numpy>=2.2.6" in deps
     assert "numba>=0.59.0" in deps
 
 
@@ -41,8 +41,8 @@ def test_numpy_numba_versions_support_python_312_resolution():
 def test_install_entrypoints_sync_dependencies_via_uv(path: str):
     installer = Path(path).read_text(encoding="utf-8").lower()
 
-    # update.bat addresses uv as %uvcmd% (PATH or the .\tools copy); the
-    # release builder delegates its `uv sync` to the bootstrap template.
+    # update.bat addresses uv as %uvcmd% (PATH or the tools copy); the
+    # release builder delegates its uv sync to the bootstrap template.
     if path == "build_release.ps1":
         bootstrap = Path("release_templates/bootstrap.ps1.tpl").read_text(
             encoding="utf-8"

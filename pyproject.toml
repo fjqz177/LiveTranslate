@@ -118,3 +118,7 @@ ignore = ["E501"]
 # Tests import modules from the project root (e.g. `import translator`).
 pythonpath = ["."]
 testpaths = ["tests"]
+markers = [
+    "platform: OS-specific integration tests (real OS only, skipped elsewhere)",
+    "engine: tests requiring optional ASR engine extras",
+]
