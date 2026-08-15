@@ -51,3 +51,15 @@ def test_idle_empty_guide_text(qapp):
     assert not overlay._empty_guide.isHidden()
     assert overlay._empty_guide.text() == t("empty_guide_idle")
     overlay.close()
+
+
+def test_info_banner_uses_neutral_copy(qapp):
+    assert qapp is not None
+    overlay = SubtitleOverlay({})
+    overlay.show_info(t("err_gnome_tray"))
+    qapp.processEvents()
+    banner = overlay._error_banner
+    assert not banner.isHidden()
+    assert banner._label.text() == t("err_gnome_tray")
+    banner._auto_hide.stop()
+    overlay.close()

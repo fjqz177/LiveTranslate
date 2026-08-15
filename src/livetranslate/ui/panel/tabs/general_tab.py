@@ -107,6 +107,21 @@ class GeneralTab(TabBase):
         io_row.addStretch(1)
         layout.addWidget(io_group)
 
+        # §3.7: live capability degradations, same copy as the diagnostics
+        # cards — never fail silently.
+        from livetranslate.ui.platform_notes import platform_notes
+
+        notes = platform_notes()
+        if notes:
+            notes_group = QGroupBox(t("platform_notes_title"))
+            notes_layout = QVBoxLayout(notes_group)
+            for key in notes:
+                note_label = QLabel("• " + t(key))
+                note_label.setWordWrap(True)
+                note_label.setObjectName("hintLabel")
+                notes_layout.addWidget(note_label)
+            layout.addWidget(notes_group)
+
         layout.addStretch(1)
 
     def collect(self):

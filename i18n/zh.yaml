@@ -476,3 +476,10 @@ diag_api_base: "API 地址"
 diag_proxy_mode: "代理"
 diag_recent_errors: "最近错误"
 diag_none: "无"
+
+# 平台降级提示（§3.7）
+platform_notes_title: "平台提示"
+note_wayland_positioning: "当前桌面（Wayland）无法保存窗口位置，位置记忆已自动禁用。"
+diag_tray: "系统托盘"
+diag_yes: "可用"
+diag_no: "不可用"

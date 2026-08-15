@@ -58,3 +58,23 @@ def test_network_card_shows_recent_errors(qapp):
     labels = [label.text() for label in network.findChildren(QLabel)]
     assert any("err_401 copy" in text for text in labels)
     dlg.close()
+
+
+def test_platform_card_reports_tray_unavailable(qapp, monkeypatch):
+    from PyQt6.QtWidgets import QGroupBox, QLabel, QSystemTrayIcon
+
+    from livetranslate.core.i18n import t
+
+    assert qapp is not None
+    monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: False))
+    dlg = DiagnosticsDialog(FakeApp())
+    view = dlg._view
+    cards = [
+        view._cards.itemAt(i).widget()
+        for i in range(view._cards.count())
+        if isinstance(view._cards.itemAt(i).widget(), QGroupBox)
+    ]
+    platform = next(c for c in cards if c.title() == t("diag_platform"))
+    labels = [label.text() for label in platform.findChildren(QLabel)]
+    assert t("diag_no") in labels
+    dlg.close()

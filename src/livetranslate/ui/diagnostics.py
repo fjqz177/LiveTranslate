@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
@@ -101,10 +102,12 @@ class DiagnosticsView(QWidget):
         audio = self._app._audio if hasattr(self._app, "_audio") else None
         mem_warning = getattr(self._app, "_last_memory_warning", None)
         mem_text = f"{mem_warning:.0f} MB" if mem_warning else t("diag_mem_none")
+        tray_ok = QSystemTrayIcon.isSystemTrayAvailable()
         rows = [
             (t("diag_os"), sys.platform),
             (t("diag_audio_backend"), audio.name if audio is not None else "unset"),
             (t("diag_wayland"), "yes" if "WAYLAND_DISPLAY" in os.environ else "no"),
+            (t("diag_tray"), t("diag_yes") if tray_ok else t("diag_no")),
             (t("diag_mem_status"), mem_text),
         ]
         self._add_rows(box, rows)

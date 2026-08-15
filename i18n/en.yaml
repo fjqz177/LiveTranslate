@@ -477,3 +477,10 @@ diag_api_base: "API base"
 diag_proxy_mode: "Proxy"
 diag_recent_errors: "Recent errors"
 diag_none: "None"
+
+# Platform degradation notes (§3.7)
+platform_notes_title: "Platform notes"
+note_wayland_positioning: "This Wayland desktop cannot save window positions; position memory is disabled automatically."
+diag_tray: "System tray"
+diag_yes: "Available"
+diag_no: "Unavailable"

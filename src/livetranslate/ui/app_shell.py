@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
 )
 
 from livetranslate.core.i18n import COMMON_LANG_CODES, LANGUAGES, t
+from livetranslate.platform.window import wayland_positioning_supported
 from livetranslate.ui.hotkeys import DEFAULT_HOTKEYS, HotkeyManager
 from livetranslate.ui.icons import create_app_icon
 
@@ -104,6 +105,8 @@ def build_tray_shell(
 
     # --- Subtitle window toggle ---
     def _save_overlay_pos():
+        if not wayland_positioning_supported():
+            return  # §3.7: Wayland ignores move(); nothing to persist
         pos = overlay.pos()
         size = overlay.size()
         panel.update_settings(
@@ -122,9 +125,10 @@ def build_tray_shell(
     def _save_subwin_state():
         sm = dict(panel.get_settings().get("subtitle_mode") or {})
         sm["enabled"] = subwin.isVisible()
-        pos = subwin.pos()
-        sm["window_x"] = pos.x()
-        sm["window_y"] = pos.y()
+        if wayland_positioning_supported():
+            pos = subwin.pos()
+            sm["window_x"] = pos.x()
+            sm["window_y"] = pos.y()
         panel.update_settings({"subtitle_mode": sm})
 
     _subwin_notified = [False]
@@ -502,6 +506,13 @@ def build_tray_shell(
             on_open_diagnostics()
 
     overlay.empty_guide_activated.connect(_on_guide_activated)
+
+    # §3.7 GNOME 无托盘: degrade loudly once (startup banner); the overlay
+    # buttons and hotkeys remain the fallback controls.
+    if not QSystemTrayIcon.isSystemTrayAvailable():
+        log.warning("No system tray available on this desktop")
+        QTimer.singleShot(3000, lambda: overlay.show_info(t("err_gnome_tray")))
+
     empty_state_timer = QTimer()
     empty_state_timer.setInterval(10000)
     empty_state_timer.timeout.connect(_refresh_empty_guide)

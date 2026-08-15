@@ -210,3 +210,18 @@ def test_reset_positions_button_emits_panel_signal(panel):
     reset = next(b for b in buttons if b.text() == t("btn_reset_positions"))
     reset.click()
     assert seen == [True]
+
+
+def test_platform_notes_shown_when_degraded(qapp, tmp_path, monkeypatch):
+    assert qapp is not None
+    monkeypatch.setattr(
+        "livetranslate.ui.platform_notes.platform_notes",
+        lambda: ["note_wayland_positioning"],
+    )
+    monkeypatch.setattr("livetranslate.ui.panel.panel.SETTINGS_FILE", tmp_path / "s.json")
+    p = ControlPanel(CONFIG)
+    from PyQt6.QtWidgets import QGroupBox
+
+    titles = [b.title() for b in p._general_tab.findChildren(QGroupBox)]
+    assert t("platform_notes_title") in titles
+    p.close()

@@ -1,4 +1,5 @@
 import os
+from typing import ClassVar
 
 import psutil
 from PyQt6.QtCore import (
@@ -779,13 +780,22 @@ class ErrorBanner(QWidget):
     diagnostics_clicked = pyqtSignal()
     dismissed = pyqtSignal()
 
+    # error: amber tint (§3.5.2 warning); info: neutral blue tint
+    _STYLES: ClassVar[dict[str, str]] = {
+        "error": (
+            "QWidget#errorBanner { background: rgba(90,70,20,220); border-radius: 4px; }"
+            "QLabel { background: transparent; }"
+        ),
+        "info": (
+            "QWidget#errorBanner { background: rgba(30,60,90,220); border-radius: 4px; }"
+            "QLabel { background: transparent; }"
+        ),
+    }
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("errorBanner")
-        self.setStyleSheet(
-            "QWidget#errorBanner { background: rgba(90,70,20,220); border-radius: 4px; }"
-            "QLabel { background: transparent; }"
-        )
+        self.setStyleSheet(self._STYLES["error"])
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 4, 6, 4)
         layout.setSpacing(6)
@@ -827,7 +837,8 @@ class ErrorBanner(QWidget):
 
         self.hide()
 
-    def show_text(self, text: str) -> None:
+    def show_text(self, text: str, kind: str = "error") -> None:
+        self.setStyleSheet(self._STYLES.get(kind, self._STYLES["error"]))
         self._label.setText(text)
         self.show()
         self._auto_hide.start()
@@ -858,6 +869,7 @@ class SubtitleOverlay(QWidget):
     position_changed = pyqtSignal()
     error_banner_signal = pyqtSignal(str)  # thread-safe banner update
     error_banner_clicked = pyqtSignal()
+    info_banner_signal = pyqtSignal(str)  # neutral notices (e.g. no tray)
     # Re-exported header checkbox toggles (tray menu subscribes to these
     # instead of reaching into the private DragHandle).
     click_through_toggled = pyqtSignal(bool)
@@ -958,6 +970,7 @@ class SubtitleOverlay(QWidget):
         self._error_banner.dismissed.connect(self._error_banner.hide)
         container_layout.addWidget(self._error_banner)
         self.error_banner_signal.connect(self._on_error_banner)
+        self.info_banner_signal.connect(self._on_info_banner)
 
         # Scroll area
         self._scroll = QScrollArea()
@@ -1283,9 +1296,17 @@ class SubtitleOverlay(QWidget):
         """Show a classified error in the banner (thread-safe entry)."""
         self.error_banner_signal.emit(text)
 
+    def show_info(self, text: str):
+        """Show a neutral notice in the banner (thread-safe entry)."""
+        self.info_banner_signal.emit(text)
+
     @pyqtSlot(str)
     def _on_error_banner(self, text: str):
         self._error_banner.show_text(text)
+
+    @pyqtSlot(str)
+    def _on_info_banner(self, text: str):
+        self._error_banner.show_text(text, kind="info")
 
     def update_streaming(self, msg_id, partial_text):
         self.update_streaming_signal.emit(msg_id, partial_text)
