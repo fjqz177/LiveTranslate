@@ -172,7 +172,8 @@ LiveTranslate/  (仓库根)
 
 ```python
 from pathlib import Path
-PROJECT_ROOT = Path(__file__).resolve().parents[2]   # livetranslate/core/paths.py → 仓库根
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]  # livetranslate/core/paths.py → 仓库根
 ```
 
 收拢现有 10 处位置耦合：
@@ -207,10 +208,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]   # livetranslate/core/paths.
 
 ```python
 """LiveTranslate - Phase 0 Prototype (entry shim)."""
+
 from livetranslate.modeling.manager import apply_cache_env
 
-apply_cache_env()                 # 必须在 import torch 之前
-import torch                      # noqa: F401  # 必须在 PyQt6 之前（DLL 冲突）
+apply_cache_env()  # 必须在 import torch 之前
+import torch  # noqa: F401  # 必须在 PyQt6 之前（DLL 冲突）
 
 from livetranslate.app import main
 
@@ -253,7 +255,7 @@ class AudioBackend(Protocol):
     def stop(self) -> None: ...
     def list_devices(self) -> list[DeviceInfo]: ...
     def switch_device(self, device_id) -> None: ...
-    def read_chunk(self) -> np.ndarray: ...   # float32, 16k mono
+    def read_chunk(self) -> np.ndarray: ...  # float32, 16k mono
 ```
 
 现状 `AudioCapture` 改名为 `WasmAudioBackend`（对外可保留 `AudioCapture = WasmAudioBackend` 别名避免涟漪改动）。Phase 1 落地时：`native/` 构建产物（DLL/pyd）→ `audio/tap_backend.py` 实现同一协议 → `pipeline.py` 注入。本方案 Phase 6 只做协议抽取与 `native/` 目录占位，不实现 C++。

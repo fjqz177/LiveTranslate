@@ -26,25 +26,19 @@ def _extra_body(translator):
 
 
 def test_deepseek_v4_uses_nested_thinking_toggle(monkeypatch):
-    translator = _make_translator(
-        monkeypatch, "https://example.com/v1", "deepseek-v4-pro"
-    )
+    translator = _make_translator(monkeypatch, "https://example.com/v1", "deepseek-v4-pro")
 
     assert _extra_body(translator) == {"thinking": {"type": "disabled"}}
 
 
 def test_official_deepseek_endpoint_supports_model_aliases(monkeypatch):
-    translator = _make_translator(
-        monkeypatch, "https://api.deepseek.com/v1", "production-alias"
-    )
+    translator = _make_translator(monkeypatch, "https://api.deepseek.com/v1", "production-alias")
 
     assert _extra_body(translator) == {"thinking": {"type": "disabled"}}
 
 
 def test_non_deepseek_models_keep_legacy_toggle(monkeypatch):
-    translator = _make_translator(
-        monkeypatch, "https://example.com/v1", "qwen3"
-    )
+    translator = _make_translator(monkeypatch, "https://example.com/v1", "qwen3")
 
     assert _extra_body(translator) == {"enable_thinking": False}
 
@@ -64,9 +58,7 @@ def test_explicit_extra_body_overrides_automatic_toggle(monkeypatch):
 
 
 def test_target_language_clone_preserves_thinking_control(monkeypatch):
-    translator = _make_translator(
-        monkeypatch, "https://api.deepseek.com", "deepseek-v4-pro"
-    )
+    translator = _make_translator(monkeypatch, "https://api.deepseek.com", "deepseek-v4-pro")
 
     clone = translator.with_target_language("ja")
 

@@ -2,8 +2,16 @@ import ctypes
 import os
 
 import psutil
-from livetranslate.core.i18n import t, LANGUAGES
-from PyQt6.QtCore import QPoint, QPropertyAnimation, QEasingCurve, QSize, Qt, QTimer, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import (
+    QEasingCurve,
+    QPoint,
+    QPropertyAnimation,
+    QSize,
+    Qt,
+    QTimer,
+    pyqtSignal,
+    pyqtSlot,
+)
 from PyQt6.QtGui import QCursor, QFont
 from PyQt6.QtWidgets import (
     QApplication,
@@ -22,6 +30,8 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from livetranslate.core.i18n import LANGUAGES, t
 
 _GWL_EXSTYLE = -20
 _WS_EX_TRANSPARENT = 0x20
@@ -61,9 +71,7 @@ class ChatMessage(QWidget):
 
         s = self._style
         self._header_label = QLabel(self._build_header_html(s))
-        self._header_label.setFont(
-            QFont(s["original_font_family"], s["original_font_size"])
-        )
+        self._header_label.setFont(QFont(s["original_font_family"], s["original_font_size"]))
         self._header_label.setTextFormat(Qt.TextFormat.RichText)
         self._header_label.setWordWrap(True)
         self._header_label.setStyleSheet("background: transparent;")
@@ -72,9 +80,7 @@ class ChatMessage(QWidget):
         self._trans_label = QLabel(
             f'<span style="color:#999; font-style:italic;">{t("translating")}</span>'
         )
-        self._trans_label.setFont(
-            QFont(s["translation_font_family"], s["translation_font_size"])
-        )
+        self._trans_label.setFont(QFont(s["translation_font_family"], s["translation_font_size"]))
         self._trans_label.setTextFormat(Qt.TextFormat.RichText)
         self._trans_label.setWordWrap(True)
         self._trans_label.setStyleSheet("background: transparent;")
@@ -143,12 +149,8 @@ class ChatMessage(QWidget):
     def apply_style(self, s: dict):
         self._style = dict(s)
         self._header_label.setText(self._build_header_html(s))
-        self._header_label.setFont(
-            QFont(s["original_font_family"], s["original_font_size"])
-        )
-        self._trans_label.setFont(
-            QFont(s["translation_font_family"], s["translation_font_size"])
-        )
+        self._header_label.setFont(QFont(s["original_font_family"], s["original_font_size"]))
+        self._trans_label.setFont(QFont(s["translation_font_family"], s["translation_font_size"]))
         if self._translated:
             if self._compact:
                 self._trans_label.setText(
@@ -190,10 +192,12 @@ class ChatMessage(QWidget):
             QApplication.clipboard().setText(f"{self._original}\n{self._translated}")
         elif action == clear_list:
             overlay = self.window()
-            if hasattr(overlay, '_on_clear'):
+            if hasattr(overlay, "_on_clear"):
                 overlay._on_clear()
         elif action in (export_orig, export_trans, export_both):
-            mode = {export_orig: "original", export_trans: "translation", export_both: "both"}[action]
+            mode = {export_orig: "original", export_trans: "translation", export_both: "both"}[
+                action
+            ]
             overlay = self.window()
             if hasattr(overlay, "export_messages"):
                 overlay.export_messages(mode, parent=self)
@@ -300,9 +304,7 @@ class MonitorBar(QWidget):
         self._cost_label = QLabel()
         self._cost_label.setFont(QFont("Consolas", 8))
         self._cost_label.setStyleSheet("color: #fa5; background: transparent;")
-        self._cost_label.setSizePolicy(
-            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
-        )
+        self._cost_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         layout.addWidget(self._cost_label, 0, Qt.AlignmentFlag.AlignRight)
 
         self._stats_label = QLabel()
@@ -311,9 +313,7 @@ class MonitorBar(QWidget):
         self._stats_label.setTextFormat(Qt.TextFormat.RichText)
         self._stats_label.setWordWrap(True)
         # Ignored horizontally: the label wraps instead of widening the window.
-        self._stats_label.setSizePolicy(
-            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
-        )
+        self._stats_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(self._stats_label)
 
         self._proc = psutil.Process(os.getpid())
@@ -413,11 +413,9 @@ class MonitorBar(QWidget):
         # Cost label: always rendered, even at 0, so its space is reserved and
         # it can never be pushed out by growing counters.
         from livetranslate.core.i18n import get_lang
+
         symbol = "¥" if get_lang() == "zh" else "$"
-        if self._cost > 0:
-            cost_text = f"{symbol}{self._fmt_cost(self._cost)}"
-        else:
-            cost_text = f"{symbol}0.0000"
+        cost_text = f"{symbol}{self._fmt_cost(self._cost)}" if self._cost > 0 else f"{symbol}0.0000"
         if cost_text != self._last_cost_text:
             self._last_cost_text = cost_text
             self._cost_label.setText(cost_text)
@@ -432,7 +430,7 @@ class MonitorBar(QWidget):
             f'<span style="color:#db8;">TL</span> {self._tl_count} '
             f'<span style="color:#c9c;">Tok</span> {tokens_str} '
             f'<span style="color:#666;">({self._fmt_count(self._prompt_tokens)}'
-            f'\u2191{self._fmt_count(self._completion_tokens)}\u2193)</span>'
+            f"\u2191{self._fmt_count(self._completion_tokens)}\u2193)</span>"
         )
         # Skip the per-second relayout when nothing changed
         if stats_text != self._last_stats_text:
@@ -453,8 +451,7 @@ class _DragArea(QWidget):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag_pos = (
-                event.globalPosition().toPoint()
-                - self.window().frameGeometry().topLeft()
+                event.globalPosition().toPoint() - self.window().frameGeometry().topLeft()
             )
 
     def mouseMoveEvent(self, event):
@@ -650,9 +647,7 @@ class DragHandle(QWidget):
         self._model_combo.setFixedHeight(18)
         self._model_combo.setFont(_combo_font)
         self._model_combo.setStyleSheet(_COMBO_CSS)
-        self._model_combo.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
-        )
+        self._model_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._model_combo.currentIndexChanged.connect(self.model_changed.emit)
         row2b.addWidget(self._model_combo, 3)
 
@@ -665,16 +660,12 @@ class DragHandle(QWidget):
         self._source_lang.setFixedHeight(18)
         self._source_lang.setFont(_combo_font)
         self._source_lang.setStyleSheet(_COMBO_CSS)
-        self._source_lang.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
-        )
+        self._source_lang.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         for code, native in LANGUAGES:
             label = t("asr_lang_auto") if code == "auto" else native
             self._source_lang.addItem(f"{code} - {label}", code)
         self._source_lang.currentIndexChanged.connect(
-            lambda idx: self.source_language_changed.emit(
-                self._source_lang.currentData() or "auto"
-            )
+            lambda idx: self.source_language_changed.emit(self._source_lang.currentData() or "auto")
         )
         row2b.addWidget(self._source_lang, 2)
 
@@ -687,17 +678,13 @@ class DragHandle(QWidget):
         self._target_lang.setFixedHeight(18)
         self._target_lang.setFont(_combo_font)
         self._target_lang.setStyleSheet(_COMBO_CSS)
-        self._target_lang.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
-        )
+        self._target_lang.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         for code, native in LANGUAGES:
             if code == "auto":
                 continue
             self._target_lang.addItem(f"{code} - {native}", code)
         self._target_lang.currentIndexChanged.connect(
-            lambda idx: self.target_language_changed.emit(
-                self._target_lang.currentData() or "zh"
-            )
+            lambda idx: self.target_language_changed.emit(self._target_lang.currentData() or "zh")
         )
         row2b.addWidget(self._target_lang, 2)
 
@@ -711,9 +698,9 @@ class DragHandle(QWidget):
         else:
             self.start_clicked.emit()
 
-    _PAUSED_CSS = _BTN_CSS.replace(
-        "rgba(255,255,255,20)", "rgba(220,180,60,50)"
-    ).replace("color: #aaa", "color: #ddb")
+    _PAUSED_CSS = _BTN_CSS.replace("rgba(255,255,255,20)", "rgba(220,180,60,50)").replace(
+        "color: #aaa", "color: #ddb"
+    )
 
     def set_target_language(self, lang: str):
         idx = self._target_lang.findData(lang)
@@ -773,7 +760,9 @@ class DragHandle(QWidget):
         self._subtitle_btn.setStyleSheet(
             _BTN_CSS.replace("rgba(255,255,255,20)", "rgba(80,180,80,40)").replace(
                 "rgba(255,255,255,40)", "rgba(80,180,80,80)"
-            ) if checked else _BTN_CSS
+            )
+            if checked
+            else _BTN_CSS
         )
 
 
@@ -979,9 +968,7 @@ class SubtitleOverlay(QWidget):
             hwnd = int(self.winId())
             style = ctypes.windll.user32.GetWindowLongW(hwnd, _GWL_EXSTYLE)
             if style & _WS_EX_TRANSPARENT:
-                ctypes.windll.user32.SetWindowLongW(
-                    hwnd, _GWL_EXSTYLE, style & ~_WS_EX_TRANSPARENT
-                )
+                ctypes.windll.user32.SetWindowLongW(hwnd, _GWL_EXSTYLE, style & ~_WS_EX_TRANSPARENT)
 
     def _check_click_through(self):
         if not self._click_through:
@@ -996,14 +983,10 @@ class SubtitleOverlay(QWidget):
 
         if in_header:
             if style & _WS_EX_TRANSPARENT:
-                ctypes.windll.user32.SetWindowLongW(
-                    hwnd, _GWL_EXSTYLE, style & ~_WS_EX_TRANSPARENT
-                )
+                ctypes.windll.user32.SetWindowLongW(hwnd, _GWL_EXSTYLE, style & ~_WS_EX_TRANSPARENT)
         else:
             if not (style & _WS_EX_TRANSPARENT):
-                ctypes.windll.user32.SetWindowLongW(
-                    hwnd, _GWL_EXSTYLE, style | _WS_EX_TRANSPARENT
-                )
+                ctypes.windll.user32.SetWindowLongW(hwnd, _GWL_EXSTYLE, style | _WS_EX_TRANSPARENT)
 
     def _on_mode_changed(self, mode: str):
         compact = mode == "compact"
@@ -1152,7 +1135,10 @@ class SubtitleOverlay(QWidget):
             return
 
         from datetime import datetime
-        suffix = {"original": "original", "translation": "translation", "both": "all"}.get(mode, "all")
+
+        suffix = {"original": "original", "translation": "translation", "both": "all"}.get(
+            mode, "all"
+        )
         default_name = f"livetrans_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{suffix}.txt"
         path, _ = QFileDialog.getSaveFileName(
             parent or self,
@@ -1204,9 +1190,7 @@ class SubtitleOverlay(QWidget):
         self.update_monitor_signal.emit(rms, vad_conf, mic_rms)
 
     def update_stats(self, asr_count, tl_count, prompt_tokens, completion_tokens, cost=0.0):
-        self.update_stats_signal.emit(
-            asr_count, tl_count, prompt_tokens, completion_tokens, cost
-        )
+        self.update_stats_signal.emit(asr_count, tl_count, prompt_tokens, completion_tokens, cost)
 
     def update_asr_device(self, device: str):
         self.update_asr_device_signal.emit(device)

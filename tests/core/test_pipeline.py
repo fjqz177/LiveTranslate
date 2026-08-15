@@ -46,7 +46,7 @@ class FakeVAD:
 
     def process_chunk(self, chunk):
         self.chunks.append(chunk)
-        return None
+        return
 
     def current_confidence(self):
         return 0.0
@@ -187,13 +187,13 @@ CONFIG = {
 
 
 def _make(**overrides):
-    defaults = dict(
-        vad=FakeVAD(),
-        audio=FakeAudio(),
-        asr_ctl=FakeCtl(),
-        translator=FakeTranslator(),
-        transcript=FakeTranscript(),
-    )
+    defaults = {
+        "vad": FakeVAD(),
+        "audio": FakeAudio(),
+        "asr_ctl": FakeCtl(),
+        "translator": FakeTranslator(),
+        "transcript": FakeTranscript(),
+    }
     defaults.update(overrides)
     return Pipeline(CONFIG, **defaults)
 
@@ -300,7 +300,9 @@ class TestLifecycle:
         audio, transcript = FakeAudio(), FakeTranscript()
         started, stopped = [], []
         p = _make(
-            asr_ctl=ctl, audio=audio, transcript=transcript,
+            asr_ctl=ctl,
+            audio=audio,
+            transcript=transcript,
             start_hook=lambda: started.append(True),
             stop_hook=lambda: stopped.append(True),
         )

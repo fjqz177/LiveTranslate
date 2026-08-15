@@ -1,4 +1,3 @@
-
 from livetranslate.core.paths import PROJECT_ROOT
 
 

@@ -61,11 +61,11 @@ STATE = {
 
 
 def _make_controller(**kwargs):
-    defaults = dict(
-        initial_device="cuda",
-        initial_whisper_model_size="medium",
-        initial_funasr_model_key="sensevoice-small",
-    )
+    defaults = {
+        "initial_device": "cuda",
+        "initial_whisper_model_size": "medium",
+        "initial_funasr_model_key": "sensevoice-small",
+    }
     defaults.update(kwargs)
     return AsrController(**defaults)
 
@@ -127,7 +127,7 @@ class TestTranscribe:
         ctl = _make_controller(mem_cb=lambda k, s, m: mem.append(k))
         client = FakeClient()
         ctl.activate(client, STATE)
-        result, asr_ms = ctl.transcribe(np.zeros(1600, np.float32), "segment")
+        result, _ = ctl.transcribe(np.zeros(1600, np.float32), "segment")
         assert result.text == "hello"
         assert mem[-1] == "segment"
 
@@ -152,9 +152,7 @@ class TestTranscribe:
     def test_recoverable_errors_count_to_fatal(self):
         statuses = []
         ctl = _make_controller(status_cb=statuses.append)
-        exc = ASRWorkerError(
-            {"message": "engine hiccup", "recoverable": True}
-        )
+        exc = ASRWorkerError({"message": "engine hiccup", "recoverable": True})
         for i in range(3):
             client = FakeClient() if i > 0 else FakeClient(fail_transcribe=exc)
             if i == 0:
@@ -182,9 +180,7 @@ class TestRecovery:
         dead = FakeClient()
         ctl.activate(dead, STATE)
         ctl.detach_current()
-        monkeypatch.setattr(
-            ctl, "load_engine_client", lambda c: pytest.fail("must not reload")
-        )
+        monkeypatch.setattr(ctl, "load_engine_client", lambda c: pytest.fail("must not reload"))
         ctl.recover_worker(dead, "late failure")
         assert ctl.client is None
 
@@ -194,9 +190,7 @@ class TestRecovery:
         dead = FakeClient()
         ctl.activate(dead, STATE)
         ctl._restart_state = None  # state lost -> cannot restart
-        monkeypatch.setattr(
-            ctl, "load_engine_client", lambda c: pytest.fail("must not reload")
-        )
+        monkeypatch.setattr(ctl, "load_engine_client", lambda c: pytest.fail("must not reload"))
         ctl.recover_worker(dead, "crashed")
         assert ctl.client is None
         assert statuses[-1] == "ASR unavailable"

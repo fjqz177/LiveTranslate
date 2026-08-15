@@ -45,11 +45,11 @@ def _chunk() -> np.ndarray:
 
 def _make(confidences=(), default=0.0, threshold=0.5, **kw):
     scorer = ScriptedScorer(confidences, default=default, threshold=threshold)
-    defaults = dict(
-        min_speech_duration=0.32,  # 10 chunks = 5120 samples
-        max_speech_duration=4.0,
-        chunk_duration=0.032,
-    )
+    defaults = {
+        "min_speech_duration": 0.32,  # 10 chunks = 5120 samples
+        "max_speech_duration": 4.0,
+        "chunk_duration": 0.032,
+    }
     defaults.update(kw)
     return SpeechSegmenter(scorer=scorer, **defaults)
 
@@ -123,7 +123,7 @@ class TestTrimmedRemainder:
         _feed_many(seg, [1.0] * 4)
         seg.trim_front(CHUNK + 100)  # remove one full chunk + 100 samples
         assert seg.buffered_samples() == 3 * CHUNK - 100
-        audio, duration = seg.peek_buffer()
+        audio, _duration = seg.peek_buffer()
         assert len(audio) == 3 * CHUNK - 100
 
 
@@ -196,7 +196,7 @@ class TestAdaptiveSilence:
             _feed_many(seg, [1.0] * 5)
             for _ in range(4):
                 seg.process_chunk(_chunk())
-        # P75 of ~0.13s pauses × 1.2 clamps to the 0.3s minimum
+        # P75 of ~0.13s pauses * 1.2 clamps to the 0.3s minimum
         assert seg.effective_silence_limit() < initial
 
 

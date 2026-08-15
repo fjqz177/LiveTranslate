@@ -7,6 +7,7 @@ apply_cache_env() before torch, torch before PyQt6 — and then calls
 main() from this module.
 """
 
+import contextlib
 import gc
 import logging
 import os
@@ -181,9 +182,7 @@ class LiveTranslateApp:
             streaming=config["translation"]["streaming"],
             system_prompt=config["translation"].get("system_prompt"),
         )
-        translator.set_context_turns(
-            config["translation"].get("context_window", 0)
-        )
+        translator.set_context_turns(config["translation"].get("context_window", 0))
         self._transcript = TranscriptWriter(transcripts_dir())
 
         # All ASR worker lifecycle state lives in the controller now. The
@@ -196,9 +195,7 @@ class LiveTranslateApp:
                 config["asr"].get("funasr_model", DEFAULT_FUNASR_MODEL)
             ),
             status_cb=self._update_asr_status_label,
-            is_running_cb=lambda: (
-                self._pipeline.running if hasattr(self, "_pipeline") else False
-            ),
+            is_running_cb=lambda: self._pipeline.running if hasattr(self, "_pipeline") else False,
             release_memory_cb=self._release_memory_caches,
             mem_cb=self._log_mem_after_asr,
         )
@@ -221,6 +218,7 @@ class LiveTranslateApp:
 
         # Memory diagnostic state
         import psutil
+
         self._mem_proc = psutil.Process(os.getpid())
         self._mem_baseline_mb = self._mem_proc.memory_info().rss / 1024 / 1024
         self._mem_last_mb = self._mem_baseline_mb
@@ -293,8 +291,7 @@ class LiveTranslateApp:
             self._switch_asr_engine(
                 settings.get(
                     "asr_engine",
-                    self._asr_ctl.type
-                    or self._config["asr"].get("asr_engine", "funasr"),
+                    self._asr_ctl.type or self._config["asr"].get("asr_engine", "funasr"),
                 )
             )
         if "audio_device" in settings:
@@ -326,9 +323,7 @@ class LiveTranslateApp:
             self._panel.update_settings({"target_language": lang})
 
     def _on_model_changed(self, model_config: dict):
-        log.info(
-            f"Switching translator: {model_config['name']} ({model_config['model']})"
-        )
+        log.info(f"Switching translator: {model_config['name']} ({model_config['model']})")
         prompt = None
         if self._panel:
             prompt = self._panel.get_settings().get("system_prompt")
@@ -423,17 +418,13 @@ class LiveTranslateApp:
         display_name = ASR_DISPLAY_NAMES.get(engine_type, engine_type)
         if engine_type == "whisper":
             display_model = (
-                local_faster_whisper_display_name(model_size)
-                if model_path
-                else model_size
+                local_faster_whisper_display_name(model_size) if model_path else model_size
             ) or Path(model_size).name
             display_name = f"Whisper {display_model}"
         elif engine_type == "funasr":
             display_name = funasr_display_name(funasr_model)
 
-        parent = (
-            self._panel if self._panel and self._panel.isVisible() else self._overlay
-        )
+        parent = self._panel if self._panel and self._panel.isVisible() else self._overlay
 
         worker_config = {
             "engine_type": engine_type,
@@ -442,9 +433,7 @@ class LiveTranslateApp:
             "device": device,
             "compute_type": compute,
             "hub": hub,
-            "language": settings.get(
-                "asr_language", self._config["asr"].get("language", "auto")
-            ),
+            "language": settings.get("asr_language", self._config["asr"].get("language", "auto")),
             "pad_seconds": (
                 settings.get(
                     "sensevoice_pad_seconds",
@@ -466,26 +455,20 @@ class LiveTranslateApp:
             "type": engine_type,
             "signature": signature,
             "device": device,
-            "funasr_model_key": funasr_model
-            if engine_type == "funasr"
-            else ctl.funasr_model_key,
+            "funasr_model_key": funasr_model if engine_type == "funasr" else ctl.funasr_model_key,
             "whisper_model_size": model_size
             if engine_type == "whisper"
             else ctl.whisper_model_size,
             "config": worker_config,
             "display_name": display_name,
-            "device_label": (
-                remote_asr_url if engine_type == "remote-whisper" else device
-            ),
+            "device_label": (remote_asr_url if engine_type == "remote-whisper" else device),
         }
 
         if not cached:
             missing = get_missing_models(engine_type, cache_model_key, hub)
             missing = [m for m in missing if m["type"] != "silero-vad"]
             if missing:
-                dlg = ModelDownloadDialog(
-                    missing, hub=hub, proxy=download_proxy, parent=parent
-                )
+                dlg = ModelDownloadDialog(missing, hub=hub, proxy=download_proxy, parent=parent)
                 if dlg.exec() != QDialog.DialogCode.Accepted:
                     log.info(f"Download cancelled/failed: {engine_type}")
                     ctl.refresh_ready()
@@ -493,9 +476,7 @@ class LiveTranslateApp:
 
         old_asr, old_state = ctl.detach_current()
 
-        dlg = _ModelLoadDialog(
-            t("loading_model").format(name=display_name), parent=parent
-        )
+        dlg = _ModelLoadDialog(t("loading_model").format(name=display_name), parent=parent)
 
         new_asr = [None]
         restored_asr = [None]
@@ -514,9 +495,7 @@ class LiveTranslateApp:
                 # A remote server that is simply down is an expected, user-actionable
                 # condition, not a bug, so skip the noisy traceback for it.
                 expected = isinstance(e, ConnectionError)
-                log.error(
-                    f"Failed to load ASR worker: {e}", exc_info=not expected
-                )
+                log.error(f"Failed to load ASR worker: {e}", exc_info=not expected)
                 if old_state and old_state.get("config"):
                     try:
                         log.info("Restoring previous ASR worker after switch failure")
@@ -547,9 +526,7 @@ class LiveTranslateApp:
 
         if new_asr[0] is not None:
             ctl.activate(new_asr[0], target_state)
-            self._update_asr_status_label(
-                f"{display_name} [{target_state['device_label']}]"
-            )
+            self._update_asr_status_label(f"{display_name} [{target_state['device_label']}]")
             log.info(f"ASR worker ready: {engine_type} on {device}")
             return
 
@@ -563,10 +540,7 @@ class LiveTranslateApp:
                 parent,
                 t("error_title"),
                 t("error_load_asr").format(
-                    error=(
-                        f"{load_error[0] or 'unknown error'}\n"
-                        f"{t('asr_restore_succeeded')}"
-                    )
+                    error=(f"{load_error[0] or 'unknown error'}\n{t('asr_restore_succeeded')}")
                 ),
             )
             log.info(
@@ -577,10 +551,7 @@ class LiveTranslateApp:
 
         error = load_error[0] or "unknown error"
         if restore_error[0]:
-            error = (
-                f"{error}\n"
-                f"{t('asr_restore_failed').format(error=restore_error[0])}"
-            )
+            error = f"{error}\n{t('asr_restore_failed').format(error=restore_error[0])}"
         QMessageBox.warning(
             parent,
             t("error_title"),
@@ -599,9 +570,7 @@ class LiveTranslateApp:
             try:
                 import psutil
 
-                worker_rss_mb = (
-                    psutil.Process(client.pid).memory_info().rss / 1024 / 1024
-                )
+                worker_rss_mb = psutil.Process(client.pid).memory_info().rss / 1024 / 1024
             except Exception:
                 worker_rss_mb = 0.0
         gpu_alloc_mb = 0.0
@@ -695,10 +664,8 @@ class LiveTranslateApp:
 
     def _on_pipeline_stopping(self):
         if self._mem_periodic_timer is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._mem_periodic_timer.stop()
-            except Exception:
-                pass
             self._mem_periodic_timer = None
         snap = self._mem_snapshot()
         total_delta = snap["rss"] - self._mem_baseline_mb
@@ -744,10 +711,7 @@ def main():
     else:
         _model_info = f"{config['translation']['model']} (default)"
     if _asr_eng == "funasr":
-        log.info(
-            f"Config loaded: ASR={_asr_eng}/{_funasr_model}, "
-            f"Translator={_model_info}"
-        )
+        log.info(f"Config loaded: ASR={_asr_eng}/{_funasr_model}, Translator={_model_info}")
     else:
         log.info(f"Config loaded: ASR={_asr_eng}, Translator={_model_info}")
 
@@ -755,9 +719,7 @@ def main():
     if saved and saved.get("ui_lang"):
         set_lang(saved["ui_lang"])
 
-    os.environ["QT_LOGGING_RULES"] = (
-        "qt.text.font.db=false;qt.qpa.fonts.warning=false"
-    )
+    os.environ["QT_LOGGING_RULES"] = "qt.text.font.db=false;qt.qpa.fonts.warning=false"
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     # Pin a guaranteed TrueType UI font to avoid DirectWrite failures on the
@@ -785,12 +747,15 @@ def main():
         )
         info.exec()
 
-        dlg = ModelEditDialog(None, {
-            "name": "hunyuan-mt-chimera-7b",
-            "api_base": "http://127.0.0.1:1234/v1",
-            "api_key": "",
-            "model": "hunyuan-mt-chimera-7b",
-        })
+        dlg = ModelEditDialog(
+            None,
+            {
+                "name": "hunyuan-mt-chimera-7b",
+                "api_base": "http://127.0.0.1:1234/v1",
+                "api_key": "",
+                "model": "hunyuan-mt-chimera-7b",
+            },
+        )
         dlg.setWindowTitle(t("setup_api_title"))
         if dlg.exec() == QDialog.DialogCode.Accepted:
             data = dlg.get_data()
@@ -842,7 +807,9 @@ def main():
             else:
                 screen = QApplication.primaryScreen()
                 geo = screen.availableGeometry()
-                overlay.move(geo.right() - overlay.width() - 20, geo.bottom() - overlay.height() - 60)
+                overlay.move(
+                    geo.right() - overlay.width() - 20, geo.bottom() - overlay.height() - 60
+                )
         if ow and oh:
             overlay.resize(ow, oh)
     overlay.show()

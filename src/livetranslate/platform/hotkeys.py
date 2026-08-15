@@ -9,7 +9,10 @@ UI thread.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Protocol
+from typing import TYPE_CHECKING, ClassVar, Protocol
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 @dataclass(frozen=True)
@@ -24,8 +27,13 @@ class HotkeyCombo:
     key: str
     mods: frozenset[str] = field(default_factory=frozenset)
 
-    _DISPLAY_MODS = {"ctrl": "Ctrl", "alt": "Alt", "shift": "Shift", "super": "Super"}
-    _MOD_ORDER = ("ctrl", "alt", "shift", "super")
+    _DISPLAY_MODS: ClassVar[dict[str, str]] = {
+        "ctrl": "Ctrl",
+        "alt": "Alt",
+        "shift": "Shift",
+        "super": "Super",
+    }
+    _MOD_ORDER: ClassVar[tuple[str, ...]] = ("ctrl", "alt", "shift", "super")
 
     def __str__(self) -> str:
         parts = [self._DISPLAY_MODS[m] for m in self._MOD_ORDER if m in self.mods]
@@ -33,7 +41,7 @@ class HotkeyCombo:
         return "+".join(parts)
 
     @classmethod
-    def parse(cls, text: str) -> "HotkeyCombo":
+    def parse(cls, text: str) -> HotkeyCombo:
         """Parse a canonical hotkey string ("Ctrl+Alt+P", "F9", "Shift+SPACE").
 
         Case-insensitive on modifiers and single-letter keys.
@@ -44,9 +52,12 @@ class HotkeyCombo:
         if not tokens:
             raise ValueError(f"empty hotkey: {text!r}")
         key = tokens[-1].upper()
-        if len(key) != 1 and not (key.startswith("F") and key[1:].isdigit()):
-            if key not in ("SPACE", "ENTER", "TAB", "ESC", "BACKSPACE"):
-                raise ValueError(f"unsupported hotkey key: {text!r}")
+        if (
+            len(key) != 1
+            and not (key.startswith("F") and key[1:].isdigit())
+            and key not in ("SPACE", "ENTER", "TAB", "ESC", "BACKSPACE")
+        ):
+            raise ValueError(f"unsupported hotkey key: {text!r}")
         mods: set[str] = set()
         for t in tokens[:-1]:
             if t in ("ctrl", "control"):

@@ -1,7 +1,8 @@
 import logging
-import threading
 import queue
+import threading
 import time
+
 import numpy as np
 import pyaudiowpatch as pyaudio
 
@@ -127,11 +128,12 @@ class AudioCapture:
 
         for i in range(self._pa.get_device_count()):
             dev = self._pa.get_device_info_by_index(i)
-            if dev["hostApi"] == wasapi_info["index"] and dev.get(
-                "isLoopbackDevice", False
+            if (
+                dev["hostApi"] == wasapi_info["index"]
+                and dev.get("isLoopbackDevice", False)
+                and target_name in dev["name"]
             ):
-                if target_name in dev["name"]:
-                    return dev
+                return dev
 
         # Fallback: any loopback device
         for i in range(self._pa.get_device_count()):
@@ -226,18 +228,14 @@ class AudioCapture:
         """Change mic device at runtime. None = disabled."""
         if device_name == self._mic_device_name:
             return
-        log.info(
-            f"Mic device change requested: {self._mic_device_name} -> {device_name}"
-        )
+        log.info(f"Mic device change requested: {self._mic_device_name} -> {device_name}")
         self._commands.put(("set_mic", device_name))
 
     def set_device(self, device_name):
         """Change capture device at runtime. None = system default, '__disabled__' = off."""
         if device_name == self._device_name:
             return
-        log.info(
-            f"Audio device change requested: {self._device_name} -> {device_name}"
-        )
+        log.info(f"Audio device change requested: {self._device_name} -> {device_name}")
         self._commands.put(("set_device", device_name))
 
     def _resample_to_mono(self, data, native_channels, native_rate):
@@ -274,6 +272,14 @@ class AudioCapture:
                 except Exception as e:
                     log.warning(f"Failed to re-open mic after restart: {e}")
 
+    def _drain_audio_queue(self):
+        """Drop queued audio chunks after a stream restart."""
+        try:
+            while True:
+                self.audio_queue.get_nowait()
+        except queue.Empty:
+            pass
+
     def _drain_commands(self):
         """Execute pending device/mic change commands (read thread only)."""
         while True:
@@ -291,11 +297,7 @@ class AudioCapture:
                 log.info(f"Audio device changed: -> {device_name}")
                 try:
                     self._restart_stream()
-                    while not self.audio_queue.empty():
-                        try:
-                            self.audio_queue.get_nowait()
-                        except queue.Empty:
-                            break
+                    self._drain_audio_queue()
                     log.info(f"Audio capture restarted on: {self._current_device_name}")
                 except Exception as e:
                     log.error(f"Restart after device change failed: {e}")
@@ -343,9 +345,7 @@ class AudioCapture:
                             )
                             log.info("Restarting audio capture for new device...")
                             self._restart_stream()
-                            log.info(
-                                f"Audio capture restarted on: {self._current_device_name}"
-                            )
+                            log.info(f"Audio capture restarted on: {self._current_device_name}")
                     except Exception as e:
                         log.warning(f"Device check error: {e}")
 
@@ -364,9 +364,7 @@ class AudioCapture:
                             time.sleep(0.005)
                             continue
                         if self._stream.get_read_available() >= native_chunk:
-                            data = self._stream.read(
-                                native_chunk, exception_on_overflow=False
-                            )
+                            data = self._stream.read(native_chunk, exception_on_overflow=False)
                     if data is not None:
                         loopback_audio = self._resample_to_mono(
                             data, self._native_channels, self._native_rate
@@ -389,9 +387,7 @@ class AudioCapture:
                 try:
                     avail = self._mic_stream.get_read_available()
                     if avail > 0:
-                        mic_data = self._mic_stream.read(
-                            avail, exception_on_overflow=False
-                        )
+                        mic_data = self._mic_stream.read(avail, exception_on_overflow=False)
                         mic_16k = self._resample_to_mono(
                             mic_data, self._mic_native_channels, self._mic_native_rate
                         )

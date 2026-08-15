@@ -1,3 +1,4 @@
+import contextlib
 import json
 import logging
 import re
@@ -14,21 +15,21 @@ from PyQt6.QtWidgets import (
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
-    QMessageBox,
-    QSpinBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
+    QSpinBox,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
-from livetranslate.modeling.manager import download_asr, download_silero
-from livetranslate.core.i18n import t, get_lang
+from livetranslate.core.i18n import get_lang, t
 from livetranslate.core.settings import save_user_settings
+from livetranslate.modeling.manager import download_asr, download_silero
 
 log = logging.getLogger("LiveTranslate.Dialogs")
 
@@ -42,10 +43,8 @@ class _LogCapture(logging.Handler):
         self.setFormatter(logging.Formatter("%(message)s"))
 
     def emit(self, record):
-        try:
+        with contextlib.suppress(Exception):
             self._callback(self.format(record))
-        except Exception:
-            pass
 
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -103,9 +102,7 @@ class _ModelLoadDialog(QDialog):
         self._log_view = QTextEdit()
         self._log_view.setReadOnly(True)
         self._log_view.setFont(QFont("Consolas", 8))
-        self._log_view.setStyleSheet(
-            "background: #1e1e2e; color: #cdd6f4; border: 1px solid #444;"
-        )
+        self._log_view.setStyleSheet("background: #1e1e2e; color: #cdd6f4; border: 1px solid #444;")
         layout.addWidget(self._log_view)
 
         self._log_signal.connect(self._append_log)
@@ -115,9 +112,7 @@ class _ModelLoadDialog(QDialog):
 
     def _append_log(self, text):
         self._log_view.append(text)
-        self._log_view.verticalScrollBar().setValue(
-            self._log_view.verticalScrollBar().maximum()
-        )
+        self._log_view.verticalScrollBar().setValue(self._log_view.verticalScrollBar().maximum())
 
     def done(self, result):
         logging.getLogger().removeHandler(self._log_handler)
@@ -165,9 +160,7 @@ class SetupWizardDialog(QDialog):
         proxy_group = QGroupBox(t("group_download_proxy"))
         proxy_form = QFormLayout(proxy_group)
         self._proxy_mode = QComboBox()
-        self._proxy_mode.addItems(
-            [t("proxy_none"), t("proxy_system"), t("proxy_custom")]
-        )
+        self._proxy_mode.addItems([t("proxy_none"), t("proxy_system"), t("proxy_custom")])
         # Default to following the system proxy for model downloads
         self._proxy_mode.setCurrentIndex(1)
         self._proxy_mode.currentIndexChanged.connect(self._on_proxy_mode_changed)
@@ -186,9 +179,7 @@ class SetupWizardDialog(QDialog):
         self._log_view = QTextEdit()
         self._log_view.setReadOnly(True)
         self._log_view.setFont(QFont("Consolas", 8))
-        self._log_view.setStyleSheet(
-            "background: #1e1e2e; color: #cdd6f4; border: 1px solid #444;"
-        )
+        self._log_view.setStyleSheet("background: #1e1e2e; color: #cdd6f4; border: 1px solid #444;")
         self._log_view.hide()
         layout.addWidget(self._log_view)
 
@@ -207,9 +198,7 @@ class SetupWizardDialog(QDialog):
         self._hub_combo.currentIndexChanged.connect(self._reset_countdown)
 
     def _update_btn_countdown(self):
-        self._download_btn.setText(
-            f"{t('btn_start_download')} ({self._countdown}s)"
-        )
+        self._download_btn.setText(f"{t('btn_start_download')} ({self._countdown}s)")
 
     def _reset_countdown(self):
         self._countdown = 15
@@ -238,9 +227,7 @@ class SetupWizardDialog(QDialog):
 
     def _append_log(self, text):
         self._log_view.append(text)
-        self._log_view.verticalScrollBar().setValue(
-            self._log_view.verticalScrollBar().maximum()
-        )
+        self._log_view.verticalScrollBar().setValue(self._log_view.verticalScrollBar().maximum())
 
     def _start_download(self):
         self._auto_timer.stop()
@@ -364,9 +351,7 @@ class ModelDownloadDialog(QDialog):
         self._log_view = QTextEdit()
         self._log_view.setReadOnly(True)
         self._log_view.setFont(QFont("Consolas", 8))
-        self._log_view.setStyleSheet(
-            "background: #1e1e2e; color: #cdd6f4; border: 1px solid #444;"
-        )
+        self._log_view.setStyleSheet("background: #1e1e2e; color: #cdd6f4; border: 1px solid #444;")
         layout.addWidget(self._log_view)
 
         self._close_btn = QPushButton(t("btn_close"))
@@ -386,18 +371,14 @@ class ModelDownloadDialog(QDialog):
 
     def _append_log(self, text):
         self._log_view.append(text)
-        self._log_view.verticalScrollBar().setValue(
-            self._log_view.verticalScrollBar().maximum()
-        )
+        self._log_view.verticalScrollBar().setValue(self._log_view.verticalScrollBar().maximum())
 
     def _start_download(self):
         logging.getLogger().addHandler(self._log_handler)
         self._orig_stderr = sys.stderr
         sys.stderr = _StderrCapture(self._log_signal.emit, self._orig_stderr)
 
-        self._download_thread = threading.Thread(
-            target=self._download_worker, daemon=True
-        )
+        self._download_thread = threading.Thread(target=self._download_worker, daemon=True)
         self._download_thread.start()
 
         self._poll_timer = QTimer()
@@ -427,9 +408,7 @@ class ModelDownloadDialog(QDialog):
                     )
                 elif m["type"].startswith("whisper-"):
                     size = m["type"].replace("whisper-", "")
-                    download_asr(
-                        "whisper", model_size=size, hub=self._hub, proxy=self._proxy
-                    )
+                    download_asr("whisper", model_size=size, hub=self._hub, proxy=self._proxy)
         except Exception as e:
             self._error = str(e)
             log.error(f"Download failed: {e}", exc_info=True)
@@ -472,9 +451,7 @@ class ModelEditDialog(QDialog):
 
     def __init__(self, parent=None, model_data=None):
         super().__init__(parent)
-        self.setWindowTitle(
-            t("dialog_edit_model") if model_data else t("dialog_add_model")
-        )
+        self.setWindowTitle(t("dialog_edit_model") if model_data else t("dialog_add_model"))
         self.setMinimumWidth(500)
 
         root = QVBoxLayout(self)
@@ -491,9 +468,7 @@ class ModelEditDialog(QDialog):
         self._model = QLineEdit()
 
         self._proxy_mode = QComboBox()
-        self._proxy_mode.addItems(
-            [t("proxy_none"), t("proxy_system"), t("proxy_custom")]
-        )
+        self._proxy_mode.addItems([t("proxy_none"), t("proxy_system"), t("proxy_custom")])
         self._proxy_mode.currentIndexChanged.connect(self._on_proxy_mode_changed)
         self._proxy_url = QLineEdit()
         self._proxy_url.setPlaceholderText("http://127.0.0.1:7890")
@@ -592,18 +567,12 @@ class ModelEditDialog(QDialog):
         adv_layout.addRow(t("label_temperature"), self._adv_rows["temperature"][1])
         adv_layout.addRow(t("label_top_p"), self._adv_rows["top_p"][1])
         adv_layout.addRow(t("label_max_tokens"), self._adv_rows["max_tokens"][1])
-        adv_layout.addRow(
-            t("label_frequency_penalty"), self._adv_rows["frequency_penalty"][1]
-        )
-        adv_layout.addRow(
-            t("label_presence_penalty"), self._adv_rows["presence_penalty"][1]
-        )
+        adv_layout.addRow(t("label_frequency_penalty"), self._adv_rows["frequency_penalty"][1])
+        adv_layout.addRow(t("label_presence_penalty"), self._adv_rows["presence_penalty"][1])
         adv_layout.addRow(t("label_seed"), self._adv_rows["seed"][1])
 
         self._adv_extra_body = QTextEdit()
-        self._adv_extra_body.setPlaceholderText(
-            '{"thinking": {"type": "disabled"}}'
-        )
+        self._adv_extra_body.setPlaceholderText('{"thinking": {"type": "disabled"}}')
         self._adv_extra_body.setToolTip(t("extra_body_hint"))
         self._adv_extra_body.setFixedHeight(70)
         adv_layout.addRow(t("label_extra_body"), self._adv_extra_body)
@@ -642,12 +611,10 @@ class ModelEditDialog(QDialog):
                         widget.setValue(float(overrides[key]))
             extra_body = model_data.get("extra_body")
             if extra_body:
-                try:
+                with contextlib.suppress(TypeError, ValueError):
                     self._adv_extra_body.setPlainText(
                         json.dumps(extra_body, ensure_ascii=False, indent=2)
                     )
-                except (TypeError, ValueError):
-                    pass
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -687,9 +654,7 @@ class ModelEditDialog(QDialog):
     def _on_accept(self):
         ok, _ = self._parse_extra_body()
         if not ok:
-            QMessageBox.warning(
-                self, t("error_title"), t("extra_body_invalid")
-            )
+            QMessageBox.warning(self, t("error_title"), t("extra_body_invalid"))
             return
         self.accept()
 
@@ -766,6 +731,7 @@ def _changelog_to_html(text: str) -> str:
 def _load_latest_changelog() -> tuple[str, str]:
     """Return (first_h2_title, html) for the latest changelog. Uses i18n lang."""
     from livetranslate.core.i18n import get_lang
+
     lang = get_lang()
     path = _I18N_DIR / f"CHANGELOG_{lang}.md"
     if not path.exists():
@@ -779,7 +745,5 @@ def _load_latest_changelog() -> tuple[str, str]:
         return "", ""
     title = m.group(1).strip()
     # Drop the top-level file heading (# Title) — keep everything from first H2 onwards
-    body = text[m.start():]
+    body = text[m.start() :]
     return title, _changelog_to_html(body)
-
-

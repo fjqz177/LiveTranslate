@@ -7,8 +7,8 @@ when the in-memory message buffer rotates.
 
 import logging
 import threading
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
 
 log = logging.getLogger("LiveTranslate.Transcript")
 
@@ -55,7 +55,7 @@ class TranscriptWriter:
             path = self._base_dir / f"livetrans_{self._session_ts}_{kind}.txt"
             try:
                 # line buffered so tail -f works; append mode in case session reopens
-                fp = open(path, "a", encoding="utf-8", buffering=1)
+                fp = open(path, "a", encoding="utf-8", buffering=1)  # noqa: SIM115  # kept open for session (tail -f)
                 fp.write(f"# Session started at {header_ts}\n")
                 self._files[kind] = fp
                 self._paths[kind] = str(path)

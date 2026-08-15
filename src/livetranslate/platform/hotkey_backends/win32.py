@@ -13,11 +13,13 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Callable
 from ctypes import wintypes
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from livetranslate.platform.hotkeys import HotkeyBackend, HotkeyCombo, HotkeyStatus
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+from livetranslate.platform.hotkeys import HotkeyCombo, HotkeyStatus
 
 log = logging.getLogger("LiveTranslate.Hotkeys")
 
@@ -77,9 +79,7 @@ class Win32HotkeyBackend:
             return HotkeyStatus(ok=False, reason="Windows-only backend")
         return HotkeyStatus(ok=True)
 
-    def register(
-        self, name: str, combo: HotkeyCombo, callback: Callable[[], None]
-    ) -> HotkeyStatus:
+    def register(self, name: str, combo: HotkeyCombo, callback: Callable[[], None]) -> HotkeyStatus:
         if not _WINDOWS:
             return HotkeyStatus(ok=False, reason="Windows-only backend")
         if combo.key not in _VK_KEYS:
@@ -110,9 +110,7 @@ class Win32HotkeyBackend:
         if self._thread is not None and self._thread.is_alive():
             return
         self._running = True
-        self._thread = threading.Thread(
-            target=self._message_loop, name="hotkeys", daemon=True
-        )
+        self._thread = threading.Thread(target=self._message_loop, name="hotkeys", daemon=True)
         self._thread.start()
 
     def _message_loop(self) -> None:
@@ -141,9 +139,7 @@ class Win32HotkeyBackend:
                 hk_id = self._next_id
                 self._next_id += 1
                 flags = _mods_to_flags(combo.mods) | MOD_NOREPEAT
-                ok = bool(
-                    _user32.RegisterHotKey(None, hk_id, flags, _VK_KEYS[combo.key])
-                )
+                ok = bool(_user32.RegisterHotKey(None, hk_id, flags, _VK_KEYS[combo.key]))
                 if ok:
                     self._callbacks[hk_id] = (name, callback)
                     self._ids[name] = hk_id
@@ -152,9 +148,7 @@ class Win32HotkeyBackend:
                 else:
                     self._replies.put(
                         (
-                            HotkeyStatus(
-                                ok=False, reason="already in use by another app"
-                            ),
+                            HotkeyStatus(ok=False, reason="already in use by another app"),
                             None,
                         )
                     )

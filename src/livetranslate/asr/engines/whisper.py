@@ -1,5 +1,5 @@
-import logging
 import gc
+import logging
 import os
 
 import numpy as np
@@ -58,14 +58,13 @@ class ASREngine(ASREngineBase):
             return float(value)
         except (TypeError, ValueError):
             log.warning(
-                f"Invalid Whisper pad seconds={value!r}; "
-                f"using default {DEFAULT_PAD_SECONDS:g}s"
+                f"Invalid Whisper pad seconds={value!r}; using default {DEFAULT_PAD_SECONDS:g}s"
             )
             return DEFAULT_PAD_SECONDS
 
     def _set_input_padding(self, pad_seconds=None, log_change=True):
         self._pad_seconds = self._read_pad_seconds(pad_seconds)
-        self._pad_quantum = int(round(SAMPLE_RATE * self._pad_seconds))
+        self._pad_quantum = round(SAMPLE_RATE * self._pad_seconds)
         if log_change:
             self._log_input_padding()
 
@@ -144,10 +143,7 @@ class ASREngine(ASREngineBase):
         for seg in segments:
             text_parts.append(seg.text.strip())
             if word_timestamps and seg.words:
-                for w in seg.words:
-                    words.append(
-                        WordTiming(word=w.word, start=w.start, end=w.end)
-                    )
+                words.extend(WordTiming(word=w.word, start=w.start, end=w.end) for w in seg.words)
 
         full_text = " ".join(text_parts).strip()
         if not full_text:

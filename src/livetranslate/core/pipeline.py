@@ -10,6 +10,7 @@ Lifecycle hooks (start_hook / stop_hook) let the app layer keep its
 memory-diagnostics bookkeeping in the exact same order as before.
 """
 
+import contextlib
 import logging
 import queue
 import threading
@@ -159,12 +160,8 @@ class Pipeline:
         self._running = True
         self._paused = False
         self._audio.start()
-        self._capture_thread = threading.Thread(
-            target=self._capture_loop, daemon=True
-        )
-        self._asr_thread = threading.Thread(
-            target=self._asr_loop, daemon=True
-        )
+        self._capture_thread = threading.Thread(target=self._capture_loop, daemon=True)
+        self._asr_thread = threading.Thread(target=self._asr_loop, daemon=True)
         self._capture_thread.start()
         self._asr_thread.start()
         self._start_hook()
@@ -239,9 +236,7 @@ class Pipeline:
         original_text = result.text.strip()
         # Skip empty or punctuation-only ASR results
         if not original_text or not any(c.isalnum() for c in original_text):
-            log.debug(
-                f"ASR returned empty/punctuation-only, skipping: '{result.text}'"
-            )
+            log.debug(f"ASR returned empty/punctuation-only, skipping: '{result.text}'")
             return
 
         # Skip suspiciously short text from long segments (likely noise)
@@ -253,7 +248,9 @@ class Pipeline:
             return
 
         source_lang = result.language
-        asr_lang_setting = self._panel.get_settings().get("asr_language", "auto") if self._panel else "auto"
+        asr_lang_setting = (
+            self._panel.get_settings().get("asr_language", "auto") if self._panel else "auto"
+        )
         if asr_lang_setting != "auto" and source_lang != asr_lang_setting:
             log.info(
                 f"Language filter: expected '{asr_lang_setting}' but got '{source_lang}', "
@@ -268,9 +265,7 @@ class Pipeline:
         log.info(f"ASR [{source_lang}] ({asr_ms:.0f}ms): {original_text}")
 
         if self._overlay:
-            self._overlay.add_message(
-                msg_id, timestamp, original_text, source_lang, asr_ms
-            )
+            self._overlay.add_message(msg_id, timestamp, original_text, source_lang, asr_ms)
         self._transcript.write_original(msg_id, timestamp, original_text)
 
         # Store for subtitle window (translation will be added later)
@@ -301,18 +296,19 @@ class Pipeline:
             if self._subwin and self._subwin.isVisible():
                 # Primary is same language; still need to translate extra langs
                 if extra_langs:
-                    try:
+                    with contextlib.suppress(RuntimeError):
                         self._tl_executor.submit(
                             self._translate_subwin_only, original_text, source_lang, extra_langs
                         )
-                    except RuntimeError:
-                        pass
                 else:
                     self._subwin.update_text(original_text, {target_lang: original_text})
         else:
             try:
                 self._tl_executor.submit(
-                    self._translate_async, msg_id, original_text, source_lang,
+                    self._translate_async,
+                    msg_id,
+                    original_text,
+                    source_lang,
                     extra_langs or None,
                 )
             except RuntimeError:
@@ -356,7 +352,9 @@ class Pipeline:
         split_ms = (time.perf_counter() - split_start) * 1000
         if len(sentences) <= 1:
             return False
-        log.debug(f"Interim split [{result.language}] ({split_ms:.1f}ms): {len(sentences)} parts -> {sentences}")
+        log.debug(
+            f"Interim split [{result.language}] ({split_ms:.1f}ms): {len(sentences)} parts -> {sentences}"
+        )
 
         # All but last are complete; last is still being spoken
         complete = sentences[:-1]
@@ -391,7 +389,9 @@ class Pipeline:
                 continue
             if is_short_utterance(text):
                 self._interim_pending += text
-                log.debug(f"Interim short utterance buffered: '{text}', pending='{self._interim_pending}'")
+                log.debug(
+                    f"Interim short utterance buffered: '{text}', pending='{self._interim_pending}'"
+                )
                 continue
 
             if self._interim_pending:
@@ -408,10 +408,14 @@ class Pipeline:
             self._vad.trim_front(trim_samples)
 
         # Track committed text tail for echo dedup
-        self._interim_committed_tail = committed_text[-50:] if len(committed_text) > 50 else committed_text
+        self._interim_committed_tail = (
+            committed_text[-50:] if len(committed_text) > 50 else committed_text
+        )
 
         self._interim_active = True
-        log.info(f"Interim ASR: committed {len(complete)} sentence(s), trimmed {trim_samples / 16000:.2f}s")
+        log.info(
+            f"Interim ASR: committed {len(complete)} sentence(s), trimmed {trim_samples / 16000:.2f}s"
+        )
         return True
 
     def _process_segment_text(self, text: str, source_lang: str, asr_ms: float = 0):
@@ -420,9 +424,13 @@ class Pipeline:
         if not original_text or not any(c.isalnum() for c in original_text):
             return
 
-        asr_lang_setting = self._panel.get_settings().get("asr_language", "auto") if self._panel else "auto"
+        asr_lang_setting = (
+            self._panel.get_settings().get("asr_language", "auto") if self._panel else "auto"
+        )
         if asr_lang_setting != "auto" and source_lang != asr_lang_setting:
-            log.info(f"Language filter: expected '{asr_lang_setting}' but got '{source_lang}', discarding: {original_text[:60]}")
+            log.info(
+                f"Language filter: expected '{asr_lang_setting}' but got '{source_lang}', discarding: {original_text[:60]}"
+            )
             return
 
         self._asr_count += 1
@@ -449,18 +457,26 @@ class Pipeline:
             self._transcript.finalize_no_translation(msg_id)
             if self._overlay:
                 self._overlay.update_translation(msg_id, "", 0)
-                self._overlay.update_stats(self._asr_count, self._translate_count, self._total_prompt_tokens, self._total_completion_tokens, self._compute_cost())
+                self._overlay.update_stats(
+                    self._asr_count,
+                    self._translate_count,
+                    self._total_prompt_tokens,
+                    self._total_completion_tokens,
+                    self._compute_cost(),
+                )
             if self._subwin and self._subwin.isVisible():
                 if extra_langs:
-                    try:
-                        self._tl_executor.submit(self._translate_subwin_only, original_text, source_lang, extra_langs)
-                    except RuntimeError:
-                        pass
+                    with contextlib.suppress(RuntimeError):
+                        self._tl_executor.submit(
+                            self._translate_subwin_only, original_text, source_lang, extra_langs
+                        )
                 else:
                     self._subwin.update_text(original_text, {target_lang: original_text})
         else:
             try:
-                self._tl_executor.submit(self._translate_async, msg_id, original_text, source_lang, extra_langs or None)
+                self._tl_executor.submit(
+                    self._translate_async, msg_id, original_text, source_lang, extra_langs or None
+                )
             except RuntimeError:
                 log.warning("Translation executor shut down, skipping")
 
@@ -482,7 +498,11 @@ class Pipeline:
             if self._interim_pending:
                 text = self._interim_pending
                 self._interim_pending = ""
-                lang = self._panel.get_settings().get("asr_language", "auto") if self._panel else "auto"
+                lang = (
+                    self._panel.get_settings().get("asr_language", "auto")
+                    if self._panel
+                    else "auto"
+                )
                 if lang == "auto":
                     lang = "unknown"
                 self._process_segment_text(text, lang)
@@ -491,9 +511,7 @@ class Pipeline:
         original_text = result.text.strip()
 
         # Strip echo from previous commit's overlap
-        original_text = strip_committed_overlap(
-            original_text, self._interim_committed_tail
-        )
+        original_text = strip_committed_overlap(original_text, self._interim_committed_tail)
 
         # Prepend any remaining pending short utterances
         if self._interim_pending:
@@ -506,7 +524,9 @@ class Pipeline:
         # Apply noise filter like _process_segment
         alnum_chars = sum(1 for c in original_text if c.isalnum())
         if seg_len >= 2.0 and alnum_chars <= 3:
-            log.debug(f"Noise filter: {seg_len:.1f}s segment produced only '{original_text}', skipping")
+            log.debug(
+                f"Noise filter: {seg_len:.1f}s segment produced only '{original_text}', skipping"
+            )
             return
 
         self._process_segment_text(original_text, result.language, asr_ms)
@@ -515,10 +535,7 @@ class Pipeline:
 
     def _capture_loop(self):
         silence_chunk = np.zeros(
-            int(
-                self._config["audio"]["sample_rate"]
-                * self._config["audio"]["chunk_duration"]
-            ),
+            int(self._config["audio"]["sample_rate"] * self._config["audio"]["chunk_duration"]),
             dtype=np.float32,
         )
         while self._running:
@@ -547,14 +564,17 @@ class Pipeline:
 
             if speech_segment is None:
                 # Still accumulating — check for interim ASR
-                if (self._incremental_enabled and self._asr_ctl.ready
-                        and self._vad.is_speaking()):
+                if self._incremental_enabled and self._asr_ctl.ready and self._vad.is_speaking():
                     buf_samples = self._vad.buffered_samples()
                     total_dur = buf_samples / 16000
                     elapsed = (buf_samples - self._last_interim_samples) / 16000
                     now = time.perf_counter()
                     cooldown = now - self._last_interim_check_time
-                    if total_dur >= self._interim_interval and elapsed >= self._interim_interval and cooldown >= 1.0:
+                    if (
+                        total_dur >= self._interim_interval
+                        and elapsed >= self._interim_interval
+                        and cooldown >= 1.0
+                    ):
                         self._last_interim_check_time = now
                         self._enqueue_asr("interim", None)
                 continue
@@ -627,8 +647,10 @@ class Pipeline:
 
     def _compute_cost(self):
         if self._input_price > 0 or self._output_price > 0:
-            return (self._total_prompt_tokens * self._input_price +
-                    self._total_completion_tokens * self._output_price) / 1_000_000
+            return (
+                self._total_prompt_tokens * self._input_price
+                + self._total_completion_tokens * self._output_price
+            ) / 1_000_000
         return 0.0
 
     def _translate_async(self, msg_id, text, source_lang, extra_langs=None):
@@ -669,14 +691,21 @@ class Pipeline:
             log.warning("Repetition loop detected, model may not support structured output well")
             self._transcript.finalize_no_translation(msg_id)
             if self._overlay:
-                self._overlay.update_translation(
-                    msg_id, f"[{t('error_repetition')}]", 0
-                )
+                self._overlay.update_translation(msg_id, f"[{t('error_repetition')}]", 0)
         except Exception as e:
             import openai
-            if isinstance(e, (openai.APIConnectionError, openai.APITimeoutError,
-                              openai.AuthenticationError, openai.APIStatusError,
-                              TimeoutError, ConnectionError)):
+
+            if isinstance(
+                e,
+                (
+                    openai.APIConnectionError,
+                    openai.APITimeoutError,
+                    openai.AuthenticationError,
+                    openai.APIStatusError,
+                    TimeoutError,
+                    ConnectionError,
+                ),
+            ):
                 log.warning(f"Translate error: {e}")
             else:
                 log.error(f"Translate error: {e}", exc_info=True)
@@ -692,23 +721,33 @@ class Pipeline:
             translator = self._translator.with_target_language(lang)
             return lang, translator.translate(text, source_lang)
 
-        futures = []
-        for lang in extra_langs:
-            futures.append(self._tl_executor.submit(_do_translate, lang))
+        futures = [self._tl_executor.submit(_do_translate, lang) for lang in extra_langs]
 
-        for future in as_completed(futures):
+        def _record(future):
             try:
                 lang, result = future.result()
                 tl_dict[lang] = result
                 log.info(f"Extra translate [{lang}]: {result}")
             except Exception as e:
                 import openai
-                if isinstance(e, (openai.APIConnectionError, openai.APITimeoutError,
-                                  openai.AuthenticationError, openai.APIStatusError,
-                                  TimeoutError, ConnectionError)):
+
+                if isinstance(
+                    e,
+                    (
+                        openai.APIConnectionError,
+                        openai.APITimeoutError,
+                        openai.AuthenticationError,
+                        openai.APIStatusError,
+                        TimeoutError,
+                        ConnectionError,
+                    ),
+                ):
                     log.warning(f"Extra translate error: {e}")
                 else:
                     log.error(f"Extra translate error: {e}", exc_info=True)
+
+        for future in as_completed(futures):
+            _record(future)
 
     def _translate_subwin_only(self, text, source_lang, extra_langs):
         """Translate only for subtitle window when primary target == source language."""

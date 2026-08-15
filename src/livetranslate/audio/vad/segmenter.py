@@ -92,35 +92,27 @@ class SpeechSegmenter:
         if len(self._pause_history) < 3:
             return
         pauses = sorted(self._pause_history)
-        # P75 of recent pauses × 1.2
+        # P75 of recent pauses x 1.2
         idx = int(len(pauses) * 0.75)
         p75 = pauses[min(idx, len(pauses) - 1)]
         target = max(self._adaptive_min, min(self._adaptive_max, p75 * 1.2))
         new_limit = self._seconds_to_chunks(target)
         if new_limit != self._silence_limit:
-            log.debug(
-                f"Adaptive silence: {target:.2f}s ({new_limit} chunks), P75={p75:.2f}s"
-            )
+            log.debug(f"Adaptive silence: {target:.2f}s ({new_limit} chunks), P75={p75:.2f}s")
             self._silence_limit = new_limit
 
     def update_settings(self, settings: dict):
         with self._lock:
             if "min_speech_duration" in settings:
-                self.min_speech_samples = int(
-                    settings["min_speech_duration"] * self.sample_rate
-                )
+                self.min_speech_samples = int(settings["min_speech_duration"] * self.sample_rate)
             if "max_speech_duration" in settings:
-                self.max_speech_samples = int(
-                    settings["max_speech_duration"] * self.sample_rate
-                )
+                self.max_speech_samples = int(settings["max_speech_duration"] * self.sample_rate)
             if "silence_mode" in settings:
                 self._silence_mode = settings["silence_mode"]
             if "silence_duration" in settings:
                 self._fixed_silence_dur = settings["silence_duration"]
                 if self._silence_mode == "fixed":
-                    self._silence_limit = self._seconds_to_chunks(
-                        self._fixed_silence_dur
-                    )
+                    self._silence_limit = self._seconds_to_chunks(self._fixed_silence_dur)
 
     def set_scorer(self, scorer):
         with self._lock:
@@ -161,8 +153,7 @@ class SpeechSegmenter:
             if buf_seconds < tier_sec:
                 break
             multiplier = tier_mult
-        effective = max(1, round(self._silence_limit * multiplier))
-        return effective
+        return max(1, round(self._silence_limit * multiplier))
 
     def process_chunk(self, audio_chunk: np.ndarray):
         with self._lock:
@@ -215,23 +206,22 @@ class SpeechSegmenter:
         if self._is_speaking and self._silence_counter >= eff_silence_limit:
             if self._speech_samples >= self.min_speech_samples:
                 return self._flush_segment()
-            elif self._was_trimmed:
+            if self._was_trimmed:
                 # Interim ASR trimmed the buffer; return remainder instead of dropping
                 log.debug(
                     f"Short segment after trim ({self._speech_samples / self.sample_rate:.1f}s), "
                     f"force flushing for interim final"
                 )
                 return self.force_flush()
-            else:
-                # Too short — keep buffer, merge with next speech onset
-                log.debug(
-                    f"Short segment {self._speech_samples / self.sample_rate:.1f}s "
-                    f"< min {self.min_speech_samples / self.sample_rate:.1f}s, "
-                    f"keeping for merge"
-                )
-                self._is_speaking = False
-                self._silence_counter = 0
-                return None
+            # Too short — keep buffer, merge with next speech onset
+            log.debug(
+                f"Short segment {self._speech_samples / self.sample_rate:.1f}s "
+                f"< min {self.min_speech_samples / self.sample_rate:.1f}s, "
+                f"keeping for merge"
+            )
+            self._is_speaking = False
+            self._silence_counter = 0
+            return None
 
         return None
 
@@ -335,9 +325,7 @@ class SpeechSegmenter:
         # Speech density check: discard segments where most chunks are below threshold
         if len(self._confidence_history) >= 4:
             effective_threshold = self.scorer.onset_threshold
-            voiced = sum(
-                1 for c in self._confidence_history if c >= effective_threshold
-            )
+            voiced = sum(1 for c in self._confidence_history if c >= effective_threshold)
             density = voiced / len(self._confidence_history)
             if density < 0.25:
                 dur = self._speech_samples / self.sample_rate

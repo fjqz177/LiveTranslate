@@ -9,9 +9,10 @@ lifecycle, resampling and hot-switching.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
-import numpy as np
+if TYPE_CHECKING:
+    import numpy as np
 
 DeviceKind = Literal["loopback", "input"]
 

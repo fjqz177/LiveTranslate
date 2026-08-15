@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-from livetranslate.core.i18n import t, LANGUAGES
+from livetranslate.core.i18n import LANGUAGES, t
 from livetranslate.modeling.manager import (
     DEFAULT_FUNASR_MODEL,
     format_size,
@@ -107,15 +107,11 @@ class VadTab(TabBase):
         self._funasr_model_combo = QComboBox()
         for key, display_name in funasr_model_options():
             self._funasr_model_combo.addItem(display_name, key)
-        saved_funasr_model = normalize_funasr_model_key(
-            s.get("funasr_model", DEFAULT_FUNASR_MODEL)
-        )
+        saved_funasr_model = normalize_funasr_model_key(s.get("funasr_model", DEFAULT_FUNASR_MODEL))
         funasr_idx = self._funasr_model_combo.findData(saved_funasr_model)
         if funasr_idx >= 0:
             self._funasr_model_combo.setCurrentIndex(funasr_idx)
-        self._funasr_model_combo.currentIndexChanged.connect(
-            self._on_funasr_model_changed
-        )
+        self._funasr_model_combo.currentIndexChanged.connect(self._on_funasr_model_changed)
         asr_layout.addWidget(self._funasr_model_label, 3, 0)
         asr_layout.addWidget(self._funasr_model_combo, 3, 1)
 
@@ -222,13 +218,9 @@ class VadTab(TabBase):
         self._whisper_group = QGroupBox(t("group_download_whisper"))
         whisper_layout = QHBoxLayout(self._whisper_group)
         self._whisper_size_combo = QComboBox()
-        saved_size = s.get(
-            "whisper_model_size", self.config["asr"].get("model_size", "medium")
-        )
+        saved_size = s.get("whisper_model_size", self.config["asr"].get("model_size", "medium"))
         self._populate_whisper_models(saved_size)
-        self._whisper_size_combo.currentIndexChanged.connect(
-            self._on_whisper_size_changed
-        )
+        self._whisper_size_combo.currentIndexChanged.connect(self._on_whisper_size_changed)
         whisper_layout.addWidget(self._whisper_size_combo)
         self._whisper_status = QLabel("")
         self._whisper_status.setStyleSheet("color: #888; font-size: 11px;")
@@ -238,9 +230,7 @@ class VadTab(TabBase):
         whisper_layout.addWidget(self._whisper_dl_btn)
         layout.addWidget(self._whisper_group)
         self._whisper_group.setVisible(engine_idx == 0)
-        self._asr_engine.currentIndexChanged.connect(
-            self._on_engine_changed_whisper_vis
-        )
+        self._asr_engine.currentIndexChanged.connect(self._on_engine_changed_whisper_vis)
         self._on_engine_changed_whisper_vis(engine_idx)
         self._update_whisper_size_label()
 
@@ -248,9 +238,7 @@ class VadTab(TabBase):
         self._remote_group = QGroupBox("Remote ASR Server")
         remote_layout = QHBoxLayout(self._remote_group)
         remote_layout.addWidget(QLabel("URL"))
-        self._remote_url_edit = QLineEdit(
-            s.get("remote_asr_url", "http://127.0.0.1:8765")
-        )
+        self._remote_url_edit = QLineEdit(s.get("remote_asr_url", "http://127.0.0.1:8765"))
         self._remote_url_edit.setPlaceholderText("http://127.0.0.1:8765")
         self._remote_url_edit.editingFinished.connect(self.auto_save)
         remote_layout.addWidget(self._remote_url_edit, 1)
@@ -374,9 +362,7 @@ class VadTab(TabBase):
             2: "anime-whisper",
             3: "remote-whisper",
         }
-        self.settings["asr_engine"] = engine_map.get(
-            self._asr_engine.currentIndex(), "whisper"
-        )
+        self.settings["asr_engine"] = engine_map.get(self._asr_engine.currentIndex(), "whisper")
         self.settings["funasr_model"] = self._selected_funasr_model()
         url = self._remote_url_edit.text().strip()
         if url:
@@ -399,12 +385,8 @@ class VadTab(TabBase):
         else:
             self.settings["mic_device"] = self._mic_device.currentText()
         self.settings["hub"] = "ms" if self._hub_combo.currentIndex() == 0 else "hf"
-        self.settings["sensevoice_pad_seconds"] = round(
-            self._sensevoice_pad_seconds.value(), 2
-        )
-        self.settings["whisper_pad_seconds"] = round(
-            self._whisper_pad_seconds.value(), 2
-        )
+        self.settings["sensevoice_pad_seconds"] = round(self._sensevoice_pad_seconds.value(), 2)
+        self.settings["whisper_pad_seconds"] = round(self._whisper_pad_seconds.value(), 2)
         self._on_timing_changed()
 
     def get_asr_lang_code(self) -> str:
@@ -433,13 +415,12 @@ class VadTab(TabBase):
             self._whisper_pad_label.setVisible(is_whisper)
             self._whisper_pad_seconds.setVisible(is_whisper)
         if hasattr(self, "_sensevoice_pad_seconds"):
-            show_funasr_pad = is_funasr and funasr_supports_padding(
-                self._selected_funasr_model()
-            )
+            show_funasr_pad = is_funasr and funasr_supports_padding(self._selected_funasr_model())
             self._sensevoice_pad_label.setVisible(show_funasr_pad)
             self._sensevoice_pad_seconds.setVisible(show_funasr_pad)
         if hasattr(self, "_remote_group"):
             self._remote_group.setVisible(index == 3)
+
         # Resize window to fit content after whisper group visibility change
         def _fit():
             self.panel.adjustSize()
@@ -469,12 +450,8 @@ class VadTab(TabBase):
         local_prefix = t("whisper_local_prefix")
         for item in list_local_faster_whisper_models():
             idx = self._whisper_size_combo.count()
-            self._whisper_size_combo.addItem(
-                f"{local_prefix}: {item['name']}", item["path"]
-            )
-            self._whisper_size_combo.setItemData(
-                idx, item["path"], Qt.ItemDataRole.ToolTipRole
-            )
+            self._whisper_size_combo.addItem(f"{local_prefix}: {item['name']}", item["path"])
+            self._whisper_size_combo.setItemData(idx, item["path"], Qt.ItemDataRole.ToolTipRole)
 
         selected = resolve_custom_whisper_model(saved_value) or saved_value
         idx = self._whisper_size_combo.findData(selected)
@@ -484,9 +461,7 @@ class VadTab(TabBase):
             label = f"{t('whisper_missing_local')}: {Path(str(selected)).name}"
             idx = self._whisper_size_combo.count()
             self._whisper_size_combo.addItem(label, selected)
-            self._whisper_size_combo.setItemData(
-                idx, str(selected), Qt.ItemDataRole.ToolTipRole
-            )
+            self._whisper_size_combo.setItemData(idx, str(selected), Qt.ItemDataRole.ToolTipRole)
         if idx >= 0:
             self._whisper_size_combo.setCurrentIndex(idx)
 
@@ -526,7 +501,7 @@ class VadTab(TabBase):
             self.auto_save()
 
     def _download_whisper(self):
-        from livetranslate.modeling.manager import is_asr_cached, get_missing_models
+        from livetranslate.modeling.manager import get_missing_models, is_asr_cached
 
         size = self._selected_whisper_model()
         if size not in WHISPER_SIZES:
@@ -577,9 +552,7 @@ class VadTab(TabBase):
         )
         self.settings["silence_duration"] = round(self._silence_duration.value(), 2)
         self.settings["incremental_asr"] = self._incremental_asr_cb.isChecked()
-        self.settings["interim_interval"] = round(
-            self._interim_interval_spin.value(), 2
-        )
+        self.settings["interim_interval"] = round(self._interim_interval_spin.value(), 2)
 
     def _on_ui_lang_changed(self, index):
         lang = "en" if index == 0 else "zh"
@@ -591,6 +564,5 @@ class VadTab(TabBase):
         QMessageBox.information(
             self.panel,
             "LiveTranslate",
-            "Language changed. Please restart the application.\n"
-            "语言已更改，请重启应用程序。",
+            "Language changed. Please restart the application.\n语言已更改，请重启应用程序。",  # noqa: RUF001
         )

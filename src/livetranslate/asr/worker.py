@@ -1,3 +1,4 @@
+import contextlib
 import gc
 import logging
 import sys
@@ -17,9 +18,7 @@ def _setup_logging():
     if logging.getLogger().handlers:
         return
     handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(
-        logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-    )
+    handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
     logging.basicConfig(level=logging.INFO, handlers=[handler])
     logging.getLogger("LiveTranslate").setLevel(logging.DEBUG)
 
@@ -33,12 +32,11 @@ def _parse_device(device: str) -> tuple[str, int]:
 
 
 def _load_whisper(config: dict):
+    from livetranslate.asr.engines.whisper import ASREngine
     from livetranslate.modeling.manager import (
         MODELS_DIR,
         get_whisper_local_path,
     )
-
-    from livetranslate.asr.engines.whisper import ASREngine
 
     parsed_device, device_index = _parse_device(config.get("device", "cpu"))
     compute_type = config.get("compute_type", "float16")
@@ -116,13 +114,9 @@ def _transcribe(engine, payload: dict):
     if not isinstance(audio, np.ndarray):
         raise TypeError("transcribe payload audio must be a numpy.ndarray")
     if audio.ndim != 1:
-        raise TypeError(
-            f"transcribe payload audio must be 1-D mono, got shape {audio.shape}"
-        )
+        raise TypeError(f"transcribe payload audio must be 1-D mono, got shape {audio.shape}")
     if audio.dtype != np.float32:
-        raise TypeError(
-            f"transcribe payload audio must be float32, got {audio.dtype}"
-        )
+        raise TypeError(f"transcribe payload audio must be float32, got {audio.dtype}")
     if audio.size == 0:
         raise ValueError("transcribe payload audio is empty")
 
@@ -226,16 +220,12 @@ def worker_main(conn, config: dict):
                 break
 
             if not isinstance(msg, dict):
-                log.error(
-                    f"ASR worker received non-dict message: {type(msg).__name__}"
-                )
+                log.error(f"ASR worker received non-dict message: {type(msg).__name__}")
                 try:
                     conn.send(
                         error_response(
                             None,
-                            ValueError(
-                                f"invalid message format: {type(msg).__name__}"
-                            ),
+                            ValueError(f"invalid message format: {type(msg).__name__}"),
                             recoverable=True,
                         )
                     )
@@ -259,8 +249,6 @@ def worker_main(conn, config: dict):
                 break
     finally:
         _cleanup_engine(engine)
-        try:
+        with contextlib.suppress(Exception):
             conn.close()
-        except Exception:
-            pass
         log.info("ASR worker stopped")

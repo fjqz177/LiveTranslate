@@ -9,28 +9,35 @@ Usage:
 """
 
 import ctypes
+import json
 import time
 from pathlib import Path
 
-import json
-
-from livetranslate.core.theme import hex_to_rgba
-
 from PyQt6.QtCore import (
-    Qt, QPoint, QRect, pyqtSignal, pyqtSlot, pyqtProperty,
-    QPropertyAnimation, QParallelAnimationGroup, QEasingCurve, QTimer,
+    QEasingCurve,
+    QParallelAnimationGroup,
+    QPoint,
+    QPropertyAnimation,
+    QRect,
+    Qt,
+    QTimer,
+    pyqtProperty,
+    pyqtSignal,
+    pyqtSlot,
 )
 from PyQt6.QtGui import (
+    QBrush,
     QColor,
     QFont,
     QFontMetrics,
     QPainter,
     QPainterPath,
     QPen,
-    QBrush,
     QPixmap,
 )
-from PyQt6.QtWidgets import QApplication, QWidget, QVBoxLayout
+from PyQt6.QtWidgets import QApplication, QVBoxLayout, QWidget
+
+from livetranslate.core.theme import hex_to_rgba
 
 # Win32 extended window style bits for OS-level mouse click-through (same
 # mechanism as the main overlay): a window with WS_EX_TRANSPARENT passes clicks
@@ -48,6 +55,7 @@ def _resolve_image_path(path: str) -> str:
         return str(p) if p.exists() else ""
     resolved = Path(__file__).parent / p
     return str(resolved) if resolved.exists() else ""
+
 
 # Default subtitle window settings
 DEFAULT_SUBTITLE_WIN_SETTINGS = {
@@ -369,7 +377,7 @@ class _SubtitleTextWidget(QWidget):
             # Prefer breaking at word/punctuation boundary
             break_at = best
             for j in range(best - 1, max(best // 2, 0), -1):
-                if text[j] in ' ,，。、!！?？;；:：.':
+                if text[j] in " ,，。、!！?？;；:：.":  # noqa: RUF001
                     break_at = j + 1
                     break
 
@@ -445,8 +453,13 @@ class _SubtitleTextWidget(QWidget):
             y += fm.lineSpacing()
 
         if self._outline_enabled and self._outline_width > 0:
-            pen = QPen(self._outline_color, self._outline_width * 2,
-                       Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+            pen = QPen(
+                self._outline_color,
+                self._outline_width * 2,
+                Qt.PenStyle.SolidLine,
+                Qt.PenCapStyle.RoundCap,
+                Qt.PenJoinStyle.RoundJoin,
+            )
             painter.setPen(pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawPath(path)
@@ -525,7 +538,12 @@ class SubtitleWindow(QWidget):
     def _is_pos_visible(x, y, margin=50):
         for screen in QApplication.screens():
             geo = screen.availableGeometry()
-            if geo.left() <= x + margin and x < geo.right() and geo.top() <= y + margin and y < geo.bottom():
+            if (
+                geo.left() <= x + margin
+                and x < geo.right()
+                and geo.top() <= y + margin
+                and y < geo.bottom()
+            ):
                 return True
         return False
 
@@ -542,10 +560,7 @@ class SubtitleWindow(QWidget):
         self.move(nx, ny)
 
     def _setup_ui(self):
-        self.setWindowFlags(
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-        )
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
         self.setWindowTitle("LiveTranslate Subtitle")
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -659,6 +674,7 @@ class SubtitleWindow(QWidget):
             self.setFixedHeight(new_h)
             self._clamp_to_screen()
             self.position_changed.emit()
+
         anim.finished.connect(on_finished)
 
         self._height_anim = anim
@@ -769,9 +785,7 @@ class SubtitleWindow(QWidget):
                         hwnd, _GWL_EXSTYLE, style | _WS_EX_TRANSPARENT
                     )
             elif style & _WS_EX_TRANSPARENT:
-                ctypes.windll.user32.SetWindowLongW(
-                    hwnd, _GWL_EXSTYLE, style & ~_WS_EX_TRANSPARENT
-                )
+                ctypes.windll.user32.SetWindowLongW(hwnd, _GWL_EXSTYLE, style & ~_WS_EX_TRANSPARENT)
         except Exception:
             pass
 
@@ -783,10 +797,7 @@ class SubtitleWindow(QWidget):
     # --- Middle-click drag ---
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.MiddleButton:
-            self._drag_pos = (
-                event.globalPosition().toPoint()
-                - self.frameGeometry().topLeft()
-            )
+            self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
@@ -795,10 +806,9 @@ class SubtitleWindow(QWidget):
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.MiddleButton:
-            if self._drag_pos:
-                self._drag_pos = None
-                self.position_changed.emit()
+        if event.button() == Qt.MouseButton.MiddleButton and self._drag_pos:
+            self._drag_pos = None
+            self.position_changed.emit()
         super().mouseReleaseEvent(event)
 
     def closeEvent(self, event):
@@ -832,7 +842,9 @@ class SubtitleWindow(QWidget):
         # Respect minimum display time: delay if previous sentence was inserted recently
         now_ms = time.monotonic() * 1000
         elapsed = now_ms - self._last_insert_time
-        base_delay = max(0, int(self._min_display_ms - elapsed)) if self._last_insert_time > 0 else 0
+        base_delay = (
+            max(0, int(self._min_display_ms - elapsed)) if self._last_insert_time > 0 else 0
+        )
 
         if base_delay == 0:
             self._insert_sentence(original, translations)
@@ -866,7 +878,6 @@ class SubtitleWindow(QWidget):
             timer.deleteLater()
         self._pending_segment_timers.clear()
 
-
     def _refresh_display(self):
         if not self._sentences:
             for tw in self._text_widgets:
@@ -875,9 +886,8 @@ class SubtitleWindow(QWidget):
             return
 
         lines_cfg = [ln for ln in self._settings.get("lines", []) if ln.get("enabled", True)]
-        wi = 0
 
-        for cfg in lines_cfg:
+        for wi, cfg in enumerate(lines_cfg):
             if wi >= len(self._text_widgets):
                 break
             tw = self._text_widgets[wi]
@@ -894,7 +904,7 @@ class SubtitleWindow(QWidget):
                             texts.append(tl_dict)
                     elif lang and lang in tl_dict:
                         texts.append(tl_dict[lang])
-                    elif "" in tl_dict and tl_dict[""]:
+                    elif tl_dict.get(""):
                         texts.append(tl_dict[""])
                     else:
                         for v in tl_dict.values():
@@ -902,7 +912,6 @@ class SubtitleWindow(QWidget):
                                 texts.append(v)
                                 break
             tw.set_text(" | ".join(texts) if len(texts) > 1 else (texts[0] if texts else ""))
-            wi += 1
 
     def get_target_languages(self) -> set:
         """Return set of unique target language codes from enabled translation lines."""

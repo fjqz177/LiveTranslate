@@ -103,9 +103,7 @@ class TranslationTab(TabBase):
         self._timeout_spin.setRange(1, 60)
         self._timeout_spin.setValue(s.get("timeout", 5))
         self._timeout_spin.setSuffix(" s")
-        self._timeout_spin.valueChanged.connect(
-            lambda v: self.settings.update({"timeout": v})
-        )
+        self._timeout_spin.valueChanged.connect(lambda v: self.settings.update({"timeout": v}))
         self._timeout_spin.valueChanged.connect(self.auto_save)
         net_row.addWidget(self._timeout_spin)
         net_row.addStretch()
@@ -130,9 +128,7 @@ class TranslationTab(TabBase):
             prefix = ">>> " if i == active else "    "
             proxy = m.get("proxy", "none")
             proxy_tag = f"  [proxy: {proxy}]" if proxy != "none" else ""
-            text = (
-                f"{prefix}{m['name']}{proxy_tag}\n     {m['api_base']}  |  {m['model']}"
-            )
+            text = f"{prefix}{m['name']}{proxy_tag}\n     {m['api_base']}  |  {m['model']}"
             item = QListWidgetItem(text)
             if i == active:
                 font = item.font()

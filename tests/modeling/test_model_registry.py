@@ -93,16 +93,13 @@ class TestProfiles:
     def test_model_options_cover_all_profiles(self):
         options = funasr_model_options()
         assert len(options) == 3
-        assert [k for k, _ in options][0] == "sensevoice-small"
+        assert next(k for k, _ in options) == "sensevoice-small"
 
 
 class TestRepoIds:
     def test_funasr_ids_per_hub(self):
         assert funasr_model_id("sensevoice-small", "ms") == "iic/SenseVoiceSmall"
-        assert (
-            funasr_model_id("sensevoice-small", "hf")
-            == "FunAudioLLM/SenseVoiceSmall"
-        )
+        assert funasr_model_id("sensevoice-small", "hf") == "FunAudioLLM/SenseVoiceSmall"
 
     def test_asr_model_id_hf_namespace_difference(self):
         assert asr_model_id("sensevoice", "ms") == "iic/SenseVoiceSmall"

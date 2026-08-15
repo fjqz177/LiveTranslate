@@ -64,9 +64,7 @@ def _parse_request(request_body: bytes):
     if 4 + lang_len > len(request_body):
         raise ValueError("language length exceeds body")
     language = (
-        request_body[4 : 4 + lang_len].decode("utf-8", errors="replace")
-        if lang_len > 0
-        else None
+        request_body[4 : 4 + lang_len].decode("utf-8", errors="replace") if lang_len > 0 else None
     )
     if language in ("auto", ""):
         language = None
@@ -82,7 +80,7 @@ def _run_transcription(audio: np.ndarray, language):
         language=language,
         beam_size=5,
         vad_filter=True,
-        vad_parameters=dict(min_silence_duration_ms=500),
+        vad_parameters={"min_silence_duration_ms": 500},
     )
     text_parts = [seg.text.strip() for seg in segments]
     return " ".join(text_parts).strip(), info.language
@@ -101,14 +99,11 @@ async def transcribe(request: Request):
     t0 = time.time()
     # Run the blocking GPU call off the event loop, one at a time.
     async with _gpu_lock:
-        full_text, detected_lang = await run_in_threadpool(
-            _run_transcription, audio, language
-        )
+        full_text, detected_lang = await run_in_threadpool(_run_transcription, audio, language)
     elapsed = time.time() - t0
 
     log.info(
-        f"Transcribed {duration:.1f}s audio in {elapsed:.2f}s: "
-        f"[{detected_lang}] {full_text[:80]}"
+        f"Transcribed {duration:.1f}s audio in {elapsed:.2f}s: [{detected_lang}] {full_text[:80]}"
     )
 
     if not full_text:

@@ -1,4 +1,6 @@
+import contextlib
 import logging
+
 import numpy as np
 
 from livetranslate.asr.protocol import ASREngineBase, TranscriptionResult
@@ -18,6 +20,7 @@ class AnimeWhisperEngine(ASREngineBase):
     def __init__(self, device="cuda", hub="hf"):
         import torch
         from transformers import pipeline
+
         from livetranslate.modeling.manager import get_local_model_path
 
         if device.startswith("cuda") and not torch.cuda.is_available():
@@ -48,10 +51,8 @@ class AnimeWhisperEngine(ASREngineBase):
 
     def unload(self):
         if hasattr(self, "_pipe") and self._pipe is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._pipe.model.to("cpu")
-            except Exception:
-                pass
             self._pipe = None
 
     def transcribe(self, audio: np.ndarray) -> TranscriptionResult | None:

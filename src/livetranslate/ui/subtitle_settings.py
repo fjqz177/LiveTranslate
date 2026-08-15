@@ -3,7 +3,6 @@ Subtitle window settings dialog.
 Configures text lines, background, alignment for the subtitle window.
 """
 
-
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFontDatabase
 from PyQt6.QtWidgets import (
@@ -382,8 +381,10 @@ class SubtitleSettingsWidget(QWidget):
         r += 1
 
         self._bg_color_controls = [
-            self._bg_color_label, self._bg_color_btn,
-            self._bg_opacity_label_title, self._bg_opacity_spin,
+            self._bg_color_label,
+            self._bg_color_btn,
+            self._bg_opacity_label_title,
+            self._bg_opacity_spin,
         ]
 
         g.addWidget(QLabel(t("subwin_border_radius")), r, 0)
@@ -413,7 +414,11 @@ class SubtitleSettingsWidget(QWidget):
 
         g.addWidget(QLabel(t("subwin_hide_animation")), r, 0)
         self._hide_anim_combo = QComboBox()
-        for label, val in [(t("subwin_anim_none"), "none"), (t("subwin_anim_fade"), "fade"), (t("subwin_anim_slide_down"), "slide_down")]:
+        for label, val in [
+            (t("subwin_anim_none"), "none"),
+            (t("subwin_anim_fade"), "fade"),
+            (t("subwin_anim_slide_down"), "slide_down"),
+        ]:
             self._hide_anim_combo.addItem(label, val)
         idx = self._hide_anim_combo.findData(self._settings.get("auto_hide_animation", "fade"))
         if idx >= 0:
@@ -433,9 +438,7 @@ class SubtitleSettingsWidget(QWidget):
 
         g.addWidget(QLabel(t("subwin_click_through")), r, 0)
         self._click_through_check = QCheckBox(t("subwin_click_through_hint"))
-        self._click_through_check.setChecked(
-            self._settings.get("click_through", False)
-        )
+        self._click_through_check.setChecked(self._settings.get("click_through", False))
         self._click_through_check.toggled.connect(self._on_change)
         g.addWidget(self._click_through_check, r, 1)
 
@@ -473,7 +476,9 @@ class SubtitleSettingsWidget(QWidget):
 
     def _on_reset(self):
         ret = QMessageBox.question(
-            self, t("subwin_reset"), t("subwin_reset_confirm"),
+            self,
+            t("subwin_reset"),
+            t("subwin_reset_confirm"),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if ret == QMessageBox.StandardButton.Yes:

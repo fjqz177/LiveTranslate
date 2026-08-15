@@ -1,7 +1,7 @@
 """Quick test: capture loopback audio and check if data is non-zero."""
 
-import pyaudiowpatch as pyaudio
 import numpy as np
+import pyaudiowpatch as pyaudio
 
 pa = pyaudio.PyAudio()
 
@@ -51,9 +51,7 @@ for i in range(6):
     audio = np.frombuffer(data, dtype=np.float32)
     mono = audio.reshape(-1, channels).mean(axis=1) if channels > 1 else audio
     rms = np.sqrt(np.mean(mono**2))
-    print(
-        f"  Chunk {i}: samples={len(mono)}, rms={rms:.6f}, max={np.abs(mono).max():.6f}"
-    )
+    print(f"  Chunk {i}: samples={len(mono)}, rms={rms:.6f}, max={np.abs(mono).max():.6f}")
 
 stream.stop_stream()
 stream.close()

@@ -5,7 +5,7 @@ fails loudly with a user-facing reason instead of pretending to work.
 
 from __future__ import annotations
 
-from livetranslate.platform.hotkeys import HotkeyBackend, HotkeyCombo, HotkeyStatus
+from livetranslate.platform.hotkeys import HotkeyCombo, HotkeyStatus
 
 
 class UnavailableHotkeyBackend:

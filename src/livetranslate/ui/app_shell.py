@@ -8,8 +8,6 @@ interactive wiring to build_tray_shell().
 import logging
 import types
 
-from livetranslate.core.i18n import COMMON_LANG_CODES, LANGUAGES, t
-from livetranslate.ui.hotkeys import HotkeyEventFilter, HotkeyManager, MOD_ALT, MOD_CONTROL
 from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import (
@@ -17,6 +15,9 @@ from PyQt6.QtWidgets import (
     QMenu,
     QSystemTrayIcon,
 )
+
+from livetranslate.core.i18n import COMMON_LANG_CODES, LANGUAGES, t
+from livetranslate.ui.hotkeys import MOD_ALT, MOD_CONTROL, HotkeyEventFilter, HotkeyManager
 
 log = logging.getLogger("LiveTranslate.Shell")
 
@@ -101,10 +102,14 @@ def build_tray_shell(
     def _save_overlay_pos():
         pos = overlay.pos()
         size = overlay.size()
-        panel.update_settings({
-            "overlay_x": pos.x(), "overlay_y": pos.y(),
-            "overlay_w": size.width(), "overlay_h": size.height(),
-        })
+        panel.update_settings(
+            {
+                "overlay_x": pos.x(),
+                "overlay_y": pos.y(),
+                "overlay_w": size.width(),
+                "overlay_h": size.height(),
+            }
+        )
 
     overlay.position_changed.connect(_save_overlay_pos)
 
@@ -239,9 +244,7 @@ def build_tray_shell(
     # Overlay → tray sync
     overlay.click_through_toggled.connect(lambda v: ct_action.setChecked(v))
     overlay.topmost_toggled.connect(lambda v: topmost_action.setChecked(v))
-    overlay.auto_scroll_toggled.connect(
-        lambda v: autoscroll_action.setChecked(v)
-    )
+    overlay.auto_scroll_toggled.connect(lambda v: autoscroll_action.setChecked(v))
     overlay.taskbar_toggled.connect(lambda v: taskbar_action.setChecked(v))
 
     overlay_menu.addAction(ct_action)
@@ -366,7 +369,9 @@ def build_tray_shell(
     export_trans_action = QAction(t("export_translation"))
     export_all_action = QAction(t("export_all"))
     export_orig_action.triggered.connect(lambda: overlay.export_messages("original", parent=panel))
-    export_trans_action.triggered.connect(lambda: overlay.export_messages("translation", parent=panel))
+    export_trans_action.triggered.connect(
+        lambda: overlay.export_messages("translation", parent=panel)
+    )
     export_all_action.triggered.connect(lambda: overlay.export_messages("both", parent=panel))
     export_menu.addAction(export_orig_action)
     export_menu.addAction(export_trans_action)

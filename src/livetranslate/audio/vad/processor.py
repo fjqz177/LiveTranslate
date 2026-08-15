@@ -29,9 +29,7 @@ class VADProcessor:
         chunk_duration=0.032,
     ):
         self.sample_rate = sample_rate
-        self._silero_scorer = SileroConfidenceScorer(
-            threshold=threshold, sample_rate=sample_rate
-        )
+        self._silero_scorer = SileroConfidenceScorer(threshold=threshold, sample_rate=sample_rate)
         self._energy_scorer = EnergyConfidenceScorer()
         self._disabled_scorer = AlwaysSpeechScorer()
         self._scorers = {

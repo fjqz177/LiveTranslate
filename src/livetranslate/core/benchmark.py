@@ -9,7 +9,7 @@ BENCH_SENTENCES = {
     "ja": [
         "こんにちは、今日はいい天気ですね。",
         "この映画はとても面白かったです。",
-        "明日の会議は何時からですか？",
+        "明日の会議は何時からですか？",  # noqa: RUF001
         "日本の桜は本当に美しいですね。",
         "新しいレストランに行ってみましょう。",
     ],
@@ -21,9 +21,9 @@ BENCH_SENTENCES = {
         "Let's try going to the new restaurant.",
     ],
     "zh": [
-        "你好，今天天气真不错。",
+        "你好，今天天气真不错。",  # noqa: RUF001
         "那部电影真的很有意思。",
-        "明天的会议几点开始？",
+        "明天的会议几点开始？",  # noqa: RUF001
         "日本的樱花真的很美丽。",
         "我们去试试那家新餐厅吧。",
     ],
@@ -119,8 +119,7 @@ def run_benchmark(models, source_lang, target_lang, timeout_s, prompt, result_ca
                 ttfts.append(ttft)
                 totals.append(total_ms)
                 lines.append(
-                    f"  Round {i + 1}: {total_ms:7.0f}ms "
-                    f"(TTFT {ttft:6.0f}ms) | {result_text[:60]}"
+                    f"  Round {i + 1}: {total_ms:7.0f}ms (TTFT {ttft:6.0f}ms) | {result_text[:60]}"
                 )
 
             avg_total = statistics.mean(totals)
@@ -159,8 +158,7 @@ def run_benchmark(models, source_lang, target_lang, timeout_s, prompt, result_ca
         results = []
         with ThreadPoolExecutor(max_workers=len(models)) as pool:
             futures = {pool.submit(_test_model, m): m for m in models}
-            for fut in as_completed(futures):
-                results.append(fut.result())
+            results.extend(fut.result() for fut in as_completed(futures))
 
         ok = [r for r in results if not r["error"]]
         ok.sort(key=lambda r: r["avg_ttft"])

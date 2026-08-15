@@ -28,9 +28,7 @@ class FunASREngine(ASREngineBase):
         if self.family == "sensevoice":
             from livetranslate.asr.engines.sensevoice import SenseVoiceEngine
 
-            self._engine = SenseVoiceEngine(
-                device=device, hub=hub, pad_seconds=pad_seconds
-            )
+            self._engine = SenseVoiceEngine(device=device, hub=hub, pad_seconds=pad_seconds)
         elif self.family == "funasr-nano":
             from livetranslate.asr.engines.funasr_nano import FunASRNanoEngine
 

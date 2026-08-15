@@ -1,4 +1,5 @@
 import locale
+
 import yaml
 
 from livetranslate.core.paths import PROJECT_ROOT

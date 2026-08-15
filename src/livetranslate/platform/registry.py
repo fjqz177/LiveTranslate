@@ -8,8 +8,10 @@ platform code behind one door).
 from __future__ import annotations
 
 import sys
+from typing import TYPE_CHECKING
 
-from livetranslate.platform.hotkeys import HotkeyBackend
+if TYPE_CHECKING:
+    from livetranslate.platform.hotkeys import HotkeyBackend
 
 
 def create_hotkey_backend() -> HotkeyBackend:

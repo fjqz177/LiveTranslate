@@ -28,12 +28,12 @@ def split_sentences(text: str, lang: str = "en") -> list[str]:
 
     # Comma fallback for long unsplit text — split at last balanced comma
     # CJK 「、」at 25 chars; all commas at 60 chars (long sentence, reduce latency)
-    min_len = 25 if any(c == '、' for c in text) else 60
+    min_len = 25 if any(c == "、" for c in text) else 60
     if len(text) > min_len:
         for i in range(len(text) - 8, 5, -1):
-            if text[i] in ',，;；、':
-                before = text[:i + 1].strip()
-                after = text[i + 1:].strip()
+            if text[i] in ",，;；、":  # noqa: RUF001
+                before = text[: i + 1].strip()
+                after = text[i + 1 :].strip()
                 if before and after and len(before) > 15 and len(after) > 3:
                     return [before, after]
 
@@ -58,9 +58,7 @@ def strip_committed_overlap(text: str, committed_tail: str) -> str:
         if text_lower[:overlap_len] == tail[-overlap_len:]:
             stripped = text[overlap_len:].strip()
             if stripped:
-                log.debug(
-                    f"Stripped echo overlap ({overlap_len} chars): '{text[:overlap_len]}...'"
-                )
+                log.debug(f"Stripped echo overlap ({overlap_len} chars): '{text[:overlap_len]}...'")
                 return stripped
             return ""
     return text

@@ -61,9 +61,7 @@ class TestUserSettingsEntryPoints:
         assert json.loads(settings.read_text(encoding="utf-8"))["target_language"] == "ja"
         assert legacy.exists()
 
-    def test_legacy_migration_never_overwrites_existing_settings(
-        self, tmp_path, monkeypatch
-    ):
+    def test_legacy_migration_never_overwrites_existing_settings(self, tmp_path, monkeypatch):
         settings, legacy = self._isolate(tmp_path, monkeypatch)
         settings.write_text(json.dumps({"target_language": "en"}), encoding="utf-8")
         legacy.write_text(json.dumps({"target_language": "ja"}), encoding="utf-8")

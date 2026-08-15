@@ -57,11 +57,7 @@ def is_faster_whisper_model_dir(path) -> bool:
     if not path:
         return False
     path = Path(path)
-    return (
-        path.is_dir()
-        and (path / "model.bin").is_file()
-        and (path / "config.json").is_file()
-    )
+    return path.is_dir() and (path / "model.bin").is_file() and (path / "config.json").is_file()
 
 
 def resolve_custom_whisper_model(value, models_dir=None) -> str | None:
@@ -203,19 +199,10 @@ def _hf_repo_complete(org: str, name: str, min_bytes: int = 50_000_000, models_d
     symlinks; a broken link raises) and the resolved bytes are substantial. This
     ignores orphan '.incomplete' blobs left behind by an earlier interrupted run.
     """
-    snap_root = (
-        _dir(models_dir)
-        / "huggingface"
-        / "hub"
-        / f"models--{org}--{name}"
-        / "snapshots"
-    )
+    snap_root = _dir(models_dir) / "huggingface" / "hub" / f"models--{org}--{name}" / "snapshots"
     if not snap_root.exists():
         return False
-    for snap in snap_root.iterdir():
-        if snap.is_dir() and _dir_complete(snap, min_bytes):
-            return True
-    return False
+    return any(snap.is_dir() and _dir_complete(snap, min_bytes) for snap in snap_root.iterdir())
 
 
 def _ms_repo_complete(org: str, name: str, min_bytes: int = 50_000_000, models_dir=None) -> bool:
@@ -287,11 +274,7 @@ def is_asr_cached(engine_type, model_size="medium", hub="ms", models_dir=None) -
         model_id = ASR_MODEL_IDS[engine_type]
         org, name = model_id.split("/")
         snap_root = (
-            _dir(models_dir)
-            / "huggingface"
-            / "hub"
-            / f"models--{org}--{name}"
-            / "snapshots"
+            _dir(models_dir) / "huggingface" / "hub" / f"models--{org}--{name}" / "snapshots"
         )
         if not snap_root.exists():
             return False
@@ -299,8 +282,7 @@ def is_asr_cached(engine_type, model_size="medium", hub="ms", models_dir=None) -
             if not snap.is_dir():
                 continue
             has_weights = any(
-                (snap / fn).exists()
-                for fn in ("model.safetensors", "pytorch_model.bin")
+                (snap / fn).exists() for fn in ("model.safetensors", "pytorch_model.bin")
             )
             has_config = (snap / "config.json").exists()
             if has_weights and has_config:
@@ -309,23 +291,17 @@ def is_asr_cached(engine_type, model_size="medium", hub="ms", models_dir=None) -
     if engine_type == "whisper":
         if model_size not in WHISPER_SIZES:
             return resolve_custom_whisper_model(model_size, models_dir) is not None
-        min_bytes = int(
-            MODEL_SIZE_BYTES.get(f"whisper-{model_size}", 50_000_000) * 0.5
-        )
+        min_bytes = int(MODEL_SIZE_BYTES.get(f"whisper-{model_size}", 50_000_000) * 0.5)
         # Accept cache from either hub (like funasr) to avoid re-downloading
         # the same weights when the user switches the download source.
         org, name = whisper_model_id(model_size).split("/")
-        return _ms_repo_complete(
-            org, name, min_bytes, models_dir=models_dir
-        ) or _hf_repo_complete(
+        return _ms_repo_complete(org, name, min_bytes, models_dir=models_dir) or _hf_repo_complete(
             org, name, min_bytes=min_bytes, models_dir=models_dir
         )
     return True
 
 
-def get_local_model_path(
-    engine_type, hub="ms", funasr_model: str | None = None, models_dir=None
-):
+def get_local_model_path(engine_type, hub="ms", funasr_model: str | None = None, models_dir=None):
     """Return local snapshot path if model is cached, else None.
 
     Checks the preferred hub first, then falls back to the other hub.
@@ -350,13 +326,7 @@ def get_local_model_path(
         return str(local) if local.exists() else None
 
     def _try_hf():
-        snap_dir = (
-            models_dir
-            / "huggingface"
-            / "hub"
-            / f"models--{hf_org}--{hf_name}"
-            / "snapshots"
-        )
+        snap_dir = models_dir / "huggingface" / "hub" / f"models--{hf_org}--{hf_name}" / "snapshots"
         if snap_dir.exists():
             snaps = sorted(snap_dir.iterdir())
             if snaps:
@@ -380,9 +350,7 @@ def get_whisper_local_path(model_size, hub="ms", models_dir=None) -> str | None:
     if model_size not in WHISPER_SIZES:
         return None
     models_dir = _dir(models_dir)
-    min_bytes = int(
-        MODEL_SIZE_BYTES.get(f"whisper-{model_size}", 50_000_000) * 0.5
-    )
+    min_bytes = int(MODEL_SIZE_BYTES.get(f"whisper-{model_size}", 50_000_000) * 0.5)
     org, name = whisper_model_id(model_size).split("/")
 
     def _try_ms():
@@ -404,13 +372,7 @@ def get_whisper_local_path(model_size, hub="ms", models_dir=None) -> str | None:
         return None
 
     def _try_hf():
-        snap_root = (
-            models_dir
-            / "huggingface"
-            / "hub"
-            / f"models--{org}--{name}"
-            / "snapshots"
-        )
+        snap_root = models_dir / "huggingface" / "hub" / f"models--{org}--{name}" / "snapshots"
         if not snap_root.exists():
             return None
         for snap in sorted(snap_root.iterdir()):

@@ -70,16 +70,10 @@ class ControlPanel(QWidget):
                 "silence_duration": 0.8,
                 "asr_language": config["asr"].get("language", "auto"),
                 "asr_engine": "funasr",
-                "funasr_model": config["asr"].get(
-                    "funasr_model", DEFAULT_FUNASR_MODEL
-                ),
+                "funasr_model": config["asr"].get("funasr_model", DEFAULT_FUNASR_MODEL),
                 "asr_device": "cuda",
-                "sensevoice_pad_seconds": config["asr"].get(
-                    "sensevoice_pad_seconds", 0.5
-                ),
-                "whisper_pad_seconds": config["asr"].get(
-                    "whisper_pad_seconds", 0.5
-                ),
+                "sensevoice_pad_seconds": config["asr"].get("sensevoice_pad_seconds", 0.5),
+                "whisper_pad_seconds": config["asr"].get("whisper_pad_seconds", 0.5),
                 "models": [
                     {
                         "name": f"{tc['model']}",
@@ -151,9 +145,7 @@ class ControlPanel(QWidget):
         self._save_timer.timeout.connect(self._do_auto_save)
 
         # Fit initial height based on whisper group visibility
-        QTimer.singleShot(
-            0, lambda: self.resize(self.width(), self.sizeHint().height() + 20)
-        )
+        QTimer.singleShot(0, lambda: self.resize(self.width(), self.sizeHint().height() + 20))
 
     # ── Shared save / apply machinery ──
 
@@ -174,9 +166,7 @@ class ControlPanel(QWidget):
         self._style_tab.collect()
         self._cache_tab.collect()
         safe = {
-            k: v
-            for k, v in self._current_settings.items()
-            if k not in ("models", "system_prompt")
+            k: v for k, v in self._current_settings.items() if k not in ("models", "system_prompt")
         }
         log.info(f"Settings applied: {safe}")
         self.settings_changed.emit(dict(self._current_settings))

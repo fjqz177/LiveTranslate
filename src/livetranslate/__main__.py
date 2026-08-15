@@ -14,9 +14,9 @@ from livetranslate.modeling.manager import apply_cache_env
 apply_cache_env()
 
 if sys.platform == "win32":
-    import torch  # noqa: E402, F401  # must precede PyQt6 on Windows
+    import torch  # noqa: F401  # must precede PyQt6 on Windows
 
-from livetranslate.app import main  # noqa: E402
+from livetranslate.app import main
 
 if __name__ == "__main__":
     main()

@@ -141,10 +141,7 @@ def funasr_profile(model_key: str | None) -> dict:
 
 
 def funasr_model_options() -> list[tuple[str, str]]:
-    return [
-        (key, profile["display_name"])
-        for key, profile in FUNASR_MODEL_PROFILES.items()
-    ]
+    return [(key, profile["display_name"]) for key, profile in FUNASR_MODEL_PROFILES.items()]
 
 
 def funasr_display_name(model_key: str | None) -> str:
@@ -160,9 +157,7 @@ def funasr_model_id(model_key: str | None, hub: str = "ms") -> str:
     return profile["huggingface_id"] if hub == "hf" else profile["modelscope_id"]
 
 
-def asr_model_id(
-    engine_type: str, hub: str = "ms", funasr_model: str | None = None
-) -> str:
+def asr_model_id(engine_type: str, hub: str = "ms", funasr_model: str | None = None) -> str:
     """Return the repo id for an engine on the given hub ('ms' or 'hf')."""
     if engine_type == "funasr":
         return funasr_model_id(funasr_model, hub)

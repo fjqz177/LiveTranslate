@@ -107,9 +107,7 @@ def test_workspace_contains_the_server_package():
     text = _pyproject()
     assert "[tool.uv.workspace]" in text
     assert "src/livetranslate_server" in text
-    server = Path("src/livetranslate_server/pyproject.toml").read_text(
-        encoding="utf-8"
-    ).lower()
+    server = Path("src/livetranslate_server/pyproject.toml").read_text(encoding="utf-8").lower()
     assert "fastapi" in server
     assert "uvicorn" in server
     assert "faster-whisper" in server

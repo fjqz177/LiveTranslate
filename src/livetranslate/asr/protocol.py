@@ -39,9 +39,7 @@ def error_response(msg_id, exc: BaseException, recoverable: bool) -> dict:
             "message": str(exc),
             # Format from the exception object itself: format_exc() depends on
             # an active except context and returns garbage without one.
-            "traceback": "".join(
-                _traceback.format_exception(type(exc), exc, exc.__traceback__)
-            ),
+            "traceback": "".join(_traceback.format_exception(type(exc), exc, exc.__traceback__)),
             "recoverable": recoverable,
         },
     }
@@ -90,14 +88,17 @@ class ASREngineBase(ABC):
     def transcribe(self, audio, word_timestamps: bool = False):
         """Return a TranscriptionResult, or None when no speech was detected."""
 
-    def set_language(self, language: str):
+    def set_language(self, language: str):  # noqa: B027  # intentional no-op hook
         """Set the recognition language; "auto" means detect."""
+        pass
 
-    def set_input_padding(self, pad_seconds: float):
+    def set_input_padding(self, pad_seconds: float):  # noqa: B027  # intentional no-op hook
         """Adjust the input-padding bucket. No-op unless supported."""
+        pass
 
-    def unload(self):
+    def unload(self):  # noqa: B027  # intentional no-op hook
         """Release model resources."""
+        pass
 
     def shutdown(self):
         """Process-manager friendly alias used by the recovery machinery."""

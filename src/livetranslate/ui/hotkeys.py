@@ -5,6 +5,7 @@ QAbstractNativeEventFilter installed on the QApplication; HotkeyManager
 emits triggered(name) for each registered combination.
 """
 
+import contextlib
 import ctypes
 import logging
 
@@ -38,11 +39,7 @@ class HotkeyManager(QObject):
         hk_id = self._next_id
         self._next_id += 1
         try:
-            ok = bool(
-                ctypes.windll.user32.RegisterHotKey(
-                    None, hk_id, mods | MOD_NOREPEAT, vk
-                )
-            )
+            ok = bool(ctypes.windll.user32.RegisterHotKey(None, hk_id, mods | MOD_NOREPEAT, vk))
         except (AttributeError, OSError):
             log.warning("RegisterHotKey unavailable on this platform")
             return False
@@ -50,18 +47,16 @@ class HotkeyManager(QObject):
             self._hotkeys[hk_id] = name
             log.info(f"Hotkey registered: {name}")
         else:
-            log.warning(
-                f"Hotkey registration failed (already in use?): "
-                f"{name} mods={mods} vk={vk}"
-            )
+            log.warning(f"Hotkey registration failed (already in use?): {name} mods={mods} vk={vk}")
         return ok
+
+    def _unregister_one(self, hk_id):
+        with contextlib.suppress(AttributeError, OSError):
+            ctypes.windll.user32.UnregisterHotKey(None, hk_id)
 
     def unregister_all(self):
         for hk_id in list(self._hotkeys):
-            try:
-                ctypes.windll.user32.UnregisterHotKey(None, hk_id)
-            except (AttributeError, OSError):
-                pass
+            self._unregister_one(hk_id)
         self._hotkeys.clear()
 
     def handle_native_message(self, msg) -> bool:

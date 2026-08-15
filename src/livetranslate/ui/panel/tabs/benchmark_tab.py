@@ -1,5 +1,7 @@
 """Benchmark tab: translation latency benchmark controls and output."""
 
+import contextlib
+
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QComboBox,
@@ -63,10 +65,8 @@ class BenchmarkTab(TabBase):
         src = LANGUAGE_DISPLAY.get(source_lang, source_lang)
         tgt = LANGUAGE_DISPLAY.get(target_lang, target_lang)
         prompt = self.settings.get("system_prompt", DEFAULT_PROMPT)
-        try:
+        with contextlib.suppress(KeyError, IndexError):
             prompt = prompt.format(source_lang=src, target_lang=tgt)
-        except (KeyError, IndexError):
-            pass
 
         run_benchmark(
             models,

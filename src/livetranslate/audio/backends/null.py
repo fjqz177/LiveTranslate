@@ -8,9 +8,12 @@ reads).
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
-from livetranslate.audio.backend import AudioBackend, DeviceInfo
+if TYPE_CHECKING:
+    from livetranslate.audio.backend import DeviceInfo
 
 
 class NullAudioBackend:

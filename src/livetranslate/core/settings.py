@@ -33,9 +33,7 @@ def save_settings_to(path: Path, settings: dict):
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(
-            json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8"
-        )
+        tmp.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(path)
         log.info(f"Settings saved to {path}")
     except Exception as e:

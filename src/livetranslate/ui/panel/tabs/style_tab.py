@@ -59,9 +59,7 @@ class StyleTab(TabBase):
         bg_layout.setColumnMinimumWidth(1, 180)
 
         bg_layout.addWidget(QLabel(t("label_bg_color")), 0, 0)
-        self._bg_color_btn = self._make_color_btn(
-            s.get("bg_color", DEFAULT_STYLE["bg_color"])
-        )
+        self._bg_color_btn = self._make_color_btn(s.get("bg_color", DEFAULT_STYLE["bg_color"]))
         self._bg_color_btn.clicked.connect(lambda: self._pick_color(self._bg_color_btn))
         bg_layout.addWidget(self._bg_color_btn, 0, 1)
 
@@ -80,9 +78,7 @@ class StyleTab(TabBase):
         self._header_color_btn = self._make_color_btn(
             s.get("header_color", DEFAULT_STYLE["header_color"])
         )
-        self._header_color_btn.clicked.connect(
-            lambda: self._pick_color(self._header_color_btn)
-        )
+        self._header_color_btn.clicked.connect(lambda: self._pick_color(self._header_color_btn))
         bg_layout.addWidget(self._header_color_btn, 2, 1)
 
         bg_layout.addWidget(QLabel(t("label_header_opacity")), 3, 0)
@@ -99,9 +95,7 @@ class StyleTab(TabBase):
         bg_layout.addWidget(QLabel(t("label_border_radius")), 4, 0)
         self._border_radius = QSpinBox()
         self._border_radius.setRange(0, 30)
-        self._border_radius.setValue(
-            s.get("border_radius", DEFAULT_STYLE["border_radius"])
-        )
+        self._border_radius.setValue(s.get("border_radius", DEFAULT_STYLE["border_radius"]))
         self._border_radius.setSuffix(" px")
         self._border_radius.valueChanged.connect(self._on_style_value_changed)
         self._border_radius.valueChanged.connect(self.auto_save)
@@ -139,19 +133,13 @@ class StyleTab(TabBase):
         self._orig_color_btn = self._make_color_btn(
             s.get("original_color", DEFAULT_STYLE["original_color"])
         )
-        self._orig_color_btn.clicked.connect(
-            lambda: self._pick_color(self._orig_color_btn)
-        )
+        self._orig_color_btn.clicked.connect(lambda: self._pick_color(self._orig_color_btn))
         text_layout.addWidget(self._orig_color_btn, 2, 1)
 
         text_layout.addWidget(QLabel(t("label_translation_font")), 3, 0)
         self._trans_font_combo = QFontComboBox()
         self._trans_font_combo.setCurrentFont(
-            QFont(
-                s.get(
-                    "translation_font_family", DEFAULT_STYLE["translation_font_family"]
-                )
-            )
+            QFont(s.get("translation_font_family", DEFAULT_STYLE["translation_font_family"]))
         )
         self._trans_font_combo.currentFontChanged.connect(self._on_style_value_changed)
         self._trans_font_combo.currentFontChanged.connect(self.auto_save)
@@ -172,9 +160,7 @@ class StyleTab(TabBase):
         self._trans_color_btn = self._make_color_btn(
             s.get("translation_color", DEFAULT_STYLE["translation_color"])
         )
-        self._trans_color_btn.clicked.connect(
-            lambda: self._pick_color(self._trans_color_btn)
-        )
+        self._trans_color_btn.clicked.connect(lambda: self._pick_color(self._trans_color_btn))
         text_layout.addWidget(self._trans_color_btn, 5, 1)
 
         text_layout.addWidget(QLabel(t("label_timestamp_color")), 6, 0)
@@ -195,9 +181,7 @@ class StyleTab(TabBase):
         self._window_opacity = QSpinBox()
         self._window_opacity.setRange(30, 100)
         self._window_opacity.setSuffix("%")
-        self._window_opacity.setValue(
-            s.get("window_opacity", DEFAULT_STYLE["window_opacity"])
-        )
+        self._window_opacity.setValue(s.get("window_opacity", DEFAULT_STYLE["window_opacity"]))
         self._window_opacity.valueChanged.connect(self._on_style_value_changed)
         self._window_opacity.valueChanged.connect(self.auto_save)
         win_layout.addWidget(self._window_opacity, 0, 1)
@@ -212,9 +196,7 @@ class StyleTab(TabBase):
         btn = QPushButton()
         btn.setFixedSize(60, 24)
         btn.setProperty("hex_color", color)
-        btn.setStyleSheet(
-            f"background-color: {color}; border: 1px solid #888; border-radius: 3px;"
-        )
+        btn.setStyleSheet(f"background-color: {color}; border: 1px solid #888; border-radius: 3px;")
         return btn
 
     def _pick_color(self, btn: QPushButton):

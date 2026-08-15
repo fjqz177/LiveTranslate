@@ -58,24 +58,19 @@ def test_root_is_module_free():
 def test_entry_shim_owns_the_import_order():
     shim = PACKAGE / "__main__.py"
     lines = shim.read_text(encoding="utf-8").splitlines()
-    cache_env_line = next(
-        i for i, line in enumerate(lines) if "apply_cache_env()" in line
-    )
-    torch_line = next(
-        i for i, line in enumerate(lines) if line.strip().startswith("import torch")
-    )
+    cache_env_line = next(i for i, line in enumerate(lines) if "apply_cache_env()" in line)
+    torch_line = next(i for i, line in enumerate(lines) if line.strip().startswith("import torch"))
     assert cache_env_line < torch_line, "apply_cache_env() must run before import torch"
     qt_imports = [n for n in _imports_of(shim) if n.startswith("PyQt6")]
-    assert not qt_imports, (
-        "the shim must not import Qt; livetranslate.app owns the Qt imports"
-    )
+    assert not qt_imports, "the shim must not import Qt; livetranslate.app owns the Qt imports"
 
 
 def test_package_init_files_are_empty():
-    empty = []
-    for path in _python_files(PACKAGE):
-        if path.name == "__init__.py" and path.read_text(encoding="utf-8").strip():
-            empty.append(_relative(path))
+    empty = [
+        _relative(path)
+        for path in _python_files(PACKAGE)
+        if path.name == "__init__.py" and path.read_text(encoding="utf-8").strip()
+    ]
     assert not empty, f"__init__.py files must stay empty (no import cascades): {empty}"
 
 
@@ -94,8 +89,7 @@ def test_no_qt_below_the_ui_layer():
     offenders = [
         _relative(p)
         for p in _python_files(PACKAGE)
-        if _relative(p).startswith(QT_FORBIDDEN_PREFIXES)
-        and _has_import(p, "PyQt6")
+        if _relative(p).startswith(QT_FORBIDDEN_PREFIXES) and _has_import(p, "PyQt6")
     ]
     assert not offenders, f"PyQt6 must not be imported below livetranslate.ui: {offenders}"
 
@@ -107,26 +101,25 @@ def test_layers_do_not_reach_up():
         "livetranslate/audio": ("livetranslate/ui", "livetranslate/asr", "livetranslate/modeling"),
         "livetranslate/asr": ("livetranslate/ui",),
     }
-    offenders = []
-    for layer, forbidden in rules.items():
-        for p in _python_files(PACKAGE):
-            rel = _relative(p)
-            if not rel.startswith(layer):
-                continue
-            for prefix in forbidden:
-                if _has_import(p, prefix):
-                    offenders.append(f"{rel} -> {prefix}")
+    offenders = [
+        f"{_relative(p)} -> {prefix}"
+        for layer, forbidden in rules.items()
+        for p in _python_files(PACKAGE)
+        if _relative(p).startswith(layer)
+        for prefix in forbidden
+        if _has_import(p, prefix)
+    ]
     assert not offenders, f"upward cross-layer imports: {offenders}"
 
 
 def test_platform_layer_stays_below_the_ui():
     """platform/ must never reach up into ui/ or the engine backends."""
-    offenders = []
-    for p in _python_files(PACKAGE / "platform"):
-        rel = _relative(p)
-        for prefix in ("livetranslate.ui", "livetranslate.asr.engines"):
-            if _has_import(p, prefix):
-                offenders.append(f"{rel} -> {prefix}")
+    offenders = [
+        f"{_relative(p)} -> {prefix}"
+        for p in _python_files(PACKAGE / "platform")
+        for prefix in ("livetranslate.ui", "livetranslate.asr.engines")
+        if _has_import(p, prefix)
+    ]
     assert not offenders, f"platform layer may not import ui/engines: {offenders}"
 
 
@@ -149,11 +142,12 @@ def test_engines_stay_behind_the_contract():
         "livetranslate.core.translator",
         "livetranslate.core.pipeline",
     )
-    offenders = []
-    for p in _python_files(PACKAGE / "asr" / "engines"):
-        for prefix in forbidden:
-            if _has_import(p, prefix):
-                offenders.append(f"{_relative(p)} -> {prefix}")
+    offenders = [
+        f"{_relative(p)} -> {prefix}"
+        for p in _python_files(PACKAGE / "asr" / "engines")
+        for prefix in forbidden
+        if _has_import(p, prefix)
+    ]
     assert not offenders, f"engine backends must stay behind the contract: {offenders}"
 
 
@@ -172,7 +166,6 @@ def test_composition_root_is_not_imported_by_the_package():
     offenders = [
         _relative(p)
         for p in _python_files(PACKAGE)
-        if p.name not in ("app.py", "__main__.py")
-        and _has_import(p, "livetranslate.app")
+        if p.name not in ("app.py", "__main__.py") and _has_import(p, "livetranslate.app")
     ]
     assert not offenders, f"livetranslate.app is the composition root: {offenders}"

@@ -37,9 +37,7 @@ class TestExtractJsonTranslation:
         assert self._make()._extract_json_translation("not json") == "not json"
 
     def test_json_without_t_key_returns_raw(self):
-        assert (
-            self._make()._extract_json_translation('{"other": 1}') == '{"other": 1}'
-        )
+        assert self._make()._extract_json_translation('{"other": 1}') == '{"other": 1}'
 
     def test_non_dict_json_returns_raw(self):
         assert self._make()._extract_json_translation("[1, 2]") == "[1, 2]"

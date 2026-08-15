@@ -31,9 +31,7 @@ class RemoteASREngine:
         # straight at a LAN/localhost server, and routing localhost through a proxy
         # returns a non-JSON error page instead of connecting. Bound the connect
         # phase so an unreachable host fails fast rather than blocking the load dialog.
-        self._client = httpx.Client(
-            timeout=httpx.Timeout(timeout, connect=5.0), trust_env=False
-        )
+        self._client = httpx.Client(timeout=httpx.Timeout(timeout, connect=5.0), trust_env=False)
         self.language = None
 
         # Verify the server is reachable and speaks our protocol.

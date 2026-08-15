@@ -1,9 +1,11 @@
+import contextlib
 import logging
 import os
+import re
 import sys
 import tempfile
 import wave
-import re
+
 import numpy as np
 import torch
 
@@ -24,8 +26,8 @@ class FunASRNanoEngine(ASREngineBase):
 
         # Pre-register FunASRNano model class before AutoModel looks it up
         import model as _nano_model  # noqa: F401
-
         from funasr import AutoModel
+
         from livetranslate.modeling.manager import (
             ASR_MODEL_IDS,
             ensure_qwen_weights,
@@ -65,10 +67,8 @@ class FunASRNanoEngine(ASREngineBase):
 
     def unload(self):
         if hasattr(self, "_model") and self._model is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._model.model.to("cpu")
-            except Exception:
-                pass
             self._model = None
 
     def transcribe(self, audio: np.ndarray) -> TranscriptionResult | None:
@@ -89,10 +89,8 @@ class FunASRNanoEngine(ASREngineBase):
             with torch.inference_mode():
                 result = self._model.generate(**kwargs)
         finally:
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(tmp)
-            except OSError:
-                pass
 
         if not result or not result[0].get("text"):
             return None
@@ -117,9 +115,7 @@ class FunASRNanoEngine(ASREngineBase):
 
     def _guess_language(self, text: str) -> str:
         cjk = sum(1 for c in text if "\u4e00" <= c <= "\u9fff")
-        jp = sum(
-            1 for c in text if "\u3040" <= c <= "\u30ff" or "\u31f0" <= c <= "\u31ff"
-        )
+        jp = sum(1 for c in text if "\u3040" <= c <= "\u30ff" or "\u31f0" <= c <= "\u31ff")
         ko = sum(1 for c in text if "\uac00" <= c <= "\ud7af")
         total = len(text)
         if total == 0:

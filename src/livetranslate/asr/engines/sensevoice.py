@@ -1,7 +1,7 @@
 import logging
 import os
 import re
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 
 import numpy as np
 import torch
@@ -31,9 +31,10 @@ class SenseVoiceEngine(ASREngineBase):
 
     def __init__(self, model_name=None, device="cuda", hub="ms", pad_seconds=None):
         from funasr import AutoModel
+
         from livetranslate.modeling.manager import (
-            get_local_model_path,
             asr_model_id,
+            get_local_model_path,
             neutralize_funasr_requirements,
         )
 
@@ -56,10 +57,7 @@ class SenseVoiceEngine(ASREngineBase):
         self._update_runtime_kwargs(device)
         self._set_input_padding(pad_seconds, log_change=False)
         self.language = None  # None = auto detect
-        log.info(
-            f"SenseVoice loaded: {model} on {device} "
-            f"(hub={hub}, precision={self._precision})"
-        )
+        log.info(f"SenseVoice loaded: {model} on {device} (hub={hub}, precision={self._precision})")
         self._log_input_padding()
 
     @staticmethod
@@ -72,14 +70,13 @@ class SenseVoiceEngine(ASREngineBase):
             return float(value)
         except (TypeError, ValueError):
             log.warning(
-                f"Invalid SenseVoice pad seconds={value!r}; "
-                f"using default {DEFAULT_PAD_SECONDS:g}s"
+                f"Invalid SenseVoice pad seconds={value!r}; using default {DEFAULT_PAD_SECONDS:g}s"
             )
             return DEFAULT_PAD_SECONDS
 
     def _set_input_padding(self, pad_seconds=None, log_change=True):
         self._pad_seconds = self._read_pad_seconds(pad_seconds)
-        self._pad_quantum = int(round(SAMPLE_RATE * self._pad_seconds))
+        self._pad_quantum = round(SAMPLE_RATE * self._pad_seconds)
         if log_change:
             self._log_input_padding()
 
@@ -129,9 +126,7 @@ class SenseVoiceEngine(ASREngineBase):
 
         padded_samples = original_samples + self._pad_quantum - remainder
         padded = np.pad(audio, (0, padded_samples - original_samples), mode="constant")
-        log.debug(
-            f"SenseVoice input padded: {original_samples} -> {padded_samples} samples"
-        )
+        log.debug(f"SenseVoice input padded: {original_samples} -> {padded_samples} samples")
         return padded
 
     def set_language(self, language: str):
@@ -147,10 +142,8 @@ class SenseVoiceEngine(ASREngineBase):
 
     def unload(self):
         if hasattr(self, "_model") and self._model is not None:
-            try:
+            with suppress(Exception):
                 self._model.model.to("cpu")
-            except Exception:
-                pass
             self._model = None
 
     def transcribe(self, audio: np.ndarray) -> TranscriptionResult | None:

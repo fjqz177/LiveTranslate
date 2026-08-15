@@ -69,9 +69,7 @@ PROMPT_PRESETS = {
 }
 
 
-def make_openai_client(
-    api_base: str, api_key: str, proxy: str = "none", timeout=None
-) -> OpenAI:
+def make_openai_client(api_base: str, api_key: str, proxy: str = "none", timeout=None) -> OpenAI:
     kwargs = {"base_url": api_base, "api_key": api_key}
     if timeout is not None:
         kwargs["timeout"] = httpx.Timeout(timeout, connect=5.0)
@@ -86,6 +84,7 @@ def make_openai_client(
 
 class RepetitionError(Exception):
     """Raised when model output contains repetition loops."""
+
     pass
 
 
@@ -130,9 +129,7 @@ class Translator:
         self._client = make_openai_client(api_base, api_key, proxy, timeout=timeout)
         self._no_system_role = no_system_role
         self._no_think = no_think
-        self._uses_deepseek_thinking = _uses_deepseek_thinking_control(
-            api_base, model
-        )
+        self._uses_deepseek_thinking = _uses_deepseek_thinking_control(api_base, model)
         self._json_response = json_response
         if no_think:
             thinking_param = (
@@ -140,9 +137,7 @@ class Translator:
                 if self._uses_deepseek_thinking
                 else "enable_thinking=false"
             )
-            log.info(
-                f"Translator: no_think enabled for {model} via {thinking_param}"
-            )
+            log.info(f"Translator: no_think enabled for {model} via {thinking_param}")
         if json_response:
             log.info(f"Translator: json_response enabled for {model}")
         self._model = model
@@ -187,7 +182,7 @@ class Translator:
         if self._context_turns <= 0 or not self._history:
             return ""
         lines = []
-        for src, tgt in self._history[-self._context_turns:]:
+        for src, tgt in self._history[-self._context_turns :]:
             lines.append(f"Source: {src}")
             lines.append(f"Translation: {tgt}")
             lines.append("")
@@ -243,7 +238,7 @@ class Translator:
                 and self._history
                 and "{context}" not in self._system_prompt_template
             ):
-                for src, tgt in self._history[-self._context_turns:]:
+                for src, tgt in self._history[-self._context_turns :]:
                     msgs.append({"role": "user", "content": src})
                     msgs.append({"role": "assistant", "content": tgt})
             msgs.append({"role": "user", "content": text})
@@ -254,15 +249,15 @@ class Translator:
             self._history.append((text, result))
             max_keep = self._context_turns + 2
             if len(self._history) > max_keep:
-                self._history = self._history[-self._context_turns:]
+                self._history = self._history[-self._context_turns :]
 
     def _build_request_kwargs(self, system_prompt, text, stream=False):
-        kwargs = dict(
-            model=self._model,
-            messages=self._build_messages(system_prompt, text),
-            max_tokens=self._max_tokens,
-            temperature=self._temperature,
-        )
+        kwargs = {
+            "model": self._model,
+            "messages": self._build_messages(system_prompt, text),
+            "max_tokens": self._max_tokens,
+            "temperature": self._temperature,
+        }
         for k in _OVERRIDE_KEYS:
             if k in self._overrides:
                 kwargs[k] = self._overrides[k]
@@ -337,9 +332,7 @@ class Translator:
         for chunk in stream:
             if time.monotonic() > deadline:
                 stream.close()
-                raise TimeoutError(
-                    f"Translation exceeded {self._timeout}s total timeout"
-                )
+                raise TimeoutError(f"Translation exceeded {self._timeout}s total timeout")
             if hasattr(chunk, "usage") and chunk.usage:
                 self._last_prompt_tokens = chunk.usage.prompt_tokens or 0
                 self._last_completion_tokens = chunk.usage.completion_tokens or 0
@@ -372,10 +365,7 @@ class Translator:
         """Detect repetition loops in model output."""
         if not text or len(text) < 40:
             return False
-        for plen in range(8, len(text) // 2 + 1):
-            if text[plen:plen * 2] == text[:plen]:
-                return True
-        return False
+        return any(text[plen : plen * 2] == text[:plen] for plen in range(8, len(text) // 2 + 1))
 
     def _translate_sync(self, system_prompt, text):
         kwargs = self._build_request_kwargs(system_prompt, text, stream=False)
@@ -407,9 +397,7 @@ class Translator:
         for chunk in stream:
             if time.monotonic() > deadline:
                 stream.close()
-                raise TimeoutError(
-                    f"Translation exceeded {self._timeout}s total timeout"
-                )
+                raise TimeoutError(f"Translation exceeded {self._timeout}s total timeout")
             if hasattr(chunk, "usage") and chunk.usage:
                 self._last_prompt_tokens = chunk.usage.prompt_tokens or 0
                 self._last_completion_tokens = chunk.usage.completion_tokens or 0

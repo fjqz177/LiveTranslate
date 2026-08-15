@@ -64,6 +64,7 @@ def _proxy_env(proxy: str):
             os.environ["NO_PROXY"] = saved_no_proxy
         urllib.request.install_opener(saved_opener)
 
+
 MODELS_DIR = models_dir()
 
 # Registry tables and pure normalization helpers live in model_registry.py
@@ -390,8 +391,10 @@ def get_cache_entries():
         if hf_path.exists() and is_asr_cached("whisper", size, "hf"):
             entries.append((f"Whisper {size}", hf_path))
 
-    for item in list_local_faster_whisper_models():
-        entries.append((f"Whisper Local: {item['name']}", Path(item["path"])))
+    entries.extend(
+        (f"Whisper Local: {item['name']}", Path(item["path"]))
+        for item in list_local_faster_whisper_models()
+    )
 
     if torch_base.exists():
         for d in sorted(torch_base.glob("snakers4_silero-vad*")):

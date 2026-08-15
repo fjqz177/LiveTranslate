@@ -9,6 +9,7 @@ running flag, memory release) so this module has no Qt dependencies and the
 state machine is unit-testable with fake clients.
 """
 
+import contextlib
 import logging
 import threading
 import time
@@ -132,10 +133,8 @@ class AsrController:
             try:
                 current.shutdown()
             except Exception:
-                try:
+                with contextlib.suppress(Exception):
                     current.terminate()
-                except Exception:
-                    pass
         log.warning(f"ASR worker unavailable: {reason}")
         self._status_cb("ASR unavailable")
 
@@ -178,9 +177,7 @@ class AsrController:
         download left the previous worker running)."""
         with self._lock:
             client = self._client
-            self._ready = (
-                client is not None and client.status == "ready"
-            )
+            self._ready = client is not None and client.status == "ready"
 
     def snapshot_state(self) -> dict | None:
         """Restart-state dict for the current client, or None when idle."""
@@ -372,10 +369,8 @@ class AsrController:
                 self.activate(client, state)
         if stale is not None:
             log.info("Discarding superseded ASR worker (newer switch won the race)")
-            try:
+            with contextlib.suppress(Exception):
                 stale.shutdown()
-            except Exception:
-                pass
             return False
         name = state.get("display_name") or state.get("type")
         self._status_cb(f"{name} [{state.get('device_label', state['device'])}]")
@@ -389,11 +384,7 @@ class AsrController:
                 return  # an engine switch already replaced/cleared it
             state = dict(self._restart_state) if self._restart_state else None
             attempt = self._restart_count + 1
-            give_up = (
-                state is None
-                or not state.get("config")
-                or attempt > self._restart_max
-            )
+            give_up = state is None or not state.get("config") or attempt > self._restart_max
             self._restart_count = attempt
             self._client = None
             self._ready = False
@@ -407,10 +398,8 @@ class AsrController:
         try:
             dead_client.shutdown()
         except Exception:
-            try:
+            with contextlib.suppress(Exception):
                 dead_client.terminate()
-            except Exception:
-                pass
         if not self._is_running():
             return  # shutting down; do not spawn a replacement worker
         if give_up:
@@ -421,15 +410,11 @@ class AsrController:
             self._status_cb("ASR unavailable")
             return
         log.warning(
-            f"ASR worker died ({reason}); auto-restart attempt "
-            f"{attempt}/{self._restart_max}"
+            f"ASR worker died ({reason}); auto-restart attempt {attempt}/{self._restart_max}"
         )
         self._release_memory()
         if self.start_worker_from_state(state, gen):
-            log.info(
-                f"ASR worker auto-restarted: {state.get('type')} on "
-                f"{state.get('device')}"
-            )
+            log.info(f"ASR worker auto-restarted: {state.get('type')} on {state.get('device')}")
         elif self.client is None:
             self._status_cb("ASR unavailable")
 
@@ -479,10 +464,8 @@ class AsrController:
         try:
             old_client.shutdown()
         except Exception:
-            try:
+            with contextlib.suppress(Exception):
                 old_client.terminate()
-            except Exception:
-                pass
         self._release_memory()
         if not self._is_running():
             with self._lock:

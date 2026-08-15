@@ -4,95 +4,72 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-LiveTranslate is a real-time audio translation system for video players on Windows. It captures system audio via WASAPI loopback, runs speech recognition, and translates via LLM APIs, displaying results in a transparent overlay.
+LiveTranslate is a real-time audio translation system for video players. It captures system audio via loopback, runs speech recognition, and translates via LLM APIs, displaying results in a transparent overlay.
 
-**Current phase**: Phase 0 Python prototype (Phase 1 will be a C++ DirectShow Audio Tap Filter).
+**Current phase**: full rewrite on the `rewrite` branch per 重做执行计划.md (Windows-only prototype → three-platform product). Executed so far: Phase 0 (baseline fix, CI skeleton), Phase 1 (src layout, uv workspace, torch-free base deps with engine extras, platformdirs data dirs, quality tooling). Phase 2 (platform abstraction layer) is next.
 
 ## Running
 
-All environment management goes through uv (Python, dependencies, venv are managed from `pyproject.toml` + `uv.lock`; no system Python needed):
+All environment management goes through uv (Python, dependencies, venv managed from `pyproject.toml` + `uv.lock`; no system Python needed):
 
 ```bash
-uv sync --all-groups      # create/repair .venv (idempotent, managed CPython 3.12)
-uv run main.py            # auto-syncs then launches
+# Base deps + default engines (Windows/Linux; torch comes from the pytorch index)
+uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper
+uv run livetranslate        # console-script entry (src/livetranslate/__main__.py)
+
+# CPU-only torch variant:
+uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper \
+  --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
 ```
 
-- **CUDA variant switch** (torch comes from the named `pytorch` index): re-run `install.bat` (interactive), or `uv sync --index "pytorch=https://download.pytorch.org/whl/cu128"` (RTX 50xx) / `.../whl/cpu` (no GPU), then record the choice with `echo cu128 > .venv\.torch-index` (or `cpu`/`cu126`). `start.bat` and `update.bat` read `.venv\.torch-index` and pass the index back to uv on every run — without it, `uv run` re-resolves the lockfile to the project default (cu126) and silently reinstalls torch. Do NOT `git checkout -- uv.lock` while the venv still uses another variant; `update.bat` does its own discard-then-pull-then-resync dance with the recorded variant.
-- Never mix in `pip install` — `uv sync` prunes packages that are not in the lockfile. Ad-hoc tools: `uvx` (e.g. `uvx ruff`, `uvx pytest`).
-- `install.bat` installs uv through a fallback chain when GitHub is blocked (PyPI mirrors for the uv wheel, then a python.org mirror for a pip host); that route drops `uv.exe` into git-ignored `.\tools\bin`, which `start.bat`/`update.bat` fall back to via the `%UVCMD%` variable.
+- The **base dependency set is deliberately torch-free**: VAD (Phase 2) and SenseVoice (Phase 5) move to onnxruntime, whisper runs on ctranslate2/whisper.cpp/mlx. `engine-*` extras own the backends; `engine-torch-vad` is temporary (Phase 1 only, deleted when VAD switches to onnx).
+- The old launcher family (install.bat/ps1, start.bat, update.bat, build_release.ps1, release_templates/) and the `.torch-index` variant mechanism are **deleted**. Never resurrect them; the installers arrive in Phase 7 and the update model is signed manifests, not git pull.
+- Never mix in `pip install` — `uv sync` prunes packages that are not in the lockfile. Ad-hoc tools: `uvx` (e.g. `uvx ruff`).
 
-Linter: `uv run ruff check .` (config lives in `pyproject.toml` `[tool.ruff.lint]`). E402 (module import not at top) is allowed only with an inline `# noqa: E402` at the three places that genuinely need it: the entry shim's torch-before-Qt import, `modeling/manager.py`'s mid-module re-exports and `ui/overlay.py`'s theme re-export. `tests/test_architecture.py` enforces the package layering rules — new modules must fit them.
+Quality gates (all must be green; run before committing):
+
+```bash
+uv run ruff check . && uv run ruff format --check .
+uv run pytest tests/
+uv run mypy src       # progressive: core is strict, see [tool.mypy] overrides
+```
 
 ## Architecture
 
-The pipeline runs in background threads: **Audio Capture (32ms chunks) -> VAD -> ASR -> Translation (async) -> Overlay**
-
-Layered package `livetranslate/` (all `__init__.py` files are empty; dependency direction is enforced by `tests/test_architecture.py`):
+Layered package under `src/livetranslate/` (all `__init__.py` files are empty; dependency direction enforced by `tests/test_architecture.py`):
 
 ```
-main.py                        Entry shim (the ONLY root module). Owns the import
-                               order: apply_cache_env() -> import torch -> import app.
-  |-- livetranslate/app.py     Composition root: setup_logging, MainApp, main()
-  |
-  |-- livetranslate/core/      Pure core — no Qt, no engines
-  |   |-- paths.py             PROJECT_ROOT anchor for all runtime paths
-  |   |-- i18n.py              t()/set_lang() + LANGUAGES/LANGUAGE_DISPLAY tables
-  |   |-- settings.py          Pure persistence: atomic writes, SETTINGS_FILE,
-  |   |                        load/save_user_settings (no Qt)
-  |   |-- pipeline.py          Pipeline: capture/ASR threads, incremental-ASR state
-  |   |                        machine, translation dispatch, message/stat counters
-  |   |-- translator.py        OpenAI-compatible API client, streaming, JSON schema
-  |   |-- segment_text.py      Pure text logic: sentence split, overlap strip
-  |   |-- transcript_writer.py Session transcripts (original / translation / all)
-  |   |-- theme.py             DEFAULT_STYLE / STYLE_PRESETS / migrate_style
-  |   |-- benchmark.py         Translation benchmark (BENCH_SENTENCES, run_benchmark())
-  |   └── torch_env.py         .venv/.torch-index vs installed torch build validation
-  |
-  |-- livetranslate/modeling/  Model tables / cache / download (no Qt, no torch)
-  |   |-- registry.py          Pure model tables + normalize/migrate/alias helpers
-  |   |-- cache.py             Filesystem cache detection (models_dir parameterized)
-  |   └── manager.py           Downloads + re-exports of registry/cache
-  |
-  |-- livetranslate/audio/     Capture + VAD; Phase 1 backend seam
-  |   |-- capture.py           WASAPI loopback via pyaudiowpatch; command queue drives
-  |   |                        device switches
-  |   └── vad/processor.py     VADProcessor facade (mode -> scorer selection)
-  |       vad/scorer.py        ConfidenceScorer protocol: Silero / energy / always-speech
-  |       vad/segmenter.py     SpeechSegmenter: pure VAD state machine (locked, torch-free)
-  |
-  |-- livetranslate/asr/
-  |   |-- protocol.py          Wire frames + TranscriptionResult/EngineCapabilities/
-  |   |                        ASREngineBase contract
-  |   |-- worker.py            ASR subprocess entrypoint; ENGINE_FACTORIES registry +
-  |   |                        handle_message dispatch
-  |   |-- client.py            Main-process ASR worker manager (spawn, Pipe IPC, ping)
-  |   |-- controller.py        AsrController: worker lifecycle state machine
-  |   |-- remote.py            Remote Whisper HTTP client (RemoteASRError -> recovery)
-  |   |-- engines/whisper.py   faster-whisper backend
-  |   |-- engines/sensevoice.py FunASR SenseVoice backend
-  |   |-- engines/funasr.py    FunASR facade (sensevoice / nano family dispatch)
-  |   |-- engines/funasr_nano.py FunASR Nano backend
-  |   |-- engines/anime_whisper.py Anime-Whisper backend (ja anime/galgame)
-  |   └── vendor/funasr_nano/  Vendored third-party nano model code (ruff-excluded)
-  |
-  |-- livetranslate/ui/        All Qt code
-  |   |-- app_shell.py         Tray menu, hotkeys, cross-window sync (build_tray_shell)
-  |   |-- overlay.py           PyQt6 transparent overlay (2-row header)
-  |   |-- subtitle_window.py   Standalone subtitle window for OBS capture
-  |   |-- subtitle_settings.py Subtitle window settings UI
-  |   |-- settings_bridge.py   SettingsStore(QObject) over core/settings.py
-  |   |-- dialogs.py           Setup wizard, model download/load dialogs, ModelEditDialog
-  |   |-- log_window.py        Real-time log viewer
-  |   |-- hotkeys.py           Global hotkeys (Win32 RegisterHotKey + native filter)
-  |   └── panel/panel.py       ControlPanel (signals, store, tab assembly, auto-save)
-  |       panel/tabs/*.py      7 tab modules (vad/translation/style/subtitle/benchmark/
-  |                            cache/changelog) on TabBase (_tab_base.py)
-  |
-  |-- server/asr_server.py     Standalone FastAPI remote-ASR server (own entry point)
-  └── scripts/test_audio.py    Dev tool: loopback capture sanity check
-```
+src/livetranslate/__main__.py    The ONLY entry point. Owns the import order:
+                                 apply_cache_env() before torch; torch before
+                                 PyQt6 (Windows-only DLL conflict, gated by
+                                 sys.platform).
+  |-- src/livetranslate/app.py    Composition root: setup_logging, MainApp, main()
+  |-- src/livetranslate/core/     Pure core — no Qt, no engines
+  |   |-- paths.py                Runtime paths: portable mode > platformdirs >
+  |   |                           legacy ./models/ fallback; PROJECT_ROOT anchor
+  |   |-- settings.py             Pure persistence: atomic writes, canonical
+  |   |                           SETTINGS_FILE, legacy user_settings.json
+  |   |                           one-way migration on first load
+  |   |-- i18n.py / theme.py / segment_text.py / translator.py /
+  |   |   pipeline.py / transcript_writer.py / benchmark.py
+  |-- src/livetranslate/modeling/ Model tables / cache / download (models_dir
+  |                              parameterized; manager re-exports registry/cache)
+  |-- src/livetranslate/audio/    capture.py (WASAPI via pyaudiowpatch; Phase 2
+  |                              splits it into AudioBackend + backends/) and
+  |                              vad/ (processor / scorer / segmenter; Phase 2
+  |                              switches Silero to onnxruntime)
+  |-- src/livetranslate/asr/      protocol.py (engine contract) / worker.py (ASR
+  |                              subprocess entry) / client.py / controller.py /
+  |                              remote.py / engines/ (whisper, sensevoice,
+  |                              funasr, funasr_nano, anime_whisper) / vendor/
+  |-- src/livetranslate/ui/       All Qt code: app_shell, overlay,
+  |                              subtitle_window/settings, settings_bridge,
+  |                              dialogs, log_window, hotkeys (Win32), panel/
+  |-- src/livetranslate/platform/ Phase 2: hotkeys/system/window/permissions
+  |                              protocols with per-OS backends
+  ```
 
-Dependency rules (asserted in `tests/test_architecture.py`): `core` never imports Qt; `modeling`/`audio`/`asr` never import Qt or `ui`; `ui` never imports `asr/engines` (only the worker process loads engine backends); `livetranslate.app` is the composition root and nothing inside the package imports it. The repository root stays a single-module namespace (only `main.py`).
+Dependency rules (asserted in `tests/test_architecture.py`): `core` never imports Qt; `modeling`/`audio`/`asr` never import Qt or `ui`; `ui` never imports `asr/engines` (only the worker process loads engine backends); `livetranslate.app` is the composition root and nothing inside the package imports it (except `__main__.py`); the repository root contains **no .py modules**.
 
 ### Threading / Process Model
 
@@ -100,137 +77,27 @@ Dependency rules (asserted in `tests/test_architecture.py`): `core` never import
 - **Capture thread**: `Pipeline._capture_loop` reads audio and runs VAD
 - **ASR queue thread**: `Pipeline._asr_loop` drains VAD segments and calls `AsrController.transcribe()`
 - **ASR worker process**: `livetranslate/asr/worker.py` owns the concrete ASR backend/model and runs inference over `multiprocessing.Pipe`
-- **ASR loading**: `_switch_asr_engine()` in `livetranslate/app.py` stops the current worker, then starts the target worker in a background thread; if target loading fails, it restarts the previous worker from its saved config. All lifecycle state lives in `AsrController`
-- Cross-thread UI updates use **Qt signals** (e.g., `add_message_signal`, `update_translation_signal`)
-- ASR readiness tracked by `AsrController.ready`; the pipeline drops segments while no ready worker exists
+- Cross-thread UI updates use **Qt signals**; ASR readiness tracked by `AsrController.ready`
 
-### Configuration
+### Configuration & Data
 
-- `config.yaml` - Base configuration (audio, ASR, translation, subtitle defaults)
-- `user_settings.json` - Runtime settings persisted by control panel (models, VAD params, ASR engine choice, optional `cache_path`). Takes priority over config.yaml on load.
+- `config.yaml` - shipped defaults (audio, ASR, translation, subtitle)
+- `settings.json` - runtime settings at `user_config_dir("LiveTranslate")/settings.json` (Windows: `%APPDATA%\LiveTranslate`); pre-rewrite `user_settings.json` at the repo root is **migrated one-way on first load** and kept as a backup
+- Models at `models_dir()`: portable root if portable mode, else legacy repo-root `./models/` when present (never moved), else `user_data_dir/LiveTranslate/models`. `apply_cache_env()` sets MODELSCOPE_CACHE/HF_HOME/TORCH_HOME before torch import
+- Transcripts at `user_data_dir/LiveTranslate/transcripts`, logs at `user_log_dir/LiveTranslate`
+- Portable mode: `LIVETRANSLATE_PORTABLE=1` or a `portable.ini` next to the executable/repo root puts all data back next to the app
 
-### Model Config
+### Model Config (unchanged user-facing shape)
 
-Each model in `user_settings.json` has: `name`, `api_base`, `api_key`, `model`, `proxy` ("none"/"system"/custom URL), and optional per-model flags:
+Each model in settings has: `name`, `api_base`, `api_key`, `model`, `proxy` ("none"/"system"/custom URL), and optional per-model flags: `no_system_role`, `no_think` (DeepSeek `extra_body={"thinking":{"type":"disabled"}}`, Qwen `{"enable_thinking":False}`), `streaming`, `json_response`, `context_turns`, `input_price`/`output_price`, `overrides` (temperature/top_p/max_tokens/frequency_penalty/presence_penalty/seed), `extra_body`. `Translator._build_request_kwargs()` is the single request-assembly point.
 
-- `no_system_role` (bool): Merges system prompt into user message for APIs that reject system role (e.g. Qwen-MT)
-- `no_think` (bool, default True): Disables reasoning with the provider-specific request shape: DeepSeek uses `extra_body={"thinking": {"type": "disabled"}}`, while Qwen-compatible APIs use `extra_body={"enable_thinking": False}`
-- `streaming` (bool, default True): Per-model streaming toggle; streaming mode yields partial text via `translate_iter()` generator
-- `json_response` (bool, default False): Uses `response_format={"type": "json_schema"}` with schema `{"t": "string"}` for structured output; mutually exclusive with streaming UI display
-- `context_turns` (int, default 0): Number of recent (source, translation) pairs to include as multi-turn context in messages
-- `input_price`/`output_price` (float, per 1M tokens): Token pricing for cost estimation displayed in MonitorBar
-- `overrides` (dict, optional): Per-request OpenAI chat-completion params that override defaults — supported keys `temperature`, `top_p`, `max_tokens`, `frequency_penalty`, `presence_penalty`, `seed`. Only keys present in the dict are sent; absent keys fall back to constructor defaults (temperature/max_tokens) or are omitted entirely (others)
-- `extra_body` (dict, optional): Provider-specific params (e.g. `thinking`, `thinking_budget`, `reasoning_effort`) merged into the request's `extra_body`. Explicit values override the automatic `no_think` parameter
-- Proxy handling: `proxy="none"` uses `httpx.Client(trust_env=False)` to bypass system proxy; `proxy="system"` uses default httpx behavior (env vars)
-- `Translator._build_request_kwargs()` is the single assembly point — it injects `overrides`, merges `extra_body` with `no_think`, and stamps `response_format` for `json_response`. All three code paths (`_translate_sync`, `_translate_streaming`, streaming `translate_iter`) go through it
-- ModelEditDialog "Advanced Parameters" group uses `[Override] checkbox + value widget` pattern — unchecked rows don't write to the `overrides` dict, preserving backward-compat. `extra_body` is a multi-line JSON text field validated on OK
-- Editing the active model in ModelEditDialog triggers `model_changed` signal to immediately apply changes
+## Key Patterns
 
-### Subtitle Window (livetranslate/ui/subtitle_window.py)
-
-Standalone transparent window for OBS capture, separate from the main overlay:
-- `SubtitleWindow`: Frameless, transparent, middle-click draggable, auto-hides after timeout, default position (100, 100)
-- `_SubtitleTextWidget`: QPainterPath-based outlined text rendering per line, with automatic word-wrap and entry/exit animations
-- Text rendered to cached QPixmap; animations only blit the cached image (no per-frame path rendering)
-- Each line has independent font, color, outline, alignment, animation settings
-- Long text auto-wraps at punctuation/word boundaries, expanding widget height for multiple lines
-- `desired_height()` returns height based on wrapped line count (never 0), preventing window collapse when empty
-- Window height animates smoothly (150ms OutCubic) when wrap count changes, keeping vertical center stable
-- Animation order: exit animation → height change → entry animation
-- Settings UI in `livetranslate/ui/subtitle_settings.py`: grid layout, text lines as list with double-click edit dialog
-
-### Overlay UI (livetranslate/ui/overlay.py)
-
-DragHandle is a 2-row header bar:
-- **Row 1**: Draggable title + action buttons (Hide, Subtitle, Paused/Running, Clear, Full/Compact, Settings, Quit)
-- **Row 2**: Checkboxes (Click-through, Top-most, Auto-scroll, Taskbar) + Model combo + Target Language combo
-
-MonitorBar displays: ASR device, CPU/RAM/GPU usage, ASR/TL counts, token usage with cost estimation (¥/$ based on UI language).
-
-Style system:
-- `DEFAULT_STYLE` and `STYLE_PRESETS` defined in `livetranslate/core/theme.py` — 14 presets including terminal themes (Dracula, Nord, Monokai, Solarized, Gruvbox, Tokyo Night, Catppuccin, One Dark, Everforest, Kanagawa); `PRESET_NAMES` drives the settings preset combo
-- Default style is high-contrast (pure black background, white translation text, 14pt)
-- Original and translation text have independent `font_family` fields (`original_font_family`, `translation_font_family`)
-- `SubtitleOverlay.apply_style(style)` updates container/header backgrounds, window opacity, and rebuilds all message HTML; messages hold per-instance style/compact state (no class-level globals)
-- Style dict stored in `user_settings.json` under `"style"` key; forwarded via `settings_changed` signal → `app.py` → `overlay.apply_style()`
-- Backward compat: old `font_family` key auto-migrated to split fields by `theme.migrate_style()`
-
-Key overlay features:
-- **Top-most**: Toggles `WindowStaysOnTopHint`; requires `setWindowFlags()` + `show()` to take effect
-- **Click-through**: Uses Win32 `WS_EX_TRANSPARENT` on the scroll area while keeping header interactive
-- **Auto-scroll**: Controls whether new messages/translations auto-scroll to bottom
-- **Model combo**: Populated from `user_settings.json` models list; switching emits `model_switch_requested` signal
-- **Target Language combo**: Emits `target_language_changed`; synced from settings on startup
-- **Compact mode animation**: Toggles between full and minimumHeight with 200ms size animation; uses `frameGeometry()` for actual window size to avoid Windows MINMAXINFO mismatch; skips animation when height difference < 10px
-- **Position persistence**: `moveEvent`/`resizeEvent` with 500ms debounce save `overlay_x/y/w/h` to `user_settings.json`; restored on startup
-- **Reset positions**: `reset_positions` signal from ControlPanel; subtitle window → (100, 100), overlay → bottom-right of screen
-
-### Settings UX
-
-- **Auto-save with debounce**: All control panel settings (combos, spinboxes) auto-save after 300ms debounce via `_auto_save()` → `_do_auto_save()`. No manual Save button needed.
-- **Slider special handling**: VAD/Energy sliders update labels in real-time but only trigger save on `sliderReleased` (mouse) or immediately for keyboard input (`isSliderDown()` check).
-- **Prompt auto-apply**: System prompt TextEdit uses 600ms debounce via `textChanged` signal — no manual Apply button needed.
-- **Cache path**: Default `./models/` (not `~/.cache`). Applied at startup in the root `main.py` shim before `import torch` via `livetranslate.modeling.manager.apply_cache_env()`.
-- **Whisper group visibility**: Shows/hides download group when switching ASR engine; window auto-resizes via `sizeHint()`.
-- **QDoubleSpinBox precision**: All float values `round()` to 2 decimal places on save to avoid floating-point drift (e.g. `0.9999999999999992`).
-
-### Startup Flow
-
-1. `main.py` reads `user_settings.json` and calls `apply_cache_env()` before `import torch`
-2. First launch (no `user_settings.json`) → `SetupWizardDialog`: choose hub + path + download Silero+SenseVoice
-3. Non-first launch but models missing → `ModelDownloadDialog`: auto-download missing models
-4. All models ready → create main UI (overlay, panel, pipeline)
-5. Runtime ASR engine switch: if uncached → `ModelDownloadDialog`; then `_ModelLoadDialog` while the app shuts down the current worker and loads the target worker. If target loading fails, the app tries to restore the previous worker.
-
-### Incremental ASR
-
-Continuous speech is processed incrementally to reduce latency (enabled by `incremental_asr` setting). All logic lives in `livetranslate/core/pipeline.py` with pure text helpers in `livetranslate/core/segment_text.py`:
-
-- **Pipeline loop** checks `_do_interim_asr()` every ~1s while VAD is accumulating speech (buffer > `interim_interval`)
-- **Sentence splitting** via `pysbd` library (rule-based, 23 languages, ~0.08ms/call), with comma fallback:
-  - pysbd handles sentence-ending punctuation (。！？!?.) and language-specific rules (Mr./Dr., abbreviations)
-  - CJK comma `、` fallback at 25-char threshold (Japanese clause separator)
-  - Western comma `,，;；` fallback at 60-char threshold for long unsplit sentences
-  - Both fallbacks require `before > 15 chars` and `after > 3 chars` to avoid fragments
-- **Trim with safety margin**: After committing sentences, proportional audio trim + 0.3s margin to reduce echo; keeps ≥0.5s remainder
-- **Echo dedup**: `segment_text.strip_committed_overlap()` removes re-recognized text by matching committed tail against new text prefix
-- **Short utterance buffering**: Fragments ≤8 alnum chars buffered in `_interim_pending`, prepended to next sentence
-
-### VAD Behavior
-
-- **Progressive silence**: Buffer越长接受越短的停顿切分 (<3s=full, 3-6s=half, 6-10s=quarter of silence_limit)
-- **Adaptive silence**: Tracks recent pause durations, sets threshold to P75 × 1.2, auto-adjusts between 0.3s~2.0s
-- **Backtrack split**: Max duration时回溯smoothed confidence history找最低谷切分，remainder保留到下一段
-- **Speech density filter**: `_flush_segment()` discards segments where <25% of chunks are above confidence threshold
-- **Short segment merge**: Segments below `min_speech_duration` are NOT discarded — VAD does a soft-reset (`_is_speaking=False`) but keeps the buffer, which naturally merges with the next speech onset
-- **Trimmed segment handling**: `_was_trimmed` flag (set by `trim_front`) ensures interim ASR remainders are `force_flush()`ed instead of being dropped by min_speech check
-
-### Key Patterns
-
-- `torch` must be imported before PyQt6 to avoid DLL conflicts on Windows (PyTorch 2.9.0+ bug, see `main.py` and [pytorch#166628](https://github.com/pytorch/pytorch/issues/166628))
-- Cache env vars set at module level in `main.py` before `import torch` to ensure `TORCH_HOME` is respected
-- Deferred initialization: ASR model loading and settings application happen via `QTimer.singleShot(100)` after UI is shown to prevent startup freeze
-- `make_openai_client()` in `livetranslate/core/translator.py` is the single shared function for proxy-aware OpenAI client creation (used by both translator and benchmark)
-- `create_app_icon()` in `livetranslate/app.py` generates the app icon; set globally via `app.setWindowIcon()` so all windows inherit it
-- Model cache detection (`is_asr_cached`, `get_local_model_path`) checks both ModelScope and HuggingFace paths to avoid redundant downloads when switching hubs
-- Settings log output (`_apply_settings`) filters out `models` and `system_prompt` to avoid leaking API keys
-- FunASR Nano: `livetranslate/asr/engines/funasr_nano.py` does `os.chdir(model_dir)` before `AutoModel()` inside the ASR worker process, so relative paths in config.yaml (e.g. `Qwen3-0.6B`) resolve locally instead of triggering HuggingFace Hub network requests, without changing the GUI process cwd
-- `Translator` defaults to 10s timeout via `make_openai_client()` to prevent API calls from hanging indefinitely
-- Log window is created at startup but hidden; shown via tray menu "Show Log"
-- Audio chunk duration is 32ms (512 samples at 16kHz), matching Silero VAD's native window size for minimal latency
-- FunASR `disable_pbar=True` required in all `generate()` calls — tqdm crashes in GUI process when flushing stderr
-- ASR engine lifecycle: the GUI process never instantiates `ASREngine`, `FunASREngine`, or `AnimeWhisperEngine` directly. It owns an `ASRClient`; each worker process owns one concrete backend/model. Engine/model/device changes shut down the current worker first, then start a new worker. On target load failure, the saved previous worker config is used to restore ASR.
-- Whisper (ctranslate2) only accepts `device="cuda"` not `"cuda:0"`; device index passed via `device_index` param. Parsed from combo text like `"cuda:0 (RTX 4090)"` in `_switch_asr_engine`
-- ASR text density filter: segments ≥2s producing ≤3 alnum characters are discarded as noise
-- Settings file uses atomic write (write to `.tmp` then `os.replace`) to prevent corruption on crash
-- `stop()` joins pipeline thread before flushing VAD to prevent concurrent `_process_segment` calls
-- Cancelled ASR download leaves the current worker running; failed target worker load attempts to restore the previous worker config
-- `Translator._build_system_prompt` catches format errors in user prompt templates, falls back to DEFAULT_PROMPT
-- Translation prompt presets: `PROMPT_PRESETS` in `livetranslate/core/translator.py` (daily/esports/anime), selectable via control panel combo
-- `translate_iter()` is a generator that yields accumulated partial text for streaming UI; `translate()` is the blocking equivalent
-- Streaming UI: `update_streaming_signal` → `ChatMessage.update_streaming()` with 50ms QTimer throttle; `set_translation()` finalizes
-- `RepetitionError` raised when model output contains repetition loops (pattern length 8+); caught in `_translate_async`, shows user-facing warning
-- Changelog: `i18n/CHANGELOG_{lang}.md` files rendered as HTML in Settings → Changelog tab via `_load_latest_changelog()`
+- `torch` must be imported before PyQt6 **on Windows only** (pytorch#166628); the shim gates it by `sys.platform`, and `app.py` treats torch as optional (`torch = None` fallback)
+- Engine groups (`engine-*` extras) may be absent at runtime: the GUI must never hard-import torch/funasr/faster_whisper; workers fail gracefully with a user-facing "install engine" message
+- Settings writes are atomic (tmp + replace); load failures recover to defaults and keep a backup
+- Changelog: `i18n/CHANGELOG_{lang}.md` rendered as HTML in the settings changelog page
+- Commit messages: Conventional Commits in English, no Co-Authored-By; quality gates must be green before committing
 
 ## Language & Style
 

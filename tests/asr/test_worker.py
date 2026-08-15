@@ -211,9 +211,7 @@ def _fake_worker_main(conn):
         language = None
 
         def transcribe(self, audio, word_timestamps=False):
-            return TranscriptionResult(
-                text="hello world", language=self.language or "en"
-            )
+            return TranscriptionResult(text="hello world", language=self.language or "en")
 
         def set_language(self, language):
             self.language = None if language == "auto" else language

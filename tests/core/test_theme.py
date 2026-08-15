@@ -48,7 +48,7 @@ class TestMigrateStyle:
 
 class TestPresets:
     def test_preset_names_match_registry(self):
-        assert PRESET_NAMES == list(STYLE_PRESETS)
+        assert list(STYLE_PRESETS) == PRESET_NAMES
         assert len(PRESET_NAMES) == 14  # default + transparent + compact + 11 themes
 
     def test_every_preset_carries_preset_key(self):

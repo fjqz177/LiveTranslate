@@ -42,11 +42,11 @@ class TestRegistry:
     def test_register_and_unregister_bookkeeping(self, monkeypatch):
         calls = []
 
-        def fake_register(hwnd, hk_id, mods, vk):
+        def fake_register(_hwnd, hk_id, mods, vk):
             calls.append(("register", hk_id, mods, vk))
             return 1  # success
 
-        def fake_unregister(hwnd, hk_id):
+        def fake_unregister(_hwnd, hk_id):
             calls.append(("unregister", hk_id))
             return 1
 
@@ -61,9 +61,7 @@ class TestRegistry:
         assert mgr._hotkeys == {}
 
     def test_failed_registration_returns_false(self, monkeypatch):
-        monkeypatch.setattr(
-            ctypes.windll.user32, "RegisterHotKey", lambda *a: 0
-        )
+        monkeypatch.setattr(ctypes.windll.user32, "RegisterHotKey", lambda *a: 0)
         mgr = HotkeyManager()
         assert mgr.register("pause", 0x0003, ord("P")) is False
         assert mgr._hotkeys == {}

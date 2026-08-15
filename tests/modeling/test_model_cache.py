@@ -48,14 +48,7 @@ class TestModelScopeLayouts:
         assert _ms_model_path("iic", "SenseVoiceSmall", tmp_path).exists()
 
     def test_ms_138_snapshot_layout_detected(self, tmp_path):
-        snap = (
-            tmp_path
-            / "modelscope"
-            / "models"
-            / "iic--SenseVoiceSmall"
-            / "snapshots"
-            / "abc123"
-        )
+        snap = tmp_path / "modelscope" / "models" / "iic--SenseVoiceSmall" / "snapshots" / "abc123"
         snap.mkdir(parents=True)
         found = _ms_model_path("iic", "SenseVoiceSmall", tmp_path)
         assert found == snap
@@ -67,14 +60,10 @@ class TestModelScopeLayouts:
 
     def test_is_asr_cached_funasr_via_ms_layout(self, tmp_path):
         (tmp_path / "modelscope" / "iic" / "SenseVoiceSmall").mkdir(parents=True)
-        assert is_asr_cached(
-            "funasr", "sensevoice-small", "ms", models_dir=tmp_path
-        )
+        assert is_asr_cached("funasr", "sensevoice-small", "ms", models_dir=tmp_path)
 
     def test_is_asr_cached_not_cached_when_empty(self, tmp_path):
-        assert not is_asr_cached(
-            "funasr", "sensevoice-small", "ms", models_dir=tmp_path
-        )
+        assert not is_asr_cached("funasr", "sensevoice-small", "ms", models_dir=tmp_path)
 
 
 # ── HuggingFace interrupted downloads ──
@@ -119,9 +108,7 @@ class TestHfRepoComplete:
         assert not _hf_repo_complete("a", "b", min_bytes=10, models_dir=tmp_path)
 
     def test_empty_snapshot_dir_not_complete(self, tmp_path):
-        (tmp_path / "huggingface" / "hub" / "models--a--b" / "snapshots" / "s1").mkdir(
-            parents=True
-        )
+        (tmp_path / "huggingface" / "hub" / "models--a--b" / "snapshots" / "s1").mkdir(parents=True)
         assert not _hf_repo_complete("a", "b", models_dir=tmp_path)
 
 
@@ -141,20 +128,14 @@ class TestQwenWeights:
         assert qwen_weights_present(tmp_path)
 
     def test_nano_not_cached_without_qwen_weights(self, tmp_path):
-        (tmp_path / "modelscope" / "FunAudioLLM" / "Fun-ASR-Nano-2512").mkdir(
-            parents=True
-        )
+        (tmp_path / "modelscope" / "FunAudioLLM" / "Fun-ASR-Nano-2512").mkdir(parents=True)
         (tmp_path / "modelscope" / "FunAudioLLM" / "Fun-ASR-Nano-2512" / "Qwen3-0.6B").mkdir()
-        assert not is_asr_cached(
-            "funasr", "funasr-nano-2512", "ms", models_dir=tmp_path
-        )
+        assert not is_asr_cached("funasr", "funasr-nano-2512", "ms", models_dir=tmp_path)
 
     def test_nano_cached_with_qwen_weights(self, tmp_path):
         model_dir = tmp_path / "modelscope" / "FunAudioLLM" / "Fun-ASR-Nano-2512"
         _write(model_dir / "Qwen3-0.6B" / "model.safetensors")
-        assert is_asr_cached(
-            "funasr", "funasr-nano-2512", "ms", models_dir=tmp_path
-        )
+        assert is_asr_cached("funasr", "funasr-nano-2512", "ms", models_dir=tmp_path)
 
 
 # ── Anime-Whisper ──
@@ -163,12 +144,7 @@ class TestQwenWeights:
 class TestAnimeWhisper:
     def test_cached_with_weights_and_config(self, tmp_path):
         snap = (
-            tmp_path
-            / "huggingface"
-            / "hub"
-            / "models--litagin--anime-whisper"
-            / "snapshots"
-            / "s1"
+            tmp_path / "huggingface" / "hub" / "models--litagin--anime-whisper" / "snapshots" / "s1"
         )
         _write(snap / "model.safetensors")
         _write(snap / "config.json")
@@ -176,12 +152,7 @@ class TestAnimeWhisper:
 
     def test_not_cached_without_weights(self, tmp_path):
         snap = (
-            tmp_path
-            / "huggingface"
-            / "hub"
-            / "models--litagin--anime-whisper"
-            / "snapshots"
-            / "s1"
+            tmp_path / "huggingface" / "hub" / "models--litagin--anime-whisper" / "snapshots" / "s1"
         )
         _write(snap / "config.json")
         assert not is_asr_cached("anime-whisper", hub="hf", models_dir=tmp_path)
@@ -255,9 +226,7 @@ class TestWhisperMsCache:
         app = tmp_path / "app"
         _write(app / "my-whisper" / "model.bin")
         _write(app / "my-whisper" / "config.json")
-        assert is_asr_cached(
-            "whisper", "my-whisper", "ms", models_dir=app / "models"
-        )
+        assert is_asr_cached("whisper", "my-whisper", "ms", models_dir=app / "models")
 
     def test_ms_repo_complete_direct(self, tmp_path):
         _write(

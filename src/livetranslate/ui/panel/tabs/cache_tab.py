@@ -75,9 +75,7 @@ class CacheTab(TabBase):
         self.refresh()
 
     def collect(self):
-        self.settings["auto_save_transcript"] = (
-            self._auto_save_transcript_cb.isChecked()
-        )
+        self.settings["auto_save_transcript"] = self._auto_save_transcript_cb.isChecked()
 
     def _open_transcripts_folder(self):
         ts_dir = transcripts_dir()
@@ -102,7 +100,7 @@ class CacheTab(TabBase):
         self._cache_list.clear()
         self._cache_entries = results
         total = 0
-        for name, path, size in results:
+        for name, _path, size in results:
             total += size
             self._cache_list.addItem(f"{name}  —  {format_size(size)}")
         if not results:
@@ -116,6 +114,13 @@ class CacheTab(TabBase):
             return
         import shutil
 
+        def _delete_one(path):
+            try:
+                shutil.rmtree(path)
+                log.info(f"Deleted: {path}")
+            except Exception as e:
+                log.error(f"Failed to delete {path}: {e}")
+
         total_size = sum(s for _, _, s in self._cache_entries)
         ret = QMessageBox.warning(
             self,
@@ -128,10 +133,6 @@ class CacheTab(TabBase):
         )
         if ret != QMessageBox.StandardButton.Yes:
             return
-        for name, path, _ in self._cache_entries:
-            try:
-                shutil.rmtree(path)
-                log.info(f"Deleted: {path}")
-            except Exception as e:
-                log.error(f"Failed to delete {path}: {e}")
+        for _name, path, _ in self._cache_entries:
+            _delete_one(path)
         QApplication.instance().quit()

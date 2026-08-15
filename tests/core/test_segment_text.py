@@ -65,14 +65,11 @@ class TestStripCommittedOverlap:
 
     def test_no_overlap_returns_text(self):
         assert (
-            strip_committed_overlap("brand new sentence", "unrelated tail")
-            == "brand new sentence"
+            strip_committed_overlap("brand new sentence", "unrelated tail") == "brand new sentence"
         )
 
     def test_strips_matching_tail_suffix(self):
-        result = strip_committed_overlap(
-            "is committed and more", "this is committed"
-        )
+        result = strip_committed_overlap("is committed and more", "this is committed")
         assert result == "and more"
 
     def test_case_insensitive(self):
