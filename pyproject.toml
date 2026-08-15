@@ -9,7 +9,7 @@ dependencies = [
     # Cap NumPy within the range supported by current Numba wheels; numba is a
     # transitive dep (funasr -> umap-learn -> pynndescent). Re-verify the cap
     # against numba's release notes before bumping.
-    "numpy>=1.24.0,<2.3",
+    "numpy>=2.2.6",
     "numba>=0.59.0",
     "PyYAML>=6.0",
     "httpx>=0.28.0",
@@ -17,8 +17,8 @@ dependencies = [
     # relies on. <4: openai 3.x swapped its HTTP stack to httpx2 and only accepts
     # our httpx.Client through a legacy shim — re-verify make_openai_client()
     # before drifting further.
-    "openai>=1.40.0,<4",
-    "psutil>=5.9.0",
+    "openai>=3.0.0",
+    "psutil>=7.2.2",
     "pysbd>=0.3.4,<1",  # unmaintained since 2021; block a hypothetical 1.x
 
     # Audio capture (Windows WASAPI loopback). Windows-only wheels — do not
@@ -29,7 +29,7 @@ dependencies = [
     # funasr is pinned exactly: it anchors a large, loosely-constrained
     # transitive subtree (librosa/scipy/transformers/umap-learn/...). Bump it
     # deliberately via `uv lock --upgrade-package funasr` + engine smoke tests.
-    "funasr==1.4.1",
+    "funasr==1.4.2",
     "faster-whisper>=1.0,<2",
     # 5.x is the validated baseline: lock/venv already run 5.15.0 and the
     # SenseVoice / Fun-ASR-Nano / anime-whisper paths all work on it. <6 blocks
