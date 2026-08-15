@@ -215,3 +215,82 @@ class TestReleaseKey:
         assert tag in ("win32", "darwin-arm64", "darwin-x86_64", "linux-x86_64") or tag.startswith(
             "linux-"
         )
+
+
+class TestDownloadAndUnpack:
+    def _zip_payload(self) -> tuple[bytes, str]:
+        import hashlib
+        import io
+        import zipfile
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("LiveTranslate/LiveTranslate.exe", b"MZ")
+            zf.writestr("LiveTranslate/_internal/x.txt", b"x")
+        payload = buf.getvalue()
+        return payload, hashlib.sha256(payload).hexdigest()
+
+    def test_download_verify_unpack(self, tmp_path, monkeypatch):
+        payload, sha = self._zip_payload()
+        info = UpdateInfo(
+            version="1.2.0",
+            channel="stable",
+            url="https://example.com/p.zip",
+            sha256=sha,
+            size=len(payload),
+            notes="",
+        )
+
+        class FakeResp:
+            status_code = 200
+
+            def raise_for_status(self):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def iter_bytes(self, _n):
+                yield payload
+
+        monkeypatch.setattr("livetranslate.core.updater.httpx.stream", lambda *a, **k: FakeResp())
+        from livetranslate.core.updater import download_and_unpack
+
+        staging = download_and_unpack(info, tmp_path)
+        assert (staging / "LiveTranslate" / "LiveTranslate.exe").read_bytes() == b"MZ"
+        assert not (tmp_path / ".update-1.2.0.zip").exists()
+
+    def test_sha_mismatch_raises(self, tmp_path, monkeypatch):
+        payload, _sha = self._zip_payload()
+        info = UpdateInfo(
+            version="1.2.0",
+            channel="stable",
+            url="https://example.com/p.zip",
+            sha256="0" * 64,
+            size=len(payload),
+            notes="",
+        )
+
+        class FakeResp:
+            status_code = 200
+
+            def raise_for_status(self):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def iter_bytes(self, _n):
+                yield payload
+
+        monkeypatch.setattr("livetranslate.core.updater.httpx.stream", lambda *a, **k: FakeResp())
+        from livetranslate.core.updater import download_and_unpack
+
+        with pytest.raises(ManifestError):
+            download_and_unpack(info, tmp_path)

@@ -46,19 +46,23 @@ def _update_info() -> UpdateInfo:
 
 
 def test_check_update_reports_new_version(panel, qapp, monkeypatch):
+    from livetranslate.core.i18n import t
+
     monkeypatch.setattr(
         "livetranslate.core.updater.fetch_and_check",
         lambda *a, **k: UpdateCheckResult(kind="new", info=_update_info()),
     )
-    shown = []
-    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: shown.append(a)))
+    boxes = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: boxes.append(self) or 0)
+    monkeypatch.setattr(QMessageBox, "clickedButton", lambda self: None)
     panel._about_tab._check_update()
     deadline = time.monotonic() + 5
-    while not shown and time.monotonic() < deadline:
+    while not boxes and time.monotonic() < deadline:
         qapp.processEvents()
         time.sleep(0.01)
-    assert shown, "update dialog never appeared"
-    assert "9.9.9" in str(shown[0])
+    assert boxes, "update dialog never appeared"
+    assert boxes[0].windowTitle() == t("update_available_title")
+    assert "9.9.9" in boxes[0].text()
     assert panel._about_tab._check_btn.isEnabled()
 
 
@@ -76,3 +80,10 @@ def test_check_update_reports_failure(panel, qapp, monkeypatch):
         time.sleep(0.01)
     assert warned, "failure dialog never appeared"
     assert "boom" in str(warned[0])
+
+
+def test_portable_update_requires_frozen_bundle():
+    """The in-place install button only appears in the frozen portable zip."""
+    from livetranslate.ui.panel.tabs.about_tab import _portable_update_available
+
+    assert _portable_update_available() is False  # dev runs have no sidecar

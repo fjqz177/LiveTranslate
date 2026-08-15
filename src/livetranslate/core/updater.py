@@ -13,6 +13,7 @@ import hashlib
 import json
 import platform as _platform
 import re
+import shutil
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -177,6 +178,33 @@ def verify_sha256(path: Path, expected: str) -> bool:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest() == expected
+
+
+def download_and_unpack(info: UpdateInfo, dest_dir: Path, timeout: float = 600.0) -> Path:
+    """Streaming download -> sha256 verify -> zip extract (§4.9 flow).
+
+    Returns the staging directory; the zip is expected to contain the
+    portable onedir folder (the sidecar swaps it into place)."""
+    import zipfile
+
+    staging = dest_dir / f".update-{info.version}"
+    tmp_zip = dest_dir / f".update-{info.version}.zip"
+    if staging.exists():
+        shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True, exist_ok=True)
+    try:
+        with httpx.stream("GET", info.url, follow_redirects=True, timeout=timeout) as resp:
+            resp.raise_for_status()
+            with tmp_zip.open("wb") as f:
+                for chunk in resp.iter_bytes(1024 * 1024):
+                    f.write(chunk)
+        if not verify_sha256(tmp_zip, info.sha256):
+            raise ManifestError("downloaded file sha256 mismatch")
+        with zipfile.ZipFile(tmp_zip) as zf:
+            zf.extractall(staging)
+    finally:
+        tmp_zip.unlink(missing_ok=True)
+    return staging
 
 
 def fetch_and_check(

@@ -10,6 +10,7 @@ from importlib import metadata as importlib_metadata
 from PyQt6.QtCore import Qt, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QDesktopServices, QFont
 from PyQt6.QtWidgets import (
+    QApplication,
     QComboBox,
     QGroupBox,
     QHBoxLayout,
@@ -36,9 +37,22 @@ def app_version() -> str:
         return "0.1.0"
 
 
+def _portable_update_available() -> bool:
+    """The sidecar-based in-place update exists only in the portable zip."""
+    import sys
+    from pathlib import Path
+
+    if not getattr(sys, "frozen", False):
+        return False
+    root = Path(sys.executable).resolve().parent.parent
+    return (root / "tools" / "update_sidecar.exe").exists()
+
+
 class AboutTab(TabBase):
     # kind, payload (UpdateInfo for "new", detail str otherwise)
     update_result = pyqtSignal(str, object)
+    apply_ready = pyqtSignal(str)  # staging dir, verified + unpacked
+    apply_failed = pyqtSignal(str)
 
     def __init__(self, panel):
         super().__init__(panel)
@@ -67,6 +81,8 @@ class AboutTab(TabBase):
         self._check_btn = QPushButton(t("btn_check_update"))
         self._check_btn.clicked.connect(self._check_update)
         self.update_result.connect(self._on_update_result)
+        self.apply_ready.connect(self._on_apply_ready)
+        self.apply_failed.connect(self._on_apply_failed)
         update_layout.addWidget(self._check_btn)
         layout.addWidget(update_group)
 
@@ -147,16 +163,30 @@ class AboutTab(TabBase):
             channel_label = (
                 t("update_channel_beta") if info.channel == "beta" else t("update_channel_stable")
             )
-            QMessageBox.information(
-                self,
-                t("update_available_title"),
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Information)
+            box.setWindowTitle(t("update_available_title"))
+            box.setText(
                 t("update_available_msg").format(
                     version=info.version,
                     channel=channel_label,
                     notes=info.notes or "—",
                     url=info.url,
-                ),
+                )
             )
+            install_btn = None
+            if _portable_update_available():
+                install_btn = box.addButton(
+                    t("update_download_install"), QMessageBox.ButtonRole.AcceptRole
+                )
+            open_btn = box.addButton(t("update_open_download"), QMessageBox.ButtonRole.ActionRole)
+            box.addButton(QMessageBox.StandardButton.Close)
+            box.exec()
+            clicked = box.clickedButton()
+            if install_btn is not None and clicked is install_btn:
+                self._download_and_apply(info)
+            elif clicked is open_btn:
+                QDesktopServices.openUrl(QUrl(info.url))
         elif kind == "uptodate":
             QMessageBox.information(
                 self,
@@ -175,3 +205,60 @@ class AboutTab(TabBase):
                 t("btn_check_update"),
                 t("update_check_failed").format(detail=str(payload)),
             )
+
+    def _download_and_apply(self, info) -> None:
+        """Portable channel: stream -> verify -> unpack in the background,
+        then hand the swap over to the sidecar."""
+        import sys
+        from pathlib import Path
+
+        from livetranslate.core.updater import download_and_unpack
+
+        root = Path(sys.executable).resolve().parent.parent
+        self._check_btn.setEnabled(False)
+        self._check_btn.setText(t("update_downloading"))
+
+        def _run() -> None:
+            try:
+                staging = download_and_unpack(info, root)
+                self.apply_ready.emit(str(staging))
+            except Exception as e:
+                self.apply_failed.emit(str(e))
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    @pyqtSlot(str)
+    def _on_apply_ready(self, staging_dir: str) -> None:
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        root = Path(sys.executable).resolve().parent.parent
+        app_dir = Path(sys.executable).resolve().parent
+        new_dir = Path(staging_dir) / app_dir.name
+        sidecar = root / "tools" / "update_sidecar.exe"
+        cmd = [
+            str(sidecar),
+            "--app-dir",
+            str(app_dir),
+            "--new-dir",
+            str(new_dir),
+            "--wait-pid",
+            str(os.getpid()),
+            "--restart",
+            str(app_dir / Path(sys.executable).name),
+        ]
+        creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) if os.name == "nt" else 0
+        subprocess.Popen(cmd, cwd=str(root), creationflags=creationflags, close_fds=True)
+        QApplication.quit()
+
+    @pyqtSlot(str)
+    def _on_apply_failed(self, detail: str) -> None:
+        self._check_btn.setEnabled(True)
+        self._check_btn.setText(t("btn_check_update"))
+        QMessageBox.warning(
+            self,
+            t("btn_check_update"),
+            t("update_download_failed").format(detail=detail),
+        )
