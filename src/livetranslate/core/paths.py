@@ -21,9 +21,18 @@ import platformdirs
 
 APP_NAME = "LiveTranslate"
 
-# src/livetranslate/core/paths.py -> repository root. Dev anchor for shipped
-# resources (i18n/, config.yaml); frozen builds bundle those via the spec.
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+def _project_root() -> Path:
+    """Shipped-resource anchor: bundle dir in frozen builds (the spec
+    collects i18n/, config.yaml and assets/icons into _MEIPASS), the
+    repository root in source runs."""
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    # src/livetranslate/core/paths.py -> repository root
+    return Path(__file__).resolve().parents[3]
+
+
+PROJECT_ROOT = _project_root()
 
 
 def _exe_dir() -> Path:

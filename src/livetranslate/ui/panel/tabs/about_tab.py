@@ -4,9 +4,10 @@ and the changelog (plan §3.2 item 7).
 
 from __future__ import annotations
 
+import threading
 from importlib import metadata as importlib_metadata
 
-from PyQt6.QtCore import Qt, QUrl
+from PyQt6.QtCore import Qt, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QDesktopServices, QFont
 from PyQt6.QtWidgets import (
     QComboBox,
@@ -36,6 +37,9 @@ def app_version() -> str:
 
 
 class AboutTab(TabBase):
+    # kind, payload (UpdateInfo for "new", detail str otherwise)
+    update_result = pyqtSignal(str, object)
+
     def __init__(self, panel):
         super().__init__(panel)
         layout = QVBoxLayout(self)
@@ -60,9 +64,10 @@ class AboutTab(TabBase):
         self._update_channel.currentIndexChanged.connect(self.auto_save)
         update_layout.addWidget(self._update_channel)
         update_layout.addStretch(1)
-        check_btn = QPushButton(t("btn_check_update"))
-        check_btn.clicked.connect(self._check_update)
-        update_layout.addWidget(check_btn)
+        self._check_btn = QPushButton(t("btn_check_update"))
+        self._check_btn.clicked.connect(self._check_update)
+        self.update_result.connect(self._on_update_result)
+        update_layout.addWidget(self._check_btn)
         layout.addWidget(update_group)
 
         # -- Links --
@@ -102,9 +107,71 @@ class AboutTab(TabBase):
         self.settings["update_channel"] = self._update_channel.currentData()
 
     def _check_update(self):
-        # Phase 7 ships the real updater; until then this is an honest stub.
-        QMessageBox.information(
-            self,
-            t("btn_check_update"),
-            t("update_not_available").format(version=app_version()),
+        """§4.9: fetch latest.json + detached Ed25519 signature, verify,
+        compare — all off the UI thread."""
+        from livetranslate.core.updater import (
+            UPDATE_MANIFEST_URL,
+            fetch_and_check,
+            release_public_key,
         )
+
+        public_key = release_public_key()
+        if public_key is None:
+            QMessageBox.information(
+                self,
+                t("btn_check_update"),
+                t("update_check_failed").format(detail="public key not bundled"),
+            )
+            return
+        channel = self.settings.get("update_channel", "stable")
+        self._check_btn.setEnabled(False)
+        self._check_btn.setText(t("checking_update"))
+
+        def _run() -> None:
+            result = fetch_and_check(UPDATE_MANIFEST_URL, public_key, app_version(), channel)
+            payload: object = result.info if result.kind == "new" and result.info else result.detail
+            self.update_result.emit(result.kind, payload)
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    @pyqtSlot(str, object)
+    def _on_update_result(self, kind: str, payload: object) -> None:
+        self._check_btn.setEnabled(True)
+        self._check_btn.setText(t("btn_check_update"))
+        if kind == "new":
+            from livetranslate.core.updater import UpdateInfo
+
+            info = payload if isinstance(payload, UpdateInfo) else None
+            if info is None:
+                return
+            channel_label = (
+                t("update_channel_beta") if info.channel == "beta" else t("update_channel_stable")
+            )
+            QMessageBox.information(
+                self,
+                t("update_available_title"),
+                t("update_available_msg").format(
+                    version=info.version,
+                    channel=channel_label,
+                    notes=info.notes or "—",
+                    url=info.url,
+                ),
+            )
+        elif kind == "uptodate":
+            QMessageBox.information(
+                self,
+                t("btn_check_update"),
+                t("update_uptodate").format(version=app_version()),
+            )
+        elif kind == "none":
+            QMessageBox.information(
+                self,
+                t("btn_check_update"),
+                t("update_not_available").format(version=app_version()),
+            )
+        else:
+            QMessageBox.warning(
+                self,
+                t("btn_check_update"),
+                t("update_check_failed").format(detail=str(payload)),
+            )

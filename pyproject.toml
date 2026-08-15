@@ -22,6 +22,10 @@ dependencies = [
     "pysbd>=0.3.4,<1",  # unmaintained since 2021; block a hypothetical 1.x
     "pydantic>=2.0",
     "platformdirs>=4.0",
+    # Update manifest verification (plan §4.9) ships inside the frozen app;
+    # packaging parses semver for the same path. Both are pure wheels.
+    "cryptography>=42.0",
+    "packaging>=24.0",
     # VAD runtime (Phase 2) and the SenseVoice-onnx engine share onnxruntime.
     # The CPU wheel is the baseline; GPU EPs arrive via engine packs (Phase 5)
     # so onnxruntime-gpu never has to coexist with the CPU wheel.
@@ -86,7 +90,7 @@ engine-nano = []
 livetranslate = "livetranslate.app:main"
 
 [dependency-groups]
-dev = ["ruff>=0.9.0", "pytest>=8.0.0", "pytest-qt>=4.0", "mypy>=1.15", "pre-commit>=4.0", "onnx>=1.16", "silero-vad>=5.0,<7", "pillow>=10.0"]
+dev = ["ruff>=0.9.0", "pytest>=8.0.0", "pytest-qt>=4.0", "mypy>=1.15", "pre-commit>=4.0", "onnx>=1.16", "silero-vad>=5.0,<7", "pillow>=10.0", "pyinstaller>=6.0"]
 
 [tool.uv]
 managed = true

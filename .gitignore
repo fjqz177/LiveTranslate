@@ -27,3 +27,6 @@ dist/
 build/
 release/
 *.egg-info/
+packaging/.update_private.key
+packaging/latest.json
+packaging/latest.json.sig
