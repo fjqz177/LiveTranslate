@@ -1,4 +1,3 @@
-import ctypes
 import os
 
 import psutil
@@ -33,12 +32,10 @@ from PyQt6.QtWidgets import (
 
 from livetranslate.core.i18n import LANGUAGES, t
 
-_GWL_EXSTYLE = -20
-_WS_EX_TRANSPARENT = 0x20
-
 # Theme data lives in theme.py (single source of truth). DEFAULT_STYLE is
 # re-exported here for backward compatibility with existing importers.
-from livetranslate.core.theme import DEFAULT_STYLE, hex_to_rgba, migrate_style  # noqa: E402
+from livetranslate.core.theme import DEFAULT_STYLE, hex_to_rgba, migrate_style
+from livetranslate.platform import window as winutil
 
 
 class ChatMessage(QWidget):
@@ -965,28 +962,21 @@ class SubtitleOverlay(QWidget):
     def _set_click_through(self, enabled: bool):
         self._click_through = enabled
         if not enabled:
-            hwnd = int(self.winId())
-            style = ctypes.windll.user32.GetWindowLongW(hwnd, _GWL_EXSTYLE)
-            if style & _WS_EX_TRANSPARENT:
-                ctypes.windll.user32.SetWindowLongW(hwnd, _GWL_EXSTYLE, style & ~_WS_EX_TRANSPARENT)
+            winutil.clear_click_through(self)
 
     def _check_click_through(self):
         if not self._click_through:
             return
         cursor = QCursor.pos()
         local = self.mapFromGlobal(cursor)
-        hwnd = int(self.winId())
-        style = ctypes.windll.user32.GetWindowLongW(hwnd, _GWL_EXSTYLE)
 
         scroll_top = self._scroll.mapTo(self, QPoint(0, 0)).y()
         in_header = 0 <= local.x() <= self.width() and 0 <= local.y() < scroll_top
 
         if in_header:
-            if style & _WS_EX_TRANSPARENT:
-                ctypes.windll.user32.SetWindowLongW(hwnd, _GWL_EXSTYLE, style & ~_WS_EX_TRANSPARENT)
+            winutil.clear_click_through(self)
         else:
-            if not (style & _WS_EX_TRANSPARENT):
-                ctypes.windll.user32.SetWindowLongW(hwnd, _GWL_EXSTYLE, style | _WS_EX_TRANSPARENT)
+            winutil.set_click_through(self, "all")
 
     def _on_mode_changed(self, mode: str):
         compact = mode == "compact"
