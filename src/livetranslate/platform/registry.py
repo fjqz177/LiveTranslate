@@ -24,6 +24,22 @@ def create_hotkey_backend() -> HotkeyBackend:
         from livetranslate.platform.hotkey_backends.macos import MacHotkeyBackend
 
         return MacHotkeyBackend()
+    if sys.platform.startswith("linux"):
+        import os
+
+        # Wayland has no XGrabKey; the GlobalShortcuts portal backend lands
+        # in Phase 4. Until then report the precise limitation.
+        if os.environ.get("WAYLAND_DISPLAY"):
+            from livetranslate.platform.hotkey_backends.unavailable import (
+                UnavailableHotkeyBackend,
+            )
+
+            return UnavailableHotkeyBackend(
+                "linux/wayland (GlobalShortcuts portal lands in Phase 4)"
+            )
+        from livetranslate.platform.hotkey_backends.x11 import X11HotkeyBackend
+
+        return X11HotkeyBackend()
     from livetranslate.platform.hotkey_backends.unavailable import (
         UnavailableHotkeyBackend,
     )
