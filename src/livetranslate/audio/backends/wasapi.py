@@ -97,6 +97,10 @@ class WasapiBackend:
 
     name = "wasapi"
 
+    @property
+    def device_id(self) -> str | None:
+        return self._device_name
+
     def __init__(self) -> None:
         self.sample_rate = 16000
         self.chunk_duration = 0.032

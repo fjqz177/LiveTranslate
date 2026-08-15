@@ -21,6 +21,10 @@ class NullAudioBackend:
 
     name = "null"
 
+    @property
+    def device_id(self) -> str | None:
+        return self._device_id
+
     def __init__(self) -> None:
         self._sample_rate = 16000
         self._chunk_ms = 32

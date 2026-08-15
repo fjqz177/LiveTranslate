@@ -39,7 +39,7 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIcon
 
 from livetranslate.asr.controller import AsrController
-from livetranslate.audio.capture import AudioCapture
+from livetranslate.audio.registry import create_audio_backend
 from livetranslate.audio.vad.processor import VADProcessor
 from livetranslate.core.i18n import set_lang, t
 from livetranslate.core.paths import LOG_DIR, PROJECT_ROOT, transcripts_dir
@@ -160,11 +160,12 @@ class LiveTranslateApp:
         # cycle; the type is declared up front so readers never hit None.
         self._pipeline: Pipeline | None = None
 
-        self._audio = AudioCapture(
-            device=config["audio"].get("device"),
-            sample_rate=config["audio"]["sample_rate"],
-            chunk_duration=config["audio"]["chunk_duration"],
-        )
+        self._audio = create_audio_backend()
+        self._audio_cfg = {
+            "device": config["audio"].get("device"),
+            "sample_rate": config["audio"]["sample_rate"],
+            "chunk_ms": int(config["audio"]["chunk_duration"] * 1000),
+        }
         self._vad = VADProcessor(
             sample_rate=config["audio"]["sample_rate"],
             threshold=config["asr"]["vad_threshold"],
@@ -298,14 +299,14 @@ class LiveTranslateApp:
                 )
             )
         if "audio_device" in settings:
-            old_device = self._audio._device_name
-            self._audio.set_device(settings["audio_device"])
+            old_device = self._audio.device_id
+            self._audio.switch_device(settings["audio_device"])
             if old_device != settings.get("audio_device"):
                 self._vad.reset()
                 if self._overlay:
                     self._overlay.update_monitor(0.0, 0.0)
         if "mic_device" in settings:
-            self._audio.set_mic_device(settings["mic_device"])
+            self._audio.switch_mic(settings["mic_device"])
         if "incremental_asr" in settings:
             self._pipeline.set_incremental(settings["incremental_asr"])
         if "interim_interval" in settings:
@@ -679,10 +680,17 @@ class LiveTranslateApp:
         )
 
     def start(self):
+        self._audio.start(
+            device_id=self._audio_cfg["device"],
+            mic_id=None,
+            sample_rate=self._audio_cfg["sample_rate"],
+            chunk_ms=self._audio_cfg["chunk_ms"],
+        )
         self._pipeline.start()
 
     def stop(self):
         self._pipeline.stop()
+        self._audio.stop()
 
     def pause(self):
         self._pipeline.pause()

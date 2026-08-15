@@ -153,10 +153,10 @@ class VadTab(TabBase):
         self._audio_device.addItem(t("audio_disabled"))
         self._audio_device.addItem(t("system_default"))
         try:
-            from livetranslate.audio.capture import list_output_devices
+            from livetranslate.audio.registry import list_outputs
 
-            for name in list_output_devices():
-                self._audio_device.addItem(name)
+            for dev in list_outputs():
+                self._audio_device.addItem(dev.name)
         except Exception:
             pass
         saved_audio = s.get("audio_device")
@@ -176,10 +176,10 @@ class VadTab(TabBase):
         self._mic_device.addItem(t("mic_disabled"))
         self._mic_device.addItem(t("system_default"))
         try:
-            from livetranslate.audio.capture import list_input_devices
+            from livetranslate.audio.registry import list_inputs
 
-            for name in list_input_devices():
-                self._mic_device.addItem(name)
+            for dev in list_inputs():
+                self._mic_device.addItem(dev.name)
         except Exception:
             pass
         saved_mic = s.get("mic_device")

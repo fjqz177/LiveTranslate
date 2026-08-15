@@ -71,17 +71,10 @@ class FakeVAD:
 
 
 class FakeAudio:
-    def __init__(self):
-        self.started = False
-        self.stopped = False
+    """Backend-contract fake: the app layer owns start/stop; the pipeline
+    only consumes chunks."""
 
-    def start(self):
-        self.started = True
-
-    def stop(self):
-        self.stopped = True
-
-    def get_audio(self, timeout=1.0):
+    def read_chunk(self):
         return None  # eternal silence
 
 
@@ -307,7 +300,6 @@ class TestLifecycle:
             stop_hook=lambda: stopped.append(True),
         )
         p.start()
-        assert audio.started
         assert p.running
         # The ASR loop idles and performs recycle/ping maintenance
         deadline = time.monotonic() + 3
@@ -315,7 +307,6 @@ class TestLifecycle:
             time.sleep(0.01)
         assert ctl.recycle_calls > 0
         p.stop()
-        assert audio.stopped
         assert not p.running
         assert transcript.closed
         assert ctl.shutdown_calls == 1

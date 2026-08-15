@@ -55,9 +55,10 @@ class _VAD(Protocol):
 
 
 class _AudioCapture(Protocol):
-    def start(self) -> None: ...
-    def stop(self) -> None: ...
-    def get_audio(self, timeout: float) -> tuple[FloatArray, float | None] | None: ...
+    """Minimal capture contract (the concrete AudioBackend owns start/stop
+    lifecycle; the pipeline only consumes chunks)."""
+
+    def read_chunk(self) -> tuple[FloatArray, float | None] | None: ...
 
 
 class _TranscriptionResult(Protocol):
@@ -238,7 +239,8 @@ class Pipeline:
         self._asr_queue = queue.Queue(maxsize=16)
         self._running = True
         self._paused = False
-        self._audio.start()
+        # The concrete audio backend is started by the app layer (it owns
+        # device selection); the pipeline only consumes chunks.
         self._capture_thread = threading.Thread(target=self._capture_loop, daemon=True)
         self._asr_thread = threading.Thread(target=self._asr_loop, daemon=True)
         self._capture_thread.start()
@@ -248,7 +250,7 @@ class Pipeline:
 
     def stop(self) -> None:
         self._running = False
-        self._audio.stop()
+        # Backend stop is owned by the app layer, right after this join.
         if self._capture_thread:
             self._capture_thread.join(timeout=3)
             self._capture_thread = None
@@ -618,7 +620,7 @@ class Pipeline:
             dtype=np.float32,
         )
         while self._running:
-            item = self._audio.get_audio(timeout=1.0)
+            item = self._audio.read_chunk()
             if item is None:
                 if self._vad.is_speaking() and not self._paused:
                     n = self._vad.effective_silence_limit() + 1
