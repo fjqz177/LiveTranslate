@@ -27,29 +27,34 @@ LiveTranslate 采集系统声音（扬声器回环）→ 语音识别（VAD + AS
 
 ## 安装
 
-### 开发版（推荐尝鲜/二次开发）
+### 安装包（最终用户）
 
-需要 [uv](https://docs.astral.sh/uv/)（管理 Python 与依赖，无需系统 Python）：
-
-```bash
-# 默认引擎（Windows/Linux；torch 走 PyTorch 官方源）
-uv sync --extra engine-funasr --extra engine-whisper
-uv run livetranslate
-
-# CPU-only torch 变体
-uv sync --extra engine-funasr --extra engine-whisper \
-  --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
-```
-
-基础依赖刻意不含 torch：VAD 与 SenseVoice-ONNX 引擎走 onnxruntime，引擎后端由 extras 分组管理。
-
-### 安装包（Phase 7 产物）
-
-- Windows：LiveTranslate-<版本>-setup.exe（Inno 安装器，支持静默更新）或便携 zip（解压即用，数据随包走，start.cmd 启动）
-- macOS：DMG（签名/公证见 docs/release.md；CI 产物）
-- Linux：AppImage（增量更新）/ deb / rpm
+- **Windows**：Release 页推荐 **web installer**（几 MB 的引导器，按你的硬件自动下载所需组件，含国内镜像加速）或完整安装器 `LiveTranslate-<版本>-setup.exe`（断网可用兜底）、便携 zip（解压即用，数据随包走，`start.cmd` 启动）。安装后全部数据保存在安装目录 `data\` 下，不写其他位置。
+- **macOS**：DMG（签名/公证见 docs/release.md；CI 产物）
+- **Linux**：AppImage（增量更新）/ deb / rpm
 
 关于页「检查更新」：清单 latest.json 经 Ed25519 验签后比对版本，便携版支持一键下载并后台换血更新（回滚保障）。
+
+### 开发版（二次开发）
+
+需要 [uv](https://docs.astral.sh/uv/)（管理 Python 与依赖，无需系统 Python）与 [just](https://just.systems/)（可选）：
+
+```bash
+just setup-cuda   # 我有 NVIDIA 显卡（torch 走 PyTorch 官方 cu126 源）
+just setup-cpu    # 我没有 N 卡 / 只要 CPU（torch CPU 变体）
+just dev          # 启动（等价 uv run livetranslate）
+```
+
+国内网络慢时给 setup 加镜像：`UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple just setup-*`。不使用 just 时，等价命令为：
+
+```bash
+uv sync --extra engine-funasr --extra engine-whisper          # CUDA（默认）
+uv sync --extra engine-funasr --extra engine-whisper \
+  --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match   # CPU
+uv run livetranslate
+```
+
+基础依赖刻意不含 torch：VAD 与 SenseVoice-ONNX 引擎走 onnxruntime（前端 fbank 为纯 numpy 实现），引擎后端由 extras 分组管理、运行时按需拉取。
 
 ## 快速上手（5 分钟）
 
