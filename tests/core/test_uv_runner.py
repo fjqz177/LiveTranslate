@@ -43,11 +43,12 @@ def fake_uv(monkeypatch) -> Iterator[list[str]]:
     """A fake uv that logs argv and creates a venv python when asked."""
     calls: list[str] = []
 
-    def _run(cmd, _capture_output=False, _text=False):
+    def _run(cmd, capture_output=False, text=False):
         calls.append(" ".join(str(c) for c in cmd))
-        if "venv" in cmd:
+        if "venv" in cmd and capture_output:
             _fake_py_dir(Path(cmd[2]))  # uv venv <staging>/.venv --python 3.12
-        return type("P", (), {"returncode": 0, "stderr": ""})()
+        stderr = "traceback" if text else b"traceback"
+        return type("P", (), {"returncode": 0, "stderr": stderr})()
 
     monkeypatch.setattr(uv_runner.subprocess, "run", _run)
     return calls
@@ -76,11 +77,13 @@ def test_mirror_selection_rewrites_indexes(fake_uv: list[str]):
 
 
 def test_install_failure_rolls_back(monkeypatch):
-    def _fail(cmd, _capture_output=False, _text=False):
+    def _fail(cmd, capture_output=False, text=False):
         if "pip" in cmd:
             return type("P", (), {"returncode": 1, "stderr": "boom: no disk"})()
-        _fake_py_dir(Path(cmd[2]))
-        return type("P", (), {"returncode": 0, "stderr": ""})()
+        if capture_output:
+            _fake_py_dir(Path(cmd[2]))
+        stderr = "traceback" if text else b"traceback"
+        return type("P", (), {"returncode": 0, "stderr": stderr})()
 
     monkeypatch.setattr(uv_runner.subprocess, "run", _fail)
 
