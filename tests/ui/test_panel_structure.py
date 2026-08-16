@@ -66,6 +66,32 @@ def test_benchmark_lives_off_the_recognition_page(panel):
     assert any(b.text() == t("btn_open_benchmark") for b in buttons)
 
 
+def test_nav_switches_pages(panel):
+    """Regression: clicking the left nav must switch the stacked page.
+    (The pre-redesign panel never wired the nav to the stack and stayed
+    frozen on page 0.)"""
+    for row, page in [
+        (0, panel._general_tab),
+        (1, panel._translation_tab),
+        (2, panel._recognition_page),
+        (3, panel._subtitle_page),
+        (4, panel._cache_tab),
+        (5, panel._diagnostics_tab),
+        (6, panel._about_tab),
+    ]:
+        panel._nav.setCurrentRow(row)
+        assert panel._stack.currentWidget() is page
+        assert panel._stack.currentIndex() == row
+
+
+def test_recognition_page_scrolls(panel):
+    """Regression: the recognition page carries hotkeys + VAD together, so
+    its body must scroll instead of clipping controls off-window."""
+    from PyQt6.QtWidgets import QScrollArea
+
+    assert panel._recognition_page.findChild(QScrollArea) is not None
+
+
 def test_diagnostics_page_builds_lazily_on_attach(panel):
     assert panel._diagnostics_tab.built is False
     panel.attach_app(types.SimpleNamespace())

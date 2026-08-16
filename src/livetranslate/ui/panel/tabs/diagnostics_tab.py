@@ -10,7 +10,7 @@ from __future__ import annotations
 from PyQt6.QtWidgets import QLabel, QVBoxLayout
 
 from livetranslate.core.i18n import t
-from livetranslate.ui.panel._tab_base import TabBase
+from livetranslate.ui.panel._tab_base import TabBase, page_header
 
 
 class DiagnosticsTab(TabBase):
@@ -18,6 +18,9 @@ class DiagnosticsTab(TabBase):
         super().__init__(panel)
         self._view = None
         self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 4, 0, 0)
+        self._layout.setSpacing(12)
+        self._layout.addWidget(page_header(t("nav_diagnostics"), t("page_diagnostics_hint")))
         self._hint = QLabel(t("diag_lazy_hint"))
         self._hint.setWordWrap(True)
         self._layout.addWidget(self._hint)

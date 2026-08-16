@@ -17,13 +17,16 @@ from PyQt6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QRadioButton,
     QVBoxLayout,
+    QWidget,
 )
 
 from livetranslate.core.i18n import get_lang, resolve_ui_lang, set_lang, t
 from livetranslate.platform.registry import create_system_integration
 from livetranslate.platform.window import prefers_reduced_motion
-from livetranslate.ui.panel._tab_base import TabBase
+from livetranslate.ui.panel._chrome import DEFAULT_THEME
+from livetranslate.ui.panel._tab_base import TabBase, page_header
 
 log = logging.getLogger("LiveTranslate.Panel")
 
@@ -31,7 +34,11 @@ log = logging.getLogger("LiveTranslate.Panel")
 class GeneralTab(TabBase):
     def __init__(self, panel):
         super().__init__(panel)
-        layout = QVBoxLayout(self)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(12)
+        layout.addWidget(page_header(t("nav_general"), t("page_general_hint")))
         s = self.settings
 
         # -- UI language --
@@ -50,8 +57,28 @@ class GeneralTab(TabBase):
         lang_layout.addWidget(self._ui_lang)
         hint = QLabel(t("ui_lang_restart_hint"))
         hint.setWordWrap(True)
+        hint.setObjectName("hintLabel")
         lang_layout.addWidget(hint)
         layout.addWidget(lang_group)
+
+        # -- Appearance (light/dark chrome) --
+        appearance_group = QGroupBox(t("group_appearance"))
+        appearance_layout = QHBoxLayout(appearance_group)
+        self._theme_dark = QRadioButton(t("theme_dark"))
+        self._theme_light = QRadioButton(t("theme_light"))
+        self._theme_dark.toggled.connect(lambda checked: checked and self._on_theme_changed("dark"))
+        self._theme_light.toggled.connect(
+            lambda checked: checked and self._on_theme_changed("light")
+        )
+        stored_theme = self.settings.get("theme", DEFAULT_THEME)
+        if stored_theme == "light":
+            self._theme_light.setChecked(True)
+        else:
+            self._theme_dark.setChecked(True)
+        appearance_layout.addWidget(self._theme_dark)
+        appearance_layout.addWidget(self._theme_light)
+        appearance_layout.addStretch(1)
+        layout.addWidget(appearance_group)
 
         # -- Startup --
         startup_group = QGroupBox(t("group_startup"))
@@ -123,13 +150,18 @@ class GeneralTab(TabBase):
             layout.addWidget(notes_group)
 
         layout.addStretch(1)
+        self.wrap_scroll(content)
 
     def collect(self):
         self.settings["ui_lang"] = self._ui_lang.currentData()
         self.settings["start_hidden"] = self._start_hidden.isChecked()
         self.settings["reduce_motion"] = self._reduce_motion.isChecked()
+        self.settings["theme"] = "light" if self._theme_light.isChecked() else "dark"
 
     # -- handlers ------------------------------------------------------------
+
+    def _on_theme_changed(self, mode: str):
+        self.panel.set_theme_mode(mode)
 
     def _on_ui_lang_changed(self, _index):
         code = self._ui_lang.currentData()

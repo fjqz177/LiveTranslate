@@ -25,7 +25,7 @@ from livetranslate.modeling.manager import (
     format_size,
     get_cache_entries,
 )
-from livetranslate.ui.panel._tab_base import TabBase
+from livetranslate.ui.panel._tab_base import TabBase, page_header
 
 log = logging.getLogger("LiveTranslate.Panel")
 
@@ -34,6 +34,9 @@ class CacheTab(TabBase):
     def __init__(self, panel):
         super().__init__(panel)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(12)
+        layout.addWidget(page_header(t("nav_data"), t("page_data_hint")))
         s = self.settings
 
         # Transcript auto-save group
@@ -64,6 +67,7 @@ class CacheTab(TabBase):
         self._cache_list = QListWidget()
         self._cache_list.setFont(QFont("Consolas", 9))
         self._cache_list.setAlternatingRowColors(True)
+        self._cache_list.setMinimumHeight(160)
         layout.addWidget(self._cache_list, 1)
 
         self._cache_entries = []

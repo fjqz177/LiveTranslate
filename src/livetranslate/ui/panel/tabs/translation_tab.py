@@ -15,12 +15,13 @@ from PyQt6.QtWidgets import (
     QSpinBox,
     QTextEdit,
     QVBoxLayout,
+    QWidget,
 )
 
 from livetranslate.core.i18n import t
 from livetranslate.core.translator import DEFAULT_PROMPT, PROMPT_PRESETS
 from livetranslate.ui.dialogs import ModelEditDialog
-from livetranslate.ui.panel._tab_base import TabBase
+from livetranslate.ui.panel._tab_base import TabBase, page_header
 
 log = logging.getLogger("LiveTranslate.Panel")
 
@@ -28,7 +29,11 @@ log = logging.getLogger("LiveTranslate.Panel")
 class TranslationTab(TabBase):
     def __init__(self, panel):
         super().__init__(panel)
-        layout = QVBoxLayout(self)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(12)
+        layout.addWidget(page_header(t("nav_translation"), t("page_translation_hint")))
         s = self.settings
 
         models_group = QGroupBox(t("group_model_configs"))
@@ -111,6 +116,7 @@ class TranslationTab(TabBase):
         layout.addWidget(net_group)
 
         layout.addStretch()
+        self.wrap_scroll(content)
 
     def collect(self):
         """Write this tab's widget state into the shared settings dict."""

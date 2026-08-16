@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import ClassVar
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import Qt, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QSlider,
     QVBoxLayout,
+    QWidget,
 )
 
 from livetranslate.core.i18n import LANGUAGES, t
@@ -79,7 +80,9 @@ class VadTab(TabBase):
         asr_layout.addWidget(self._asr_engine, 0, 1)
         self._asr_engine.currentIndexChanged.connect(self.auto_save)
 
-        # Engine availability + one-click dependency install (§3.2/ADR-006)
+        # Engine availability + one-click dependency install (§3.2/ADR-006).
+        # The status row is placed inside the engine group, right under the
+        # engine picker it describes (not floating above the group).
         self._engine_status_label = QLabel()
         self._engine_status_label.setObjectName("hintLabel")
         self._engine_status_label.setWordWrap(True)
@@ -87,10 +90,11 @@ class VadTab(TabBase):
         self._engine_install_btn.hide()
         self._engine_install_btn.clicked.connect(self._install_engine_deps)
         self.engine_install_finished.connect(self._on_engine_install_finished)
-        status_row = QHBoxLayout()
+        self._engine_status_row = QWidget()
+        status_row = QHBoxLayout(self._engine_status_row)
+        status_row.setContentsMargins(0, 0, 0, 0)
         status_row.addWidget(self._engine_status_label, 1)
         status_row.addWidget(self._engine_install_btn)
-        layout.addLayout(status_row)
         self._refresh_engine_status()
         self._asr_engine.currentIndexChanged.connect(lambda _i: self._refresh_engine_status())
 
@@ -228,15 +232,9 @@ class VadTab(TabBase):
         asr_layout.addWidget(self._hub_combo, 8, 1)
         self._hub_combo.currentIndexChanged.connect(self.auto_save)
 
-        self._ui_lang_combo = QComboBox()
-        self._ui_lang_combo.addItems(["English", "中文"])
-        from livetranslate.core.i18n import get_lang
-
-        saved_lang = s.get("ui_lang", get_lang())
-        self._ui_lang_combo.setCurrentIndex(0 if saved_lang == "en" else 1)
-        asr_layout.addWidget(QLabel(t("label_ui_lang")), 9, 0)
-        asr_layout.addWidget(self._ui_lang_combo, 9, 1)
-        self._ui_lang_combo.currentIndexChanged.connect(self._on_ui_lang_changed)
+        # Engine availability status lives inside the engine group, right
+        # under the engine picker it describes.
+        asr_layout.addWidget(self._engine_status_row, 10, 0, 1, 2)
 
         layout.addWidget(asr_group)
 
@@ -249,7 +247,7 @@ class VadTab(TabBase):
         self._whisper_size_combo.currentIndexChanged.connect(self._on_whisper_size_changed)
         whisper_layout.addWidget(self._whisper_size_combo)
         self._whisper_status = QLabel("")
-        self._whisper_status.setStyleSheet("color: #888; font-size: 11px;")
+        self._whisper_status.setProperty("status", "none")
         whisper_layout.addWidget(self._whisper_status, 1)
         self._whisper_dl_btn = QPushButton(t("btn_download_whisper"))
         self._whisper_dl_btn.clicked.connect(self._download_whisper)
@@ -525,14 +523,6 @@ class VadTab(TabBase):
         if hasattr(self, "_remote_group"):
             self._remote_group.setVisible(index == 3)
 
-        # Resize window to fit content after whisper group visibility change
-        def _fit():
-            self.panel.adjustSize()
-            h = self.panel.sizeHint().height() + 20
-            self.panel.resize(self.panel.width(), max(h, self.panel.minimumHeight()))
-
-        QTimer.singleShot(0, _fit)
-
     def _selected_funasr_model(self) -> str:
         value = self._funasr_model_combo.currentData()
         return normalize_funasr_model_key(str(value) if value else None)
@@ -569,6 +559,14 @@ class VadTab(TabBase):
         if idx >= 0:
             self._whisper_size_combo.setCurrentIndex(idx)
 
+    def _set_whisper_status(self, text: str, kind: str) -> None:
+        """Status text with a theme-aware color (see _chrome QSS rules)."""
+        self._whisper_status.setText(text)
+        self._whisper_status.setProperty("status", kind)
+        style = self._whisper_status.style()
+        style.unpolish(self._whisper_status)
+        style.polish(self._whisper_status)
+
     def _update_whisper_size_label(self):
         from livetranslate.modeling.manager import is_asr_cached
         from livetranslate.modeling.registry import MODEL_SIZE_BYTES
@@ -577,21 +575,17 @@ class VadTab(TabBase):
         cached = is_asr_cached("whisper", size, self.settings.get("hub", "ms"))
         if size not in WHISPER_SIZES:
             if cached:
-                self._whisper_status.setText(t("whisper_local_ready"))
-                self._whisper_status.setStyleSheet("color: #4a4; font-size: 11px;")
+                self._set_whisper_status(t("whisper_local_ready"), "ok")
             else:
-                self._whisper_status.setText(t("whisper_invalid_local"))
-                self._whisper_status.setStyleSheet("color: #d66; font-size: 11px;")
+                self._set_whisper_status(t("whisper_invalid_local"), "error")
             self._whisper_dl_btn.setEnabled(False)
             return
         if cached:
-            self._whisper_status.setText(t("whisper_already_cached"))
-            self._whisper_status.setStyleSheet("color: #4a4; font-size: 11px;")
+            self._set_whisper_status(t("whisper_already_cached"), "ok")
             self._whisper_dl_btn.setEnabled(False)
         else:
             est = MODEL_SIZE_BYTES.get(f"whisper-{size}", 0)
-            self._whisper_status.setText(f"~{format_size(est)}")
-            self._whisper_status.setStyleSheet("color: #888; font-size: 11px;")
+            self._set_whisper_status(f"~{format_size(est)}", "none")
             self._whisper_dl_btn.setEnabled(True)
 
     def _on_whisper_size_changed(self):
@@ -657,16 +651,3 @@ class VadTab(TabBase):
         self.settings["silence_duration"] = round(self._silence_duration.value(), 2)
         self.settings["incremental_asr"] = self._incremental_asr_cb.isChecked()
         self.settings["interim_interval"] = round(self._interim_interval_spin.value(), 2)
-
-    def _on_ui_lang_changed(self, index):
-        lang = "en" if index == 0 else "zh"
-        self.settings["ui_lang"] = lang
-        self.store_save()
-        from livetranslate.core.i18n import set_lang
-
-        set_lang(lang)
-        QMessageBox.information(
-            self.panel,
-            "LiveTranslate",
-            "Language changed. Please restart the application.\n语言已更改，请重启应用程序。",  # noqa: RUF001
-        )

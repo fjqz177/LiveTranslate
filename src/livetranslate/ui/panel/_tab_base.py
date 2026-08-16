@@ -2,13 +2,26 @@
 
 Each tab owns its widgets; shared state (settings dict, store, signals)
 lives on the owning ControlPanel and is reached via ``self.panel``.
+
+Also hosts the panel-wide layout helpers (plan §3.5):
+
+- ``page_header``: per-page title + one-line hint so every page explains
+  itself (the left nav only names the section).
+- ``ScrollPage``: bounded scroll wrapper — pages whose content is taller
+  than the window stay fully reachable, while the page's sizeHint stays
+  fixed so the panel window never auto-grows past the screen.
 """
 
 from pathlib import Path
 
-from PyQt6.QtCore import QUrl
+from PyQt6.QtCore import QSize, QUrl
 from PyQt6.QtGui import QDesktopServices
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtWidgets import (
+    QLabel,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
 
 class TabBase(QWidget):
@@ -36,6 +49,14 @@ class TabBase(QWidget):
         """Persist immediately through the settings store."""
         self.panel._store.save()
 
+    def wrap_scroll(self, content: QWidget) -> None:
+        """Give this tab a scrolling body (call once, after the content is
+        built). The ScrollPage keeps the tab's sizeHint bounded so the
+        panel window never auto-grows to fit the tallest page."""
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(make_scroll_page(content))
+
     def open_path(self, path: Path) -> None:
         """Open a file/directory with the OS default handler (plan §2:
         never os.startfile — the platform backend owns this)."""
@@ -45,3 +66,49 @@ class TabBase(QWidget):
             create_system_integration().open_path(path)
         except Exception:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+
+def page_header(title: str, hint: str) -> QWidget:
+    """Page header block: section title plus a one-line description."""
+    block = QWidget()
+    layout = QVBoxLayout(block)
+    layout.setContentsMargins(0, 0, 0, 4)
+    layout.setSpacing(2)
+    title_label = QLabel(title)
+    title_label.setObjectName("pageTitle")
+    hint_label = QLabel(hint)
+    hint_label.setObjectName("pageHint")
+    hint_label.setWordWrap(True)
+    layout.addWidget(title_label)
+    layout.addWidget(hint_label)
+    return block
+
+
+def make_scroll_page(content: QWidget, parent=None) -> QWidget:
+    """Wrap ``content`` so it scrolls; the page sizeHint stays bounded."""
+    return ScrollPage(content, parent=parent)
+
+
+class ScrollPage(QWidget):
+    """Bounded scroll wrapper (plan §3.5): content scrolls, sizeHint sane."""
+
+    def __init__(self, content: QWidget, parent=None):
+        super().__init__(parent)
+        self._scroll = QScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        # The viewport keeps its own palette background; pin it transparent
+        # so the panel's dark surface shows through instead of the platform
+        # light gray (#efefef) that swallowed white page titles.
+        self._scroll.viewport().setAutoFillBackground(False)
+        self._scroll.viewport().setStyleSheet("background: transparent;")
+        self._scroll.setWidget(content)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self._scroll)
+
+    def sizeHint(self) -> QSize:
+        """Keep the stacked page height bounded so the panel window never
+        auto-grows to fit the tallest page (the pre-redesign behaviour
+        pushed the window past 1080px)."""
+        return QSize(760, 480)

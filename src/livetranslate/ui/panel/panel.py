@@ -7,6 +7,13 @@ stacked content area with seven pages (常规/翻译/识别/字幕/数据与存�
 recognition page. Shared state is reached from pages via
 TabBase.settings / TabBase.config, and collected back here through each
 page's collect() when settings are applied.
+
+Layout rules (plan §3.5, applied after the redesign):
+- every tall page scrolls instead of pushing the window past the screen;
+- each page opens with a title + one-line hint so content is self-explaining;
+- the nav list switches the stack (``_on_nav_changed`` wires both the page
+  switch and the per-page side effects — a missing switch here once froze
+  the whole panel on page 0).
 """
 
 import logging
@@ -14,10 +21,10 @@ import logging
 from PyQt6.QtCore import QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QHBoxLayout,
+    QLabel,
     QListWidget,
     QListWidgetItem,
     QPushButton,
-    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -29,6 +36,8 @@ from livetranslate.modeling.manager import (
     DEFAULT_FUNASR_MODEL,
     normalize_funasr_model_key,
 )
+from livetranslate.ui.panel._chrome import DEFAULT_THEME, THEME_MODES, build_palette, chrome
+from livetranslate.ui.panel._tab_base import make_scroll_page, page_header
 from livetranslate.ui.panel.tabs.about_tab import AboutTab
 from livetranslate.ui.panel.tabs.benchmark_dialog import BenchmarkDialog
 from livetranslate.ui.panel.tabs.cache_tab import CacheTab
@@ -43,133 +52,9 @@ from livetranslate.ui.settings_bridge import SettingsStore
 
 log = logging.getLogger("LiveTranslate.Panel")
 
-# Plan §3.5.2/3.5.4: cold off-black surfaces, one accent, neutral text,
-# 8pt-grid-ish padding, two radius tiers (10px containers / 6px controls),
-# visible focus rings (a11y §3.8).
-PANEL_QSS = """
-QStackedWidget#panelPages {
-    background: #0E1116;
-}
-QListWidget#panelNav {
-    background: #0E1116;
-    border: none;
-    outline: none;
-    font-size: 13px;
-}
-QListWidget#panelNav::item {
-    color: #8B949E;
-    padding: 10px 14px;
-    border-radius: 6px;
-    margin: 2px 10px;
-}
-QListWidget#panelNav::item:hover {
-    background: #161B22;
-    color: #C9D1D9;
-}
-QListWidget#panelNav::item:selected {
-    background: #4C8DFF;
-    color: #FFFFFF;
-}
-QLabel#hintLabel {
-    color: #8B949E;
-    font-size: 10pt;
-}
-QGroupBox {
-    border: 1px solid #232A35;
-    border-radius: 10px;
-    margin-top: 14px;
-    padding: 10px 8px 8px 8px;
-    font-weight: 600;
-}
-QGroupBox::title {
-    subcontrol-origin: margin;
-    subcontrol-position: top left;
-    left: 10px;
-    padding: 0 4px;
-    color: #C9D1D9;
-}
-QPushButton {
-    background: #161B22;
-    border: 1px solid #232A35;
-    border-radius: 6px;
-    padding: 5px 12px;
-    color: #F2F4F7;
-}
-QPushButton:hover {
-    background: #1C232E;
-}
-QPushButton:pressed {
-    background: #10141B;
-}
-QPushButton:focus {
-    border-color: #4C8DFF;
-}
-QPushButton:disabled {
-    color: #57606A;
-    background: #10141B;
-}
-QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {
-    background: #161B22;
-    border: 1px solid #232A35;
-    border-radius: 6px;
-    padding: 4px 8px;
-    color: #F2F4F7;
-    selection-background-color: #4C8DFF;
-}
-QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus {
-    border-color: #4C8DFF;
-}
-QComboBox QAbstractItemView {
-    background: #161B22;
-    border: 1px solid #232A35;
-    color: #F2F4F7;
-    selection-background-color: #4C8DFF;
-}
-QSlider::groove:horizontal {
-    height: 4px;
-    background: #232A35;
-    border-radius: 2px;
-}
-QSlider::handle:horizontal {
-    width: 14px;
-    height: 14px;
-    margin: -5px 0;
-    border-radius: 7px;
-    background: #4C8DFF;
-}
-QSlider::handle:horizontal:hover {
-    background: #6BA3FF;
-}
-QScrollBar:vertical {
-    background: transparent;
-    width: 10px;
-    margin: 2px;
-}
-QScrollBar::handle:vertical {
-    background: #232A35;
-    border-radius: 5px;
-    min-height: 30px;
-}
-QScrollBar::handle:vertical:hover {
-    background: #2E3947;
-}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-    height: 0;
-}
-QScrollBar:horizontal {
-    background: transparent;
-    height: 10px;
-    margin: 2px;
-}
-QScrollBar::handle:horizontal {
-    background: #232A35;
-    border-radius: 5px;
-    min-width: 30px;
-}
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
-    width: 0;
-}
-"""
+# Theme chrome (light/dark QSS + safety-net palettes) lives in
+# ui/panel/_chrome.py — one source of truth for both modes.
+PANEL_PALETTE = None  # removed: palettes come from _chrome.build_palette
 
 
 class ControlPanel(QWidget):
@@ -190,9 +75,13 @@ class ControlPanel(QWidget):
         self._config = config
         self._app = None  # attached by app.py; feeds the diagnostics page
         self.setWindowTitle(t("window_control_panel"))
-        self.setMinimumSize(720, 520)
-        self.resize(820, 620)
-        self.setStyleSheet(PANEL_QSS)
+        self.setMinimumSize(760, 560)
+        self.resize(920, 660)
+        # Plain QWidgets don't paint stylesheet backgrounds by default;
+        # the panel root needs it so the window chrome area matches the
+        # themed surfaces instead of the platform default.
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._theme_mode = DEFAULT_THEME
 
         # SettingsStore is the single source of truth; _current_settings is
         # a direct reference to its dict (transitional in-place collection).
@@ -262,6 +151,11 @@ class ControlPanel(QWidget):
 
         self._current_settings.setdefault("hotkeys", dict(DEFAULT_HOTKEYS))
 
+        # Appearance: dark by default, overridable from the 常规 page.
+        mode = str(self._current_settings.get("theme", DEFAULT_THEME))
+        self._theme_mode = mode if mode in THEME_MODES else DEFAULT_THEME
+        self._current_settings.setdefault("theme", self._theme_mode)
+
         # When no settings file existed yet, the defaults built above are a
         # separate dict — re-attach them to the store so the very first
         # auto-save persists the defaults instead of an empty object.
@@ -269,10 +163,15 @@ class ControlPanel(QWidget):
             self._store.seed(self._current_settings)
             self._current_settings = self._store.data
 
+        # Chrome (QSS + safety-net palette) — applied once the settings
+        # are final, so a saved theme is honoured from the first frame.
+        self._apply_chrome()
+
         # -- Pages -----------------------------------------------------------
         self._general_tab = GeneralTab(self)
         self._translation_tab = TranslationTab(self)
         self._vad_tab = VadTab(self)
+        self._hotkeys_group = HotkeysGroup(self)  # §3.2/§3.7: 设置 → 识别
         self._recognition_page = self._build_recognition_page()
         self._subtitle_page = self._build_subtitle_page()
         self._cache_tab = CacheTab(self)
@@ -299,6 +198,17 @@ class ControlPanel(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
+        # Left column: brand, caption and the 200px page nav.
+        nav_column = QVBoxLayout()
+        nav_column.setContentsMargins(0, 14, 0, 10)
+        nav_column.setSpacing(0)
+        brand = QLabel("LiveTranslate")
+        brand.setObjectName("navBrand")
+        nav_column.addWidget(brand)
+        caption = QLabel(t("settings"))
+        caption.setObjectName("navCaption")
+        nav_column.addWidget(caption)
+
         self._nav = QListWidget()
         self._nav.setObjectName("panelNav")
         self._nav.setFixedWidth(200)
@@ -308,7 +218,9 @@ class ControlPanel(QWidget):
             item.setSizeHint(QSize(0, 38))
             self._nav.addItem(item)
         self._nav.currentRowChanged.connect(self._on_nav_changed)
-        self._nav.setCurrentRow(0)
+        nav_column.addWidget(self._nav, 1)
+
+        outer.addLayout(nav_column)
 
         self._stack = QStackedWidget()
         self._stack.setObjectName("panelPages")
@@ -316,13 +228,16 @@ class ControlPanel(QWidget):
         for _label, page in self._pages:
             self._stack.addWidget(page)
 
-        outer.addWidget(self._nav)
         content_box = QHBoxLayout()
         content_box.setContentsMargins(16, 16, 16, 16)
         content_box.addStretch(1)
         content_box.addWidget(self._stack)
         content_box.addStretch(1)
         outer.addLayout(content_box, 1)
+
+        # Initial row selection — only after the stack exists, because
+        # _on_nav_changed switches the stack page.
+        self._nav.setCurrentRow(0)
 
         self._cache_result.connect(self._cache_tab.on_result)
 
@@ -331,45 +246,71 @@ class ControlPanel(QWidget):
         self._save_timer.setInterval(300)
         self._save_timer.timeout.connect(self._do_auto_save)
 
-        # Fit initial height based on the tallest page
-        QTimer.singleShot(0, lambda: self.resize(self.width(), self.sizeHint().height() + 20))
-
     def _build_recognition_page(self) -> QWidget:
+        """识别 page: header (title + benchmark) over a scrollable column of
+        the VAD/ASR tab and the global hotkeys group."""
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
-        row = QHBoxLayout()
+        layout.setSpacing(8)
+
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.addWidget(page_header(t("nav_recognition"), t("page_recognition_hint")), 1)
         bench_btn = QPushButton(t("btn_open_benchmark"))
         bench_btn.clicked.connect(self._open_benchmark)
-        row.addWidget(bench_btn)
-        row.addStretch(1)
-        layout.addLayout(row)
-        self._hotkeys_group = HotkeysGroup(self)  # §3.2/§3.7: 设置 → 识别
-        layout.addWidget(self._hotkeys_group)
-        layout.addWidget(self._vad_tab, 1)
+        header_row.addWidget(bench_btn, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(header_row)
+
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 4, 0, 0)
+        content_layout.setSpacing(12)
+        content_layout.addWidget(self._vad_tab)
+        content_layout.addWidget(self._hotkeys_group)
+        layout.addWidget(make_scroll_page(content), 1)
         return page
 
     def _build_subtitle_page(self) -> QWidget:
+        """字幕 page: style presets + OBS subtitle window settings, scrolling."""
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        layout.setSpacing(8)
+        layout.addWidget(page_header(t("nav_subtitles"), t("page_subtitles_hint")))
+
         content = QWidget()
         content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 4, 0, 0)
+        content_layout.setSpacing(12)
         self._style_tab = StyleTab(self)
         self._subtitle_tab = SubtitleTab(self)
         content_layout.addWidget(self._style_tab)
         content_layout.addWidget(self._subtitle_tab)
         content_layout.addStretch(1)
-        scroll.setWidget(content)
-        layout.addWidget(scroll)
+        layout.addWidget(make_scroll_page(content), 1)
         return page
 
     def _open_benchmark(self):
         dlg = BenchmarkDialog(self, parent=self)
         dlg.exec()
+
+    # ── Appearance (light/dark chrome) ──
+
+    def set_theme_mode(self, mode: str) -> None:
+        """Switch the panel chrome, persist the choice, repolish live."""
+        if mode not in THEME_MODES or mode == self._theme_mode:
+            return
+        self._theme_mode = mode
+        self._current_settings["theme"] = mode
+        self._apply_chrome()
+        self._auto_save()
+
+    def _apply_chrome(self) -> None:
+        """Apply the active theme's QSS + safety-net palette."""
+        ch = chrome(self._theme_mode)
+        self.setPalette(build_palette(ch))
+        self.setStyleSheet(ch.qss)
 
     # ── Shared save / apply machinery ──
 
@@ -400,6 +341,10 @@ class ControlPanel(QWidget):
         return dict(self._current_settings)
 
     def _on_nav_changed(self, row):
+        # Wire the nav to the page stack first: without this the panel
+        # stayed frozen on page 0 no matter what was clicked.
+        if row >= 0:
+            self._stack.setCurrentIndex(row)
         if row == self._cache_index:
             self._cache_tab.refresh()
         elif row == self._diagnostics_index:

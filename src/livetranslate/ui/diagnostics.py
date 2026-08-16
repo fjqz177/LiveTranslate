@@ -60,6 +60,9 @@ class DiagnosticsView(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        # Keep the viewport dark inside the settings panel's dark theme.
+        scroll.viewport().setAutoFillBackground(False)
+        scroll.viewport().setStyleSheet("background: transparent;")
         content = QWidget()
         self._cards = QVBoxLayout(content)
         scroll.setWidget(content)
