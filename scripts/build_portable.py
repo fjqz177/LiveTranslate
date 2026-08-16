@@ -1,10 +1,12 @@
 """Assemble the portable zip (plan §4.9 Windows 便携版).
 
-Layout inside the zip:
+SelfServe P0-A4 layout inside the zip:
     start.cmd                 portable launcher (only surviving launcher)
-    portable.ini              marker: keeps all data next to the app
     tools/update_sidecar.exe  in-place updater (stop -> swap -> restart)
-    LiveTranslate/…           the onedir build (dist/LiveTranslate)
+    app/…                     the onedir build (dist/LiveTranslate)
+    data/                     runtime data root — created by the app on
+                              first run (frozen builds resolve it from the
+                              exe location, so no env marker is needed)
 
 Usage:  uv run scripts/build_portable.py [--version 0.1.0]
 Output: dist/LiveTranslate-portable-<version>.zip  (+ sha256 next to it)
@@ -38,9 +40,8 @@ def build(version: str) -> Path:
     out = DIST / f"LiveTranslate-portable-{version}.zip"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         zf.writestr("start.cmd", (ROOT / "packaging" / "portable" / "start.cmd").read_bytes())
-        zf.writestr("portable.ini", b"")
         zf.write(sidecar, "tools/update_sidecar.exe")
-        _zip_dir(zf, app_dir, "LiveTranslate")
+        _zip_dir(zf, app_dir, "app")
 
     digest = hashlib.sha256(out.read_bytes()).hexdigest()
     (out.parent / f"{out.name}.sha256").write_text(digest + "\n", encoding="ascii")

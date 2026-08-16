@@ -1,5 +1,6 @@
 @echo off
 rem LiveTranslate portable launcher (plan §4.9: the only surviving launcher).
-rem Keeps all settings/models/logs next to the app (portable mode).
-set "LIVETRANSLATE_PORTABLE=1"
-start "" "%~dp0LiveTranslate\LiveTranslate.exe"
+rem Frozen builds resolve the data root from the exe location automatically
+rem (SelfServe P0-A4: <root>\data next to <root>\app), so no env marker is
+rem needed here.
+start "" "%~dp0app\LiveTranslate.exe"

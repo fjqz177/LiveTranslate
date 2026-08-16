@@ -1,16 +1,17 @@
-"""Runtime path resolution: platform user directories with an opt-in
-portable mode and automatic legacy-layout fallback.
+"""Runtime path resolution (SelfServe P0-A4: data never leaves the app).
 
-Layered rules (highest priority first):
+Frozen builds keep ALL runtime data inside the install directory:
 
-1. Portable mode: LIVETRANSLATE_PORTABLE=1 or a portable.ini next to the
-   executable (frozen) / at the repository root (dev). All data lives next
-   to the application, exactly like the pre-rewrite green layout.
-2. Platform directories (platformdirs): settings.json in the user config
-   dir, models/transcripts in the user data dir, logs in the user log dir.
-3. Legacy fallback (models only): a pre-rewrite install that kept its
-   models/ directory at the repository root keeps using it, so the rewrite
-   never forces a multi-GB model move.
+    <install root>\app\\     onedir bundle (LiveTranslate.exe + _internal)
+    <install root>\\data\\    settings.json / engines / models / transcripts / logs
+
+Nothing is written to %APPDATA% or any other external location. The sidecar
+updater swaps only <install root>\app, so data survives updates.
+
+Dev runs keep the pre-SelfServe layout: LIVETRANSLATE_PORTABLE=1 or a
+portable.ini at the repository root puts data in the repo; otherwise the
+platformdirs user directories apply, with the legacy repo-root models/
+fallback so an old checkout never forces a multi-GB model move.
 """
 
 import os
@@ -35,48 +36,49 @@ def _project_root() -> Path:
 PROJECT_ROOT = _project_root()
 
 
-def _exe_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
-    return PROJECT_ROOT
+def _explicit_data_root() -> Path | None:
+    """Where ALL runtime data lives; None means "platform dirs" (dev only).
 
-
-def _portable_anchor() -> Path | None:
-    # Explicit data-root override (CI smoke runs); highest priority.
+    Priority:
+    1. LIVETRANSLATE_PORTABLE_DIR — explicit override (CI smoke runs).
+    2. Frozen: <install root>\\data — data always lives with the app.
+    3. Dev: LIVETRANSLATE_PORTABLE=1 or portable.ini at the repo root.
+    """
     env_dir = os.environ.get("LIVETRANSLATE_PORTABLE_DIR", "").strip()
     if env_dir:
         return Path(env_dir)
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent.parent / "data"
     env = os.environ.get("LIVETRANSLATE_PORTABLE", "").strip().lower()
     if env in ("1", "true", "yes", "on"):
-        return _exe_dir()
-    if (_exe_dir() / "portable.ini").exists():
-        return _exe_dir()
+        return PROJECT_ROOT
+    if (PROJECT_ROOT / "portable.ini").exists():
+        return PROJECT_ROOT
     return None
 
 
-_PORTABLE = _portable_anchor()
+DATA_ROOT = _explicit_data_root()
 
-CONFIG_DIR = _PORTABLE or Path(platformdirs.user_config_dir(APP_NAME, appauthor=False))
-DATA_DIR = _PORTABLE or Path(platformdirs.user_data_dir(APP_NAME, appauthor=False))
-LOG_DIR = _PORTABLE or Path(platformdirs.user_log_dir(APP_NAME, appauthor=False))
+if DATA_ROOT is not None:
+    CONFIG_DIR = DATA_ROOT
+    DATA_DIR = DATA_ROOT
+    LOG_DIR = DATA_ROOT / "logs"
+else:
+    CONFIG_DIR = Path(platformdirs.user_config_dir(APP_NAME, appauthor=False))
+    DATA_DIR = Path(platformdirs.user_data_dir(APP_NAME, appauthor=False))
+    LOG_DIR = Path(platformdirs.user_log_dir(APP_NAME, appauthor=False))
 
 SETTINGS_FILE = CONFIG_DIR / "settings.json"
 
 
 def models_dir() -> Path:
-    """Model cache root.
-
-    Legacy installs (models/ at the repository root, pre-rewrite layout)
-    keep their cache in place; fresh installs get the platform data dir.
-    """
-    if _PORTABLE is not None:
-        return _PORTABLE / "models"
-    # The legacy repo-root models/ fallback is a dev-migration rule; frozen
-    # installs must never write models into the bundle (_MEIPASS).
-    if not getattr(sys, "frozen", False):
-        legacy = PROJECT_ROOT / "models"
-        if legacy.exists():
-            return legacy
+    """Model cache root: install-tree data/ in frozen mode, the legacy repo
+    models/ dir in dev checkouts that have one, platform data dir otherwise."""
+    if DATA_ROOT is not None:
+        return DATA_ROOT / "models"
+    legacy = PROJECT_ROOT / "models"
+    if legacy.exists():
+        return legacy
     return DATA_DIR / "models"
 
 
@@ -85,4 +87,5 @@ def transcripts_dir() -> Path:
 
 
 def is_portable() -> bool:
-    return _PORTABLE is not None
+    """True when all data lives alongside the app (always for frozen builds)."""
+    return DATA_ROOT is not None

@@ -5,6 +5,11 @@
 ; reinstalls over the onedir (Inno terminates the running process first,
 ; avoiding onedir file locks).
 ;
+; SelfServe P0-A4 layout: the onedir bundle lives in {app}\app, ALL runtime
+; data (settings/engines/models/transcripts/logs) lives in {app}\data and is
+; never touched by installs/updates — data never leaves the install dir.
+; Uninstall keeps data\ unless the opt-in task is checked.
+;
 ; Honest annotation: compiled in CI — not built on this dev machine.
 
 #define MyAppName "LiveTranslate"
@@ -26,7 +31,7 @@ OutputDir=..\dist
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
-UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayIcon={app}\app\{#MyAppExeName}
 CloseApplications=yes
 RestartApplications=no
 SetupLogging=yes
@@ -40,25 +45,23 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "deletedata"; Description: "同时删除全部用户数据（设置、模型、转录）"; GroupDescription: "卸载选项"; Flags: unchecked
 
 [Files]
-Source: "..\dist\LiveTranslate\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\LiveTranslate\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{group}\{#MyAppName}"; Filename: "{app}\app\{#MyAppExeName}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\app\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\app\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-; Per-user data lives in %APPDATA%\LiveTranslate and %LOCALAPPDATA%\LiveTranslate
-; (platformdirs); the uninstaller keeps it unless the opt-in task is checked.
+; Runtime data lives in {app}\data (install-tree data root, SelfServe P0-A4);
+; the uninstaller keeps it unless the opt-in task is checked.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then begin
     if WizardIsTaskSelected('deletedata') then begin
-      DelTree(ExpandConstant('{userappdata}\LiveTranslate'), True, True, True);
-      DelTree(ExpandConstant('{localappdata}\LiveTranslate'), True, True, True);
+      DelTree(ExpandConstant('{app}\data'), True, True, True);
     end;
   end;
 end;
-
