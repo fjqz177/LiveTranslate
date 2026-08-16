@@ -471,6 +471,18 @@ class LiveTranslateApp:
             "display_name": display_name,
             "remote_asr_url": remote_asr_url,
         }
+        # Engine-venv paths (SelfServe P1-B3): engines that live outside the
+        # frozen bundle (whisper/funasr/anime-whisper) load from the active
+        # variant's site-packages; base-native engines (sensevoice-onnx,
+        # remote) need none.
+        pythonpaths: list[str] = []
+        if engine_type in ("whisper", "funasr", "anime-whisper"):
+            from livetranslate.core import engine_runtime
+
+            active = engine_runtime.active_variant()
+            if active:
+                pythonpaths = [str(engine_runtime.variant_site_packages(active))]
+        worker_config["pythonpaths"] = pythonpaths
         target_state = {
             "type": engine_type,
             "signature": signature,

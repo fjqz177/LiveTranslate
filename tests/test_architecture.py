@@ -162,6 +162,21 @@ def test_gui_process_never_imports_engine_backends():
     assert not offenders, f"only the ASR worker may import engine backends: {offenders}"
 
 
+def test_engine_venv_injection_lives_only_in_the_worker():
+    """Engine-venv sys.path injection (SelfServe P1-B3) stays inside asr/
+    (the worker process space; vendored funasr_nano has its own legacy
+    insertion). GUI layers may compute/pass pythonpaths but never mutate
+    sys.path to load engines."""
+    offenders = [
+        _relative(p)
+        for p in _python_files(PACKAGE)
+        if not _relative(p).startswith("livetranslate/asr/")
+        and _has_import(p, "sys")
+        and "sys.path.insert" in p.read_text(encoding="utf-8")
+    ]
+    assert not offenders, f"sys.path.insert must stay inside asr/ (worker space): {offenders}"
+
+
 def test_composition_root_is_not_imported_by_the_package():
     offenders = [
         _relative(p)
