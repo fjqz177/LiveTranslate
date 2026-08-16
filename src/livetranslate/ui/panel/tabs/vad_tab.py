@@ -37,6 +37,7 @@ from livetranslate.ui.panel._tab_base import TabBase
 
 class VadTab(TabBase):
     engine_install_finished = pyqtSignal()
+    runtime_progress = pyqtSignal(str)
 
     # combo index -> ENGINE_REGISTRY id (kept in sync with the addItems list)
     _ENGINE_IDS: ClassVar[list[str]] = [
@@ -83,6 +84,10 @@ class VadTab(TabBase):
         # Engine availability + one-click dependency install (§3.2/ADR-006).
         # The status row is placed inside the engine group, right under the
         # engine picker it describes (not floating above the group).
+        # Engine runtime card (SelfServe P1-B5): hardware/variant state,
+        # install/switch/remove actions and the dependency mirror picker.
+        # Frozen builds install variants via the embedded uv; dev builds keep
+        # the uv sync flow. The old disabled-button placeholder is gone.
         self._engine_status_label = QLabel()
         self._engine_status_label.setObjectName("hintLabel")
         self._engine_status_label.setWordWrap(True)
@@ -90,11 +95,29 @@ class VadTab(TabBase):
         self._engine_install_btn.hide()
         self._engine_install_btn.clicked.connect(self._install_engine_deps)
         self.engine_install_finished.connect(self._on_engine_install_finished)
+        self._runtime_switch_btn = QPushButton(t("runtime_btn_switch"))
+        self._runtime_switch_btn.hide()
+        self._runtime_switch_btn.clicked.connect(self._switch_variant)
+        self._runtime_remove_btn = QPushButton(t("runtime_btn_remove"))
+        self._runtime_remove_btn.hide()
+        self._runtime_remove_btn.clicked.connect(self._remove_variant)
+        self._runtime_mirror = QComboBox()
+        self._runtime_mirror.addItem(t("runtime_mirror_auto"), "auto")
+        self._runtime_mirror.addItem(t("runtime_mirror_official"), "official")
+        self._runtime_mirror.addItem(t("runtime_mirror_tsinghua"), "tsinghua")
+        self._runtime_mirror.addItem(t("runtime_mirror_aliyun"), "aliyun")
+        mirror = s.get("engine_runtime", {}).get("mirror", "auto")
+        idx = self._runtime_mirror.findData(mirror)
+        self._runtime_mirror.setCurrentIndex(idx if idx >= 0 else 0)
+        self._runtime_mirror.currentIndexChanged.connect(self._on_mirror_changed)
         self._engine_status_row = QWidget()
         status_row = QHBoxLayout(self._engine_status_row)
         status_row.setContentsMargins(0, 0, 0, 0)
         status_row.addWidget(self._engine_status_label, 1)
+        status_row.addWidget(self._runtime_mirror)
         status_row.addWidget(self._engine_install_btn)
+        status_row.addWidget(self._runtime_switch_btn)
+        status_row.addWidget(self._runtime_remove_btn)
         self._refresh_engine_status()
         self._asr_engine.currentIndexChanged.connect(lambda _i: self._refresh_engine_status())
 
@@ -385,35 +408,73 @@ class VadTab(TabBase):
 
         from livetranslate.asr.availability import engine_status
         from livetranslate.asr.registry import ENGINE_REGISTRY
+        from livetranslate.core import engine_runtime
+        from livetranslate.core.systeminfo import detect_accelerator, detect_variant
 
         engine_id = self._selected_engine_id()
         spec = ENGINE_REGISTRY.get(engine_id)
         if spec is None:
             return
         status = engine_status(engine_id, _sys.platform)
+        active = engine_runtime.active_variant()
+        accel = detect_accelerator()
+        variant = active or detect_variant()
+        hardware = accel.device_name or t("runtime_hardware_cpu")
+
         if status == "available":
-            text, show_btn = t("engine_status_available"), False
+            text = t("engine_status_available")
         elif status == "needs-extras":
             text = t("engine_status_needs_extras").format(size=spec.download_gb)
-            show_btn = True
         elif status == "needs-model":
-            text, show_btn = t("engine_status_needs_model"), False
+            text = t("engine_status_needs_model")
         else:
-            text, show_btn = t("engine_status_unsupported"), False
+            text = t("engine_status_unsupported")
+        if active:
+            text += f"  ·  {t('runtime_variant')}: {active}  ·  {t('runtime_hardware')}: {hardware}"
+        elif not getattr(_sys, "frozen", False):
+            text += f"  ·  {t('runtime_hardware')}: {hardware}"
         self._engine_status_label.setText(text)
-        if show_btn and getattr(_sys, "frozen", False):
-            # Frozen builds get engine packs (ADR-006), shipped per release.
-            self._engine_install_btn.setEnabled(False)
-            self._engine_install_btn.setToolTip(t("engine_pack_note"))
-            self._engine_install_btn.show()
-        elif show_btn:
+
+        frozen = bool(getattr(_sys, "frozen", False))
+        # Install button: frozen builds need the engine venv (install the
+        # recommended variant); dev builds sync uv extras.
+        if status == "needs-extras":
             self._engine_install_btn.setEnabled(True)
             self._engine_install_btn.setToolTip("")
+            self._engine_install_btn.setText(
+                t("runtime_install_variant").format(variant=variant)
+                if frozen
+                else t("btn_install_engine")
+            )
             self._engine_install_btn.show()
         else:
             self._engine_install_btn.hide()
+        # Switch/remove: meaningful only when at least one venv exists.
+        if frozen and active:
+            self._runtime_switch_btn.setEnabled(False)  # single-variant MVP: switching
+            self._runtime_switch_btn.setToolTip(t("runtime_switch_hint"))
+            self._runtime_switch_btn.show()
+            self._runtime_remove_btn.show()
+        else:
+            self._runtime_switch_btn.hide()
+            self._runtime_remove_btn.hide()
+
+    def _on_mirror_changed(self) -> None:
+        s = self.settings
+        prefs = dict(s.get("engine_runtime") or {})
+        prefs["mirror"] = self._runtime_mirror.currentData()
+        s["engine_runtime"] = prefs
+        self.auto_save()
 
     def _install_engine_deps(self) -> None:
+        import sys as _sys
+
+        if not getattr(_sys, "frozen", False):
+            self._install_dev_extras()
+            return
+        self._install_frozen_variant()
+
+    def _install_dev_extras(self) -> None:
         import shutil
         import subprocess
         import threading
@@ -443,6 +504,70 @@ class VadTab(TabBase):
             self.engine_install_finished.emit()
 
         threading.Thread(target=_run, daemon=True).start()
+
+    def _install_frozen_variant(self) -> None:
+        import threading
+
+        from livetranslate.core.systeminfo import detect_variant
+        from livetranslate.core.uv_runner import install_variant
+
+        variant = detect_variant()
+        prefs = self.settings.get("engine_runtime") or {}
+        mirror = prefs.get("mirror", "auto")
+        self._install_ok = False
+        self._install_tail = ""
+        self._engine_install_btn.setEnabled(False)
+        self._engine_install_btn.setText(t("engine_installing"))
+
+        def _progress(message: str) -> None:
+            self.runtime_progress.emit(message)
+
+        def _run() -> None:
+            try:
+                install_variant(
+                    variant,
+                    app_version="0.2.0",
+                    pypi_mirror=mirror,
+                    torch_mirror=mirror,
+                    progress_cb=_progress,
+                )
+                self._install_ok = True
+            except Exception as exc:  # UvRunnerError and friends → visible retry
+                self._install_ok = False
+                self._install_tail = str(exc)
+            self.engine_install_finished.emit()
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _switch_variant(self) -> None:
+        from livetranslate.core import engine_runtime
+
+        variants = engine_runtime.installed_variants()
+        if len(variants) < 2:
+            QMessageBox.information(self, t("runtime_btn_switch"), t("runtime_switch_hint"))
+            return
+        current = engine_runtime.active_variant()
+        target = next((v for v in variants if v != current), None)
+        if target:
+            engine_runtime.activate(target)
+            self._refresh_engine_status()
+            QMessageBox.information(self, t("runtime_btn_switch"), t("runtime_restart_hint"))
+
+    def _remove_variant(self) -> None:
+        from livetranslate.core import engine_runtime
+
+        active = engine_runtime.active_variant()
+        if not active:
+            return
+        answer = QMessageBox.question(
+            self,
+            t("runtime_btn_remove"),
+            t("runtime_remove_confirm").format(variant=active),
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        engine_runtime.remove_variant(active)
+        self._refresh_engine_status()
 
     @pyqtSlot()
     def _on_engine_install_finished(self) -> None:

@@ -44,7 +44,8 @@ def _status(status: str, monkeypatch) -> None:
 def test_available_engine_hides_install_button(panel, monkeypatch):
     _status("available", monkeypatch)
     panel._vad_tab._refresh_engine_status()
-    assert panel._vad_tab._engine_status_label.text() == t("engine_status_available")
+    # The label now carries hardware/runtime context after the status text.
+    assert panel._vad_tab._engine_status_label.text().startswith(t("engine_status_available"))
     assert panel._vad_tab._engine_install_btn.isHidden()
 
 
@@ -56,12 +57,18 @@ def test_needs_extras_shows_install_button(panel, monkeypatch):
     assert "GB" in panel._vad_tab._engine_status_label.text()
 
 
-def test_frozen_needs_extras_disables_with_pack_note(panel, monkeypatch):
+def test_frozen_needs_extras_enables_runtime_install(panel, monkeypatch):
+    """SelfServe P1-B5: the frozen disabled-button placeholder is gone —
+    frozen builds install the recommended runtime variant instead."""
     _status("needs-extras", monkeypatch)
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     panel._vad_tab._refresh_engine_status()
-    assert not panel._vad_tab._engine_install_btn.isEnabled()
-    assert panel._vad_tab._engine_install_btn.toolTip() == t("engine_pack_note")
+    assert panel._vad_tab._engine_install_btn.isEnabled()
+    assert panel._vad_tab._engine_install_btn.toolTip() == ""
+    assert (
+        "runtime" in panel._vad_tab._engine_install_btn.text().lower()
+        or "运行时" in panel._vad_tab._engine_install_btn.text()
+    )
 
 
 def test_install_requires_uv(panel, monkeypatch):
