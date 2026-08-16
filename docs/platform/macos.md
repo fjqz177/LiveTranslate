@@ -2,6 +2,8 @@
 
 > **如实标注**：macOS 后端代码完整 + CI 构建通过；**真机验收待执行**，见 ../checklists/g3-macos.md。
 
+> **音频采集接线未完成（D13 spike 待做）**：coreaudio 后端 `open_capture` 抛 `NotImplementedError`，真机 macOS 目前无法启动采集；ScreenCaptureKit 路径待 Phase 3 spike。
+
 ## 音频采集（三级链，自动选择）
 
 1. **ScreenCaptureKit / 系统音频**：macOS 14+ 原生支持；需要「屏幕录制」权限

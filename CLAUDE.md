@@ -23,6 +23,22 @@ LiveTranslate 是**实时音频翻译字幕工具**：采集系统音频回环 �
 | macOS 12+ | 后端**骨架**：Carbon 热键/权限/系统集成/三级链决策逻辑已实现；**音频采集接线未完成**（见下）；补完后才进入真机验收 → `docs/checklists/g3-macos.md` |
 | Linux | 代码 + CI 构建就绪，**真机验收待办** → `docs/checklists/g4-linux.md` |
 
+#### 分发链路完成度真值表（SelfServe P0–P2）
+
+| 优先级 | 环节 | 状态 |
+|---|---|---|
+| P0 | Windows 一键打包脚本（`scripts/package_windows.ps1`） | ✅ |
+| P0 | Tier1 归零（`hub_downloader`，冻结产物 626→188MB） | ✅ |
+| P0 | fbank 去 torchaudio | ✅ |
+| P0 | 数据根安装目录 `data\` | ✅ |
+| P0 | 文档修复 | ✅ |
+| P0 | justfile | ✅ |
+| P0 | 变体 requirements（cpu/cu126/cu128） | ✅ |
+| P1 | 引擎运行时管理器 | 🔶（meta 状态机完成；uv 执行器/worker 注入/完整性门待做） |
+| P1 | 完整性门 | ❌ |
+| P2 | 三通道 web installer | ❌ |
+| P2 | 修复模式 | ❌ |
+
 - **剩余工作全部是"环境外"的真人/真机/发布项**，按依赖顺序：
   1. G6 用户试跑（`docs/checklists/g6-user-test.md`，2–3 名真实用户，Phase 6 验收门）
   2. **先补 macOS 音频采集（D13 spike），再做 G3/G4 真机验收**——Linux 后端代码完整仅欠真机验证；macOS 音频采集尚未接线（见下）
@@ -57,7 +73,7 @@ uv run pre-commit install         # 提交前自动跑 hooks（首次接手时�
 
 - 基础依赖**刻意不含 torch**（`tests/test_requirements.py` 守护）：VAD 与 SenseVoice-ONNX 走 onnxruntime；whisper 走 ctranslate2（faster-whisper）。
 - **永不 `pip install`**（uv sync 会按 lockfile 剪除未锁定包）；临时工具用 `uvx`（如 `uvx ruff`）。
-- 冻结打包（PyInstaller）不含引擎依赖，引擎以"引擎包 zip"分发（ADR-006）。
+- 冻结打包（PyInstaller）不含引擎依赖，引擎依赖运行时由内嵌 uv 管理（ADR-007/SelfServe，实施中：P1 未完成）。
 
 ## 4. 质量门（提交前必须全绿）
 
@@ -144,10 +160,11 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 ## 9. 配置与数据
 
 - **`config.yaml`**：出厂默认（audio/asr/translation/subtitle 四段）。运行期用户设置存 **settings.json**。
-- **settings.json 位置**：便携模式（见下）> `platformdirs.user_config_dir("LiveTranslate")/settings.json`（Windows：`%APPDATA%\LiveTranslate`）。**写入永远原子**（tmp + replace）；损坏回退默认。旧版仓库根 `user_settings.json` **单向迁移**后原地保留作备份（`core/settings.py`）。
+- **数据根（SelfServe P0-A4）**：冻结版全部数据（settings / 模型 / 转录 / 日志）在安装目录 `data\` 下；开发版保持 platformdirs 布局（见下）。
+- **settings.json 位置**（开发版）：便携模式（见下）> `platformdirs.user_config_dir("LiveTranslate")/settings.json`（Windows：`%APPDATA%\LiveTranslate`）；冻结版在安装目录 `data\` 下。**写入永远原子**（tmp + replace）；损坏回退默认。旧版仓库根 `user_settings.json` **单向迁移**后原地保留作备份（`core/settings.py`）。
 - **便携模式**（三级优先级）：`LIVETRANSLATE_PORTABLE_DIR` 环境变量（CI smoke 用）> `LIVETRANSLATE_PORTABLE=1` > 可执行文件旁/仓库根 `portable.ini`。全部数据（设置/模型/转录/日志）回到应用目录。
-- **模型缓存 `models_dir()`**：便携根 > 旧仓库根 `models/`（仅开发态沿用，冻结版禁止写 _MEIPASS）> `user_data_dir/LiveTranslate/models`。`apply_cache_env()` 必须在 torch 前调用（设 MODELSCOPE_CACHE/HF_HOME/TORCH_HOME）。
-- 转录在 `user_data_dir/LiveTranslate/transcripts`，日志在 `user_log_dir/LiveTranslate`。
+- **模型缓存 `models_dir()`**（开发版）：便携根 > 旧仓库根 `models/`（仅开发态沿用，冻结版禁止写 _MEIPASS）> `user_data_dir/LiveTranslate/models`；冻结版在安装目录 `data\models`（SelfServe P0-A4）。`apply_cache_env()` 必须在 torch 前调用（设 MODELSCOPE_CACHE/HF_HOME/TORCH_HOME）。
+- 转录在 `user_data_dir/LiveTranslate/transcripts`，日志在 `user_log_dir/LiveTranslate`（开发版）；冻结版分别在安装目录 `data\transcripts`、`data\logs`。
 - 常用设置键（settings.json 顶层，面板即这些键的编辑器）：`models`（翻译模型列表）+ `active_model`、`asr_engine`/`funasr_model`/`whisper_model_size`/`asr_device`/`hub`（ms/hf）/`download_proxy`、`asr_language`/`target_language`、`audio_device`/`mic_device`、`sensevoice_pad_seconds`/`whisper_pad_seconds`、`incremental_asr`/`interim_interval`、`timeout`、`auto_save_transcript`、`reduce_motion`、`style`、`ui_lang`、`hotkeys`、`overlay_x/y/w/h`、`start_hidden`、`subtitle_mode`、`remote_asr_url`。
 
 ## 10. 翻译模型配置与 Translator
@@ -165,10 +182,10 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 
 `asr/registry.py` 的 `ENGINE_REGISTRY`（8 项，GUI 按 tier 渲染）：faster-whisper、sensevoice-funasr（legacy torch 路径）、sensevoice-onnx（推荐，基础依赖即可跑）、whisper-cpp、mlx-whisper（仅 darwin）、funasr-nano（GGUF）、anime-whisper（日文特化）、remote（局域网 GPU 服务器）。`recommend_engine(platform, accelerator)`：Win CUDA→faster-whisper、Win CPU→sensevoice-onnx、macOS→sensevoice-onnx、Linux CUDA→faster-whisper、Linux CPU→sensevoice-onnx。
 
-- extras 映射（pyproject）：`engine-whisper`（faster-whisper）、`engine-funasr`（**funasr==1.4.2 精确 pin** + torch/torchaudio 2.11.0 + 大量传递依赖）、`engine-cuda`（torch，非 darwin）、`engine-sensevoice-onnx`（仅 torchaudio，前端 fbank）、`engine-mlx`/`engine-whispercpp`/`engine-nano`（空占位，绑定待 D13 spike 锁定）。
+- extras 映射（pyproject）：`engine-whisper`（faster-whisper）、`engine-funasr`（**funasr==1.4.2 精确 pin** + torch/torchaudio 2.11.0 + 大量传递依赖）、`engine-cuda`（torch，非 darwin）、`engine-sensevoice-onnx`（空列表占位，运行时用 base onnxruntime；fbank 前端为 `audio/fbank.py` 纯 numpy，SelfServe P0-A3 去 torchaudio）、`engine-mlx`/`engine-whispercpp`/`engine-nano`（空占位，绑定待 D13 spike 锁定）。
 - **funasr 升版本要走 `uv lock --upgrade-package funasr` + 引擎冒烟**，不得随手 bump（pyproject 注释有说明）。
 - worker 侧实际可加载：whisper/funasr/anime-whisper/sensevoice-onnx（子进程）+ remote-whisper（进程内 HTTP，不需要子进程隔离）。
-- 冻结产物（PyInstaller）无 pip：引擎走**引擎包 zip**（下载 → sha256 → 解压进引擎区 → 重启 worker，失败回滚）；GUI 里"识别"页显示引擎状态（可用/缺依赖/缺模型）并支持一键安装（开发版 = `uv sync --extra`）。
+- 冻结产物（PyInstaller）无 pip：引擎依赖运行时由内嵌 uv 拉入安装目录 `data\engines` 引擎区（变体 cpu/cu126，ADR-007/SelfServe，**P1 运行时管理器未完成**）；GUI 里"识别"页显示引擎状态（可用/缺依赖/缺模型）并支持一键安装（开发版 = `uv sync --extra`）。
 
 ## 12. 更新体系（§4.9）
 
@@ -197,7 +214,7 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 
 ## 15. 打包 / 发布 / CI
 
-- 打包：PyInstaller 6.x **onedir**（multiprocessing worker 决定）；三个 spec：`packaging/livetranslate.spec`（主应用，**只含 base 依赖**——引擎靠引擎包）、`sidecar.spec`（update_sidecar.exe）、`server.spec`。Windows 安装器 `packaging/installer.iss`（Inno Setup）；便携 zip 由 `scripts/build_portable.py` 产出；macOS `scripts/package_macos.sh`（DMG，codesign/notarize 由 Secrets 门控）；Linux `scripts/package_linux.sh`（AppImage + deb + rpm）。
+- 打包：PyInstaller 6.x **onedir**（multiprocessing worker 决定）；三个 spec：`packaging/livetranslate.spec`（主应用，**只含 base 依赖**——引擎依赖运行时由内嵌 uv 管理，ADR-007/SelfServe，实施中：P1 未完成）、`sidecar.spec`（update_sidecar.exe）、`server.spec`。**Windows 一键打包**：`pwsh -File scripts/package_windows.ps1`（sync → 主应用 spec → sidecar spec → Inno `installer.iss` → 便携 zip → 冻结 `--smoke` → 产物 sha256）。安装布局：`{app}\app`（onedir 主程序）+ `{app}\data`（全部数据，SelfServe P0-A4）；便携 zip 布局 `app\` + `tools\`（`tools/update_sidecar.exe`）。macOS `scripts/package_macos.sh`（DMG，codesign/notarize 由 Secrets 门控）；Linux `scripts/package_linux.sh`（AppImage + deb + rpm）。
 - `.github/workflows/`：
   - `ci.yml`：push/PR 触发。**现状**：三平台矩阵都做 lockfile 检查 + ruff；**只有 Windows 腿**做 `uv sync`（CPU torch 变体）+ pytest。`smoke-cpu` 是 workflow_dispatch 手动的全环境安装冒烟。
   - `release.yml`：tag `v*` 或手动触发。三平台矩阵 → base 依赖 sync → onedir 构建 → 冻结 `--smoke` → Windows 加 sidecar/便携 zip/Inno、macOS 加 DMG、Linux 加 AppImage/deb/rpm → SHA256SUMS → `build_latest_json.py` 装配 → Ed25519 签名 + 验签 → GitHub Release。

@@ -1,6 +1,6 @@
 # 许可快照
 
-> 状态：**部分完成**——依赖与模型许可整理如下；SenseVoice 模型许可的最终结论**待人工复核后归档**（计划要求在其成为默认引擎前完成；当前默认引擎为 FunASR/SenseVoice 旧路径，ONNX 版为可选）。
+> 状态：**部分完成**——依赖与模型许可整理如下；SenseVoice 模型许可的最终结论**待人工复核后归档**（计划要求在其成为默认引擎前完成；当前推荐默认引擎为 sensevoice-onnx（ONNX 导出，模型 SenseVoiceSmall），funasr 为 legacy torch 路径）。
 
 ## 应用代码
 
@@ -15,15 +15,16 @@
 | numpy | BSD-3-Clause |
 | openai | Apache-2.0 |
 | httpx / PyYAML / pydantic / platformdirs / psutil / pysbd / cryptography / packaging | MIT / Apache-2.0 / BSD（各包 METADATA 为准） |
-| modelscope | Apache-2.0 |
-| huggingface_hub | Apache-2.0 |
 | PyAudioWPatch | MIT |
+
+> SelfServe P0-A2 起 modelscope / huggingface_hub 已从 base 移除（模型下载改由 `modeling/hub_downloader.py` httpx 直连）；二者仅作为 engine-funasr 的传递依赖存在（Apache-2.0）。
 
 ## 引擎 extras（可选安装）
 
 | 依赖 | 许可 |
 |---|---|
 | funasr / torch / torchaudio / transformers / librosa | Apache-2.0 / BSD-3-Clause / Apache-2.0 / ISC |
+| modelscope / huggingface_hub（engine-funasr 传递依赖） | Apache-2.0 |
 | faster-whisper / ctranslate2 | MIT |
 
 ## 模型权重

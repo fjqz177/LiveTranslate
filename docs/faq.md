@@ -57,6 +57,6 @@ A: 引擎侧缓存累积所致，方便时重启即可；诊断卡会显示「�
 A: 依赖由 uv 锁定（uv.lock），pip 安装会破坏锁定与 extras 分组；临时工具用 uvx。
 
 **Q: 引擎报「缺失依赖」？**
-A: 开发版用 uv sync --extra engine-* 安装对应 extras；冻结包引擎走引擎包分发（ADR-006，见 development/engine-packs.md）。
+A: 开发版用 uv sync --extra engine-* 安装对应 extras；冻结版引擎依赖由内嵌 uv 运行时拉入安装目录 data\engines 引擎区（ADR-007/SelfServe，见 development/engine-packs.md），应用内一键安装。
 
 

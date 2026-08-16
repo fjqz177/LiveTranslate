@@ -23,7 +23,7 @@
 - [ ] latest.json 验签（sign_release.py verify）
 - [ ] 稳定通道不推 beta；min_version 门槛
 - [ ] 坏包拦截：sha256 不符拒绝 + 回滚演练记录
-- [ ] 引擎包下载/校验/回滚（ADR-006）
+- [ ] 引擎运行时安装/校验/回滚（ADR-007/SelfServe）
 
 ## 记录
 

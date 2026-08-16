@@ -6,7 +6,7 @@ It imports only livetranslate.updater.swap + httpx/cryptography, so the
 exe stays small (no Qt, no engines).
 
 Build:  uv run pyinstaller packaging/sidecar.spec --noconfirm
-Output: dist/update_sidecar/update_sidecar.exe
+Output: dist/update_sidecar.exe
 """
 
 from pathlib import Path

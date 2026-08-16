@@ -9,7 +9,7 @@
 
 ## 音频（coreaudio 三级链）
 
-- [ ] ScreenCaptureKit 系统声音采集：播放视频 → 诊断音频链路卡显示后端与设备，悬浮窗出现识别结果
+- [ ] ScreenCaptureKit 系统声音采集（接线未完成，D13 spike 前置）：播放视频 → 诊断音频链路卡显示后端与设备，悬浮窗出现识别结果
 - [ ] 无 ScreenCaptureKit 可用时自动降级 BlackHole 引导（文案 §3.6 err_blackhole）
 - [ ] 麦克风混入开关与设备选择
 - [ ] 权限三态：未授予 → 引导；已授予 → 正常；永久拒绝 → 手动勾选 + 重新检测文案
