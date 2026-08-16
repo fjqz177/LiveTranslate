@@ -12,9 +12,9 @@ if TYPE_CHECKING:
 def create_audio_backend() -> AudioBackend:
     """Backend for the current platform.
 
-    Windows: WASAPI loopback (pyaudiowpatch). macOS (coreaudio, Phase 3)
-    and Linux (PipeWire, Phase 4) use the null backend until their real
-    backends land — the app stays fully usable, the diagnostics panel
+    Windows: WASAPI loopback (pyaudiowpatch). macOS: coreaudio three-tier
+    chain. Linux: PipeWire/PulseAudio monitor source. Unknown platforms
+    get the null backend — the app stays usable and the diagnostics panel
     reports the truth.
     """
     if sys.platform == "win32":

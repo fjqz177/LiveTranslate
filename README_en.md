@@ -20,7 +20,7 @@ The Chinese README is the primary one: [README.md](README.md).
 | Platform | Audio capture | Hotkeys | Status |
 |---|---|---|---|
 | Windows 10/11 | WASAPI loopback ✅ verified locally | Win32 registration ✅ verified locally | **Fully usable** (primary dev + acceptance platform) |
-| macOS 12+ (Apple Silicon/Intel) | Three-tier: ScreenCaptureKit / virtual device / mic fallback | Carbon ✅ | Code complete + CI builds; **real-machine acceptance pending** (docs/checklists/g3-macos.md) |
+| macOS 12+ (Apple Silicon/Intel) | Three-tier decision logic ✅ (tap→BlackHole→SCK); **capture wiring not done** (D13 spike pending) | Carbon ✅ (not real-machine verified) | Backend skeleton + CI builds; **capture wiring + real-machine acceptance pending** (docs/checklists/g3-macos.md) |
 | Linux (X11/Wayland) | PipeWire/PulseAudio monitor source | X11 XGrabKey ✅; Wayland degrades with guidance | Code complete + CI builds; **real-machine acceptance pending** (docs/checklists/g4-linux.md) |
 
 Every degraded capability has a detect → degrade → guide path (Settings → General "Platform notes", Diagnostics panel). Nothing fails silently.

@@ -1,106 +1,233 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+本文件是在此仓库工作的 AI 助手 / 新开发者的总索引：当前状态、环境与命令、架构红线、子系统地图、配置事实、常见陷阱。权威细节在各专题文档（`docs/`、`重做执行计划.md`）；本文件优先保证"准确且可执行"。**与代码不一致时以代码为准，并顺手修正文档。**
 
-## Project Overview
+## 1. 项目概览
 
-LiveTranslate is a real-time audio translation system for video players. It captures system audio via loopback, runs speech recognition, and translates via LLM APIs, displaying results in a transparent overlay.
+LiveTranslate 是**实时音频翻译字幕工具**：采集系统音频回环 → VAD → ASR 语音识别 → LLM 翻译（OpenAI 兼容 API）→ 悬浮字幕。产品形态 = 托盘 + 悬浮字幕窗 + 全局热键 + 独立字幕窗（OBS 采集）。技术栈：Python 3.12 + PyQt6 + uv + onnxruntime（VAD/SenseVoice）+ pydantic + httpx/openai + PyInstaller onedir + ruff/mypy/pytest/pre-commit + release-please。
 
-**Current phase**: full rewrite on the `rewrite` branch per 重做执行计划.md (Windows-only prototype → three-platform product). Phases 0-7 executed (7a-7c: updater core + portable/sidecar + release.yml); the docs rewrite (README + docs/) is done. Remaining: macOS/Linux real-machine acceptance (G3/G4 — checklists delivered in docs/checklists/), G6 user testing, G7 full-chain smoke, CI first run, winget manifest.
+- 仓库：`https://github.com/fjqz177/LiveTranslate`（origin）；上游 `TheDeathDragon/LiveTranslate`（upstream）
+- **uv workspace 双包**：`livetranslate`（GUI 应用，src/livetranslate）+ `livetranslate-server`（远程 GPU ASR 服务，src/livetranslate_server，FastAPI/faster-whisper）
+- 规模：`src/` + `tests/` 共 155 个 .py 文件、约 2 万行；pytest 约 453 项
+- 目标平台：Windows 10/11、macOS 12+（Apple Silicon + Intel）、主流 Linux（X11 + Wayland）
 
-## Running
+## 2. 当前状态（接手基线，截至 commit fc24df4）
 
-All environment management goes through uv (Python, dependencies, venv managed from `pyproject.toml` + `uv.lock`; no system Python needed):
+- 分支：**`rewrite` 是唯一开发线**；`main` 冻结（只收 critical 热修）。重做完成后一次性合并回 main 并打 v1.0.0。
+- 阶段进度：Phase 0–7 代码全部完成；Phase 8 环境内可交付项（README/docs 重写、引擎一键安装、远程服务打包、winget 模板）完成。**唯一权威进度表是 `重做执行计划.md` §0 执行记录**，每次里程碑提交后要同步它。
+- 平台成熟度（如实标注，禁止夸大）：
+
+| 平台 | 状态 |
+|---|---|
+| Windows 10/11 | **完整可用**（开发与验收主平台，本机实测过 WASAPI/热键/全链路） |
+| macOS 12+ | 后端**骨架**：Carbon 热键/权限/系统集成/三级链决策逻辑已实现；**音频采集接线未完成**（见下）；补完后才进入真机验收 → `docs/checklists/g3-macos.md` |
+| Linux | 代码 + CI 构建就绪，**真机验收待办** → `docs/checklists/g4-linux.md` |
+
+- **剩余工作全部是"环境外"的真人/真机/发布项**，按依赖顺序：
+  1. G6 用户试跑（`docs/checklists/g6-user-test.md`，2–3 名真实用户，Phase 6 验收门）
+  2. **先补 macOS 音频采集（D13 spike），再做 G3/G4 真机验收**——Linux 后端代码完整仅欠真机验证；macOS 音频采集尚未接线（见下）
+  3. G7 分发全链路冒烟（`docs/checklists/g7-release.md`）
+  4. CI 首跑（ci.yml 由 push/PR 触发；release.yml 由 tag v* / 手动触发）与三平台产物验证
+  5. winget manifest / Homebrew Cask 提交
+  6. Phase 8：beta 发布 → 首批用户反馈 → 合并 main → v1.0.0
+- 已知代码级缺口（写文档/回复用户时要如实标注，不要假装完成）：
+  - **macOS 音频采集未完成**（比"真机验收待办"更靠前）：`audio/backends/coreaudio.py` 的 `_MiniaudioAdapter.open_capture` 抛 `NotImplementedError`（miniaudio 绑定 = 计划 D13 未执行，且 miniaudio 未进 pyproject 依赖）、ScreenCaptureKit 路径报"需 Phase 3 spike"、`tap_available` 硬编码 False——真机 macOS 目前无法启动采集；G3 之前必须先补 D13 spike
+  - Wayland 全局热键（GlobalShortcuts portal）**未落地**，Wayland 下热键后端返回 Unavailable 并降级提示
+  - macOS 更新运行时：Sparkle 2 接入待办，当前是"验签检查 + 手动安装"
+  - ci.yml 的 macOS/Linux 腿目前只做 lockfile + lint，**不跑 pytest**（Windows 腿跑全门）
+  - 许可红线（`docs/development/licenses.md`）：Silero VAD 为 CC BY-NC 4.0（非商用）；SenseVoice 模型许可**待人工复核归档**；PyQt6 发行许可（GPL vs 商业）待确认
+
+## 3. 环境与运行
+
+所有环境管理走 **uv**（`pyproject.toml` + `uv.lock`；`[tool.uv] required-version = ">=0.9.0"`，不需要系统 Python）：
 
 ```bash
-# Base deps + default engines (Windows/Linux; torch comes from the pytorch index)
+# 基础依赖 + 默认引擎（Windows/Linux；torch 走 PyTorch 官方 cu126 索引）
 uv sync --extra engine-funasr --extra engine-whisper
-uv run livetranslate        # console-script entry (src/livetranslate/__main__.py)
+uv run livetranslate              # 控制台脚本入口 = livetranslate.__main__:main
 
-# CPU-only torch variant:
+# CPU-only torch 变体（开发机无 NVIDIA 时用；原理：--index 覆盖 pytorch 索引）
 uv sync --extra engine-funasr --extra engine-whisper \
   --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
+
+uv run livetranslate --smoke      # CI 打包冒烟：offscreen + 临时数据目录 + 10s 自动退出
+uv run livetranslate-server       # 远程 GPU ASR 服务（独立包，供局域网弱机客户端用）
+uv run pre-commit install         # 提交前自动跑 hooks（首次接手时执行一次）
 ```
 
-- The **base dependency set is deliberately torch-free**: VAD runs Silero through onnxruntime (Phase 2), SenseVoice moves to onnxruntime (Phase 5), whisper runs on ctranslate2/whisper.cpp/mlx. `engine-*` extras own the ASR backends.
-- The old launcher family (install.bat/ps1, start.bat, update.bat, build_release.ps1, release_templates/) and the `.torch-index` variant mechanism are **deleted**. Never resurrect them; the installers arrive in Phase 7 and the update model is signed manifests, not git pull.
-- Never mix in `pip install` — `uv sync` prunes packages that are not in the lockfile. Ad-hoc tools: `uvx` (e.g. `uvx ruff`).
+- 基础依赖**刻意不含 torch**（`tests/test_requirements.py` 守护）：VAD 与 SenseVoice-ONNX 走 onnxruntime；whisper 走 ctranslate2（faster-whisper）。
+- **永不 `pip install`**（uv sync 会按 lockfile 剪除未锁定包）；临时工具用 `uvx`（如 `uvx ruff`）。
+- 冻结打包（PyInstaller）不含引擎依赖，引擎以"引擎包 zip"分发（ADR-006）。
 
-Quality gates (all must be green; run before committing):
+## 4. 质量门（提交前必须全绿）
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
 uv run pytest tests/
-uv run mypy src       # progressive: core is strict, see [tool.mypy] overrides
+uv run mypy src
 ```
 
-## Architecture
+- mypy 全局 `strict = true`，但分层推进：**core/ 与 platform/ 全严格**；modeling/audio/asr/ui/app/server 通过 `[tool.mypy.overrides]` 关闭旧代码错误族，随阶段门逐步收严（见 `重做执行计划.md` Phase 门）。
+- pytest 标记：`engine`（真实模型对拍测试，缺模型时用 skipif 自跳过）；`platform` 已声明但当前无测试使用。
+- 打包冒烟（Phase 7+）：`uv run pyinstaller packaging/livetranslate.spec && dist/LiveTranslate/LiveTranslate.exe --smoke`（exit 0 且日志出现 `Smoke OK`）。
+- pre-commit hooks：ruff --fix、ruff-format、mypy（PyQt6-stubs）、gitleaks、trailing-whitespace、end-of-file-fixer、check-added-large-files（1MB）、check-merge-conflict。
+- 每次里程碑提交后同步 `重做执行计划.md` §0 执行记录表（`docs:` 前缀提交）。
 
-Layered package under `src/livetranslate/` (all `__init__.py` files are empty; dependency direction enforced by `tests/test_architecture.py`):
+## 5. 提交规范
+
+- Conventional Commits：`feat|fix|refactor|chore|docs|test|ci(scope): 英文摘要`，允许附中文说明（本仓库惯例：如 `phase7a(更新器·打包): 更新清单核心（Ed25519 验签）+ …`），**无 Co-Authored-By**。
+- 已存在 scope：ui, core, modeling, audio, asr, platform, deps, ci, tests, docs, packaging。
+- 单人开发：`rewrite` 上直接提交或自审 squash 短分支；涉及评审的改动从 rewrite 开 `feat/xxx`、`fix/xxx`。
+
+## 6. 架构：分层与依赖方向
+
+全部由 `tests/test_architecture.py`（AST 扫描，零第三方依赖）守护：
 
 ```
-src/livetranslate/__main__.py    The ONLY entry point. Owns the import order:
-                                 apply_cache_env() before torch; torch before
-                                 PyQt6 (Windows-only DLL conflict, gated by
-                                 sys.platform).
-  |-- src/livetranslate/app.py    Composition root: setup_logging, MainApp, main()
-  |-- src/livetranslate/core/     Pure core — no Qt, no engines
-  |   |-- paths.py                Runtime paths: portable mode > platformdirs >
-  |   |                           legacy ./models/ fallback; PROJECT_ROOT anchor
-  |   |-- settings.py             Pure persistence: atomic writes, canonical
-  |   |                           SETTINGS_FILE, legacy user_settings.json
-  |   |                           one-way migration on first load
-  |   |-- i18n.py / theme.py / segment_text.py / translator.py /
-  |   |   pipeline.py / transcript_writer.py / benchmark.py
-  |-- src/livetranslate/modeling/ Model tables / cache / download (models_dir
-  |                              parameterized; manager re-exports registry/cache)
-  |-- src/livetranslate/audio/    capture.py (WASAPI via pyaudiowpatch; Phase 2
-  |                              splits it into AudioBackend + backends/) and
-  |                              vad/ (processor / scorer / segmenter; Phase 2
-  |                              switches Silero to onnxruntime)
-  |-- src/livetranslate/asr/      protocol.py (engine contract) / worker.py (ASR
-  |                              subprocess entry) / client.py / controller.py /
-  |                              remote.py / engines/ (whisper, sensevoice,
-  |                              funasr, funasr_nano, anime_whisper) / vendor/
-  |-- src/livetranslate/ui/       All Qt code: app_shell, overlay,
-  |                              subtitle_window/settings, settings_bridge,
-  |                              dialogs, log_window, hotkeys (Win32), panel/
-  |-- src/livetranslate/platform/ Phase 2: hotkeys/system/window/permissions
-  |                              protocols with per-OS backends
-  ```
+src/livetranslate/__main__.py   唯一入口：apply_cache_env() → torch（仅 win32，可选）→ app.main()
+  |-- app.py                    组合根：setup_logging、LiveTranslateApp、main()（启动序列/向导/下载/装配）
+  |-- core/                     纯核心：无 Qt、无引擎、无 audio/asr
+  |-- modeling/                 模型注册表/缓存/下载（models_dir 参数化；无 Qt/audio/asr）
+  |-- audio/                    采集后端协议 + 各 OS 后端 + VAD（onnxruntime）
+  |-- asr/                      ASR 协议/worker 子进程/client/controller/引擎
+  |-- platform/                 PAL：热键/系统集成/窗口/权限（每 OS 一后端）
+  |-- ui/                       全部 Qt：悬浮窗/面板/向导/诊断/图标/外壳
+  |-- updater/                  sidecar 目录换血（无 Qt、无 app 导入，独立冻结 exe）
+src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不 import 主包）
+```
 
-Dependency rules (asserted in `tests/test_architecture.py`): `core` never imports Qt; `modeling`/`audio`/`asr` never import Qt or `ui`; `ui` never imports `asr/engines` (only the worker process loads engine backends); `livetranslate.app` is the composition root and nothing inside the package imports it (except `__main__.py`); the repository root contains **no .py modules**.
+硬规则（改代码前默念一遍，违反即测试红）：
 
-### Threading / Process Model
+1. **仓库根无任何 .py 模块**；新模块只进 `src/livetranslate/`。
+2. `__main__.py` 独占导入顺序：`apply_cache_env()` 必须在 `import torch` 之前；shim 本身不 import Qt（app.py 才 import）。
+3. **所有 `__init__.py` 必须为空**（禁止 import 级联）。
+4. core / modeling / audio / asr **不得 import PyQt6**。
+5. 分层不得向上：core 不得 import ui/audio/asr；modeling 不得 import ui/audio/asr；audio 不得 import ui/asr/modeling；asr 不得 import ui。
+6. platform 不得 import ui 或 asr.engines；**只有 `platform/window.py` 允许 import Qt**（原生窗口微调）。
+7. `asr/engines/*` 只能依赖 protocol/i18n/paths/modeling/vendor；禁 Qt/ui/translator/pipeline。
+8. **只有 asr/ 自己可以 import `asr.engines`**——GUI 进程永不加载引擎后端（只有 worker 子进程加载），引擎缺依赖时优雅降级并给用户"安装引擎（N MB）"提示。
+9. `livetranslate.app` 是组合根：除 `__main__.py` 外包内无人 import 它。
 
-- **Main thread**: Qt event loop (all UI)
-- **Capture thread**: `Pipeline._capture_loop` reads audio and runs VAD
-- **ASR queue thread**: `Pipeline._asr_loop` drains VAD segments and calls `AsrController.transcribe()`
-- **ASR worker process**: `livetranslate/asr/worker.py` owns the concrete ASR backend/model and runs inference over `multiprocessing.Pipe`
-- Cross-thread UI updates use **Qt signals**; ASR readiness tracked by `AsrController.ready`
+依赖策略（`tests/test_requirements.py` 守护）：base 无 torch/torchaudio/funasr/faster-whisper/silero-vad；extras 中 torch==2.11.0 与 torchaudio==2.11.0 必须成对出现；`pyaudiowpatch==0.2.12.8` 带 `sys_platform == 'win32'` 标记；关键 pin：openai>=3.0.0、PyQt6>=6.5,<7、pysbd>=0.3.4,<1、numpy>=2.2.6；workspace 必须含 server 包。
 
-### Configuration & Data
+## 7. 线程 / 进程模型
 
-- `config.yaml` - shipped defaults (audio, ASR, translation, subtitle)
-- `settings.json` - runtime settings at `user_config_dir("LiveTranslate")/settings.json` (Windows: `%APPDATA%\LiveTranslate`); pre-rewrite `user_settings.json` at the repo root is **migrated one-way on first load** and kept as a backup
-- Models at `models_dir()`: portable root if portable mode, else legacy repo-root `./models/` when present (never moved), else `user_data_dir/LiveTranslate/models`. `apply_cache_env()` sets MODELSCOPE_CACHE/HF_HOME/TORCH_HOME before torch import
-- Transcripts at `user_data_dir/LiveTranslate/transcripts`, logs at `user_log_dir/LiveTranslate`
-- Portable mode: `LIVETRANSLATE_PORTABLE=1` or a `portable.ini` next to the executable/repo root puts all data back next to the app
+| 实体 | 职责 |
+|---|---|
+| 主线程 | Qt 事件循环（全部 UI） |
+| 采集线程 | `Pipeline._capture_loop`：读音频块（32ms）→ RMS 监控 → VAD → 段入队；空闲时用静音块冲刷 VAD |
+| ASR 队列线程 | `Pipeline._asr_loop`：队列（maxsize 16，满则丢最旧）→ `AsrController.transcribe()`；空闲期做 worker 回收/探活 |
+| ASR worker 进程 | `asr/worker.py`：spawn + `multiprocessing.Pipe`，承载引擎与模型推理；崩溃自动重启（最多 3 次） |
+| 翻译线程池 | `ThreadPoolExecutor(max_workers=8)`：LLM 流式翻译；字幕窗多语言并行 |
+| sidecar 进程 | 便携版更新换血（独立冻结 `update_sidecar.exe`） |
 
-### Model Config (unchanged user-facing shape)
+- 跨线程 UI 更新一律 **Qt 信号**；全局热键后端回调在其自身线程，经 `QMetaObject.invokeMethod(..., QueuedConnection)` 编组回主线程（`ui/hotkeys.py`）。
+- ASR 就绪状态由 `AsrController.ready` 跟踪；设置变更从 Qt 线程**延迟**到 ASR 线程下一次 transcribe 前应用（pending language/padding，避免 UI 阻塞在跨进程管道上）。
+- worker 生命周期健壮性：transcribe 请求超时 60s → 杀进程重拉；空闲每 5s ping 探活；worker RSS 超过加载基线 2048MB → 优雅回收（防 FunASR/CTranslate2 原生泄漏）；主进程内存（主+worker RSS）超 4096MB 告警建议重启。
 
-Each model in settings has: `name`, `api_base`, `api_key`, `model`, `proxy` ("none"/"system"/custom URL), and optional per-model flags: `no_system_role`, `no_think` (DeepSeek `extra_body={"thinking":{"type":"disabled"}}`, Qwen `{"enable_thinking":False}`), `streaming`, `json_response`, `context_turns`, `input_price`/`output_price`, `overrides` (temperature/top_p/max_tokens/frequency_penalty/presence_penalty/seed), `extra_body`. `Translator._build_request_kwargs()` is the single request-assembly point.
+## 8. 各层职责导览（文件级）
 
-## Key Patterns
+- **`__main__.py`**（44 行）：唯一入口。`--smoke` 时在 paths 计算前注入 `LIVETRANSLATE_PORTABLE_DIR` + `QT_QPA_PLATFORM=offscreen`；torch 导入仅 win32 且 ImportError 时置 None。
+- **`app.py`**（921 行）：组合根。setup_logging（含 excepthook/threading.excepthook 收集 `UNCAUGHT_ERRORS`，smoke 失败判据）、`LiveTranslateApp`（装配 audio/VAD/Translator/AsrController/Pipeline、内存诊断、引擎切换带失败回滚）、`main()`（单实例 → 首启向导 → 模型下载 → LogWindow/Panel/Overlay/SubtitleWindow → deferred init → tray shell → smoke 自动退出）。
+- **`core/`**（纯核心）：
+  - `paths.py` 运行时路径三级解析（便携 > platformdirs > 旧 models 兜底）；`settings.py` 原子写 + 旧 `user_settings.json` 单向迁移；`i18n.py` yaml 文案 + 语言表；`theme.py` 14 套样式预设 + 校验；`segment_text.py` pysbd 分句/回声去重/短句判定；`translator.py` LLM 客户端与请求装配；`pipeline.py` 实时流水线与增量 ASR 状态机；`transcript_writer.py` 会话转录三件套；`benchmark.py` 内置翻译基准；`diagnostics.py` 诊断收集与脱敏 zip；`systeminfo.py` 无 torch 加速器探测；`errors.py` 翻译错误分类（§3.6 文案键）；`updater.py` 更新清单验签/比对/下载校验。
+- **`modeling/`**：`registry.py`（模型注册表/纯规范化，无 I/O）、`cache.py`（缓存路径判定，models_dir 参数化）、`manager.py`（代理上下文 `_proxy_env`、`apply_cache_env()`、下载管理、向旧代码重导出）。
+- **`audio/`**：`backend.py`（`AudioBackend` Protocol：float32 16k mono、32ms 块、`read_chunk` 返回 (audio, mic_rms)）、`backends/`：wasapi（实测可用）、pipewire（parec 子进程，代码完整未真机验证）、**coreaudio（采集接线未完成，D13 待做）**、null；`resample.py`、`vad/{scorer,processor,segmenter}.py`（Silero VAD 经 onnxruntime，有状态 LSTM 支持 reset）。
+- **`asr/`**：`protocol.py`（wire 协议 v1：transcribe/set_language/set_input_padding/ping/shutdown；`TranscriptionResult`/`EngineCapabilities`/`ASREngineBase`）、`worker.py`（子进程入口 + 引擎工厂表 `_ENGINE_FACTORIES`：whisper/funasr/anime-whisper/sensevoice-onnx）、`client.py`（主进程代理，spawn + Pipe + 超时）、`controller.py`（引擎切换/崩溃恢复/回收/探活状态机）、`remote.py`（远程服务器引擎，进程内 HTTP）、`registry.py`（`ENGINE_REGISTRY` + `recommend_engine`）、`availability.py`（extras 探针）、`engines/`（whisper/sensevoice/sensevoice_onnx/funasr/funasr_nano/anime_whisper）、`vendor/funasr_nano`（第三方 vendored 代码，ruff/mypy 排除，勿改）。
+- **`platform/`**：`hotkeys.py`（`HotkeyCombo` 跨平台表达式 + 映射）、`system.py`（`SystemIntegration`：打开路径/自启/单实例/`AcceleratorInfo`）、`permissions.py`（macOS 三权限）、`window.py`（Qt 优先的窗口函数，唯一可 import Qt）、`registry.py`（按 `sys.platform` 懒分发后端）+ `{hotkey,system,permission}_backends/`（win32/macos/x11/linux/unavailable）。
+- **`ui/`**：`app_shell.py`（托盘菜单/热键/跨窗口装配）、`overlay.py`（悬浮字幕窗，1191 行最复杂 UI）、`subtitle_window.py` + `subtitle_settings.py`（OBS 字幕窗与设置）、`panel/panel.py` + `panel/tabs/`（7 页：常规/翻译/识别/字幕/数据与存储/诊断/关于 + 独立基准工具窗；about 页渲染 i18n CHANGELOG 为 HTML）、`wizard.py`（首启向导）、`diagnostics.py`、`dialogs.py`、`log_window.py`、`icons.py`、`hotkeys.py`（Qt 信号适配）、`single_instance.py`（QLocalServer 唤醒）、`settings_bridge.py`（`SettingsStore`，Qt 信号包装纯持久层）、`platform_notes.py`。
+- **`updater/`**：`swap.py`（sidecar：等待进程退出 → 目录改名换血 → detached 重启，失败回滚）+ `__main__.py`（冻结为 update_sidecar.exe）。
+- **`livetranslate_server/`**：`__main__.py`（FastAPI 服务，faster-whisper over HTTP）。
 
-- `torch` must be imported before PyQt6 **on Windows only** (pytorch#166628); the shim gates it by `sys.platform`, and `app.py` treats torch as optional (`torch = None` fallback)
-- Engine groups (`engine-*` extras) may be absent at runtime: the GUI must never hard-import torch/funasr/faster_whisper; workers fail gracefully with a user-facing "install engine" message
-- Settings writes are atomic (tmp + replace); load failures recover to defaults and keep a backup
-- Changelog: `i18n/CHANGELOG_{lang}.md` rendered as HTML in the settings changelog page
-- Commit messages: Conventional Commits in English, no Co-Authored-By; quality gates must be green before committing
+顶层资源：`config.yaml`（出厂默认）、`i18n/{zh,en}.yaml`（全部 UI 文案）+ `i18n/CHANGELOG_{zh,en}.md`（关于页变更日志）、`assets/icons/`（程序图标多尺寸 + 托盘三态）、`packaging/`（livetranslate/sidecar/server 三个 .spec、installer.iss、update_public.key、latest.json 样例）、`scripts/`（sign_release.py、build_latest_json.py、build_portable.py、export_sensevoice_onnx.py、package_macos.sh、package_linux.sh、generate_icons.py、test_audio.py）。
 
-## Language & Style
+## 9. 配置与数据
 
-- Respond in Chinese
-- Code comments in English only where critical
-- Commit messages without Co-Authored-By
+- **`config.yaml`**：出厂默认（audio/asr/translation/subtitle 四段）。运行期用户设置存 **settings.json**。
+- **settings.json 位置**：便携模式（见下）> `platformdirs.user_config_dir("LiveTranslate")/settings.json`（Windows：`%APPDATA%\LiveTranslate`）。**写入永远原子**（tmp + replace）；损坏回退默认。旧版仓库根 `user_settings.json` **单向迁移**后原地保留作备份（`core/settings.py`）。
+- **便携模式**（三级优先级）：`LIVETRANSLATE_PORTABLE_DIR` 环境变量（CI smoke 用）> `LIVETRANSLATE_PORTABLE=1` > 可执行文件旁/仓库根 `portable.ini`。全部数据（设置/模型/转录/日志）回到应用目录。
+- **模型缓存 `models_dir()`**：便携根 > 旧仓库根 `models/`（仅开发态沿用，冻结版禁止写 _MEIPASS）> `user_data_dir/LiveTranslate/models`。`apply_cache_env()` 必须在 torch 前调用（设 MODELSCOPE_CACHE/HF_HOME/TORCH_HOME）。
+- 转录在 `user_data_dir/LiveTranslate/transcripts`，日志在 `user_log_dir/LiveTranslate`。
+- 常用设置键（settings.json 顶层，面板即这些键的编辑器）：`models`（翻译模型列表）+ `active_model`、`asr_engine`/`funasr_model`/`whisper_model_size`/`asr_device`/`hub`（ms/hf）/`download_proxy`、`asr_language`/`target_language`、`audio_device`/`mic_device`、`sensevoice_pad_seconds`/`whisper_pad_seconds`、`incremental_asr`/`interim_interval`、`timeout`、`auto_save_transcript`、`reduce_motion`、`style`、`ui_lang`、`hotkeys`、`overlay_x/y/w/h`、`start_hidden`、`subtitle_mode`、`remote_asr_url`。
+
+## 10. 翻译模型配置与 Translator
+
+每个模型的用户可见字段（settings `models[]` 元素）：`name`、`api_base`、`api_key`、`model`、`proxy`（`"none"`/`"system"`/自定义 URL）、`no_system_role`、`no_think`、`streaming`、`json_response`、`context_turns`、`input_price`/`output_price`（每百万 token 计价）、`overrides`（temperature/top_p/max_tokens/frequency_penalty/presence_penalty/seed）、`extra_body`。
+
+- **`Translator._build_request_kwargs()` 是唯一的请求装配点**；改请求形状只动这里（`core/translator.py`）。
+- `no_think`：DeepSeek 端点/模型名 → `extra_body={"thinking":{"type":"disabled"}}`；其余（Qwen 等）→ `{"enable_thinking": False}`。
+- `json_response` → `response_format` json_schema `{"t": "翻译文本"}`。
+- 系统提示词模板支持 `{source_lang}/{target_lang}/{context}` 占位符；预设 `PROMPT_PRESETS`：daily/esports/anime/webid。
+- 错误分类（`core/errors.py` → i18n 键）：401→`err_401`、429→`err_429`、代理→`err_proxy`、超时→`err_timeout`、连接拒绝→`err_conn_refused`；三面一致（行内/悬浮窗横幅/诊断卡）。输出重复回环抛 `RepetitionError`。
+- openai SDK 是 3.x 基线 + httpx 0.28 shim（`make_openai_client`）；升级 openai 4 前重验 httpx2 类型兼容性（pyproject 内有注释）。
+
+## 11. 引擎矩阵
+
+`asr/registry.py` 的 `ENGINE_REGISTRY`（8 项，GUI 按 tier 渲染）：faster-whisper、sensevoice-funasr（legacy torch 路径）、sensevoice-onnx（推荐，基础依赖即可跑）、whisper-cpp、mlx-whisper（仅 darwin）、funasr-nano（GGUF）、anime-whisper（日文特化）、remote（局域网 GPU 服务器）。`recommend_engine(platform, accelerator)`：Win CUDA→faster-whisper、Win CPU→sensevoice-onnx、macOS→sensevoice-onnx、Linux CUDA→faster-whisper、Linux CPU→sensevoice-onnx。
+
+- extras 映射（pyproject）：`engine-whisper`（faster-whisper）、`engine-funasr`（**funasr==1.4.2 精确 pin** + torch/torchaudio 2.11.0 + 大量传递依赖）、`engine-cuda`（torch，非 darwin）、`engine-sensevoice-onnx`（仅 torchaudio，前端 fbank）、`engine-mlx`/`engine-whispercpp`/`engine-nano`（空占位，绑定待 D13 spike 锁定）。
+- **funasr 升版本要走 `uv lock --upgrade-package funasr` + 引擎冒烟**，不得随手 bump（pyproject 注释有说明）。
+- worker 侧实际可加载：whisper/funasr/anime-whisper/sensevoice-onnx（子进程）+ remote-whisper（进程内 HTTP，不需要子进程隔离）。
+- 冻结产物（PyInstaller）无 pip：引擎走**引擎包 zip**（下载 → sha256 → 解压进引擎区 → 重启 worker，失败回滚）；GUI 里"识别"页显示引擎状态（可用/缺依赖/缺模型）并支持一键安装（开发版 = `uv sync --extra`）。
+
+## 12. 更新体系（§4.9）
+
+- **latest.json**（version/channel/notes/assets{win32, win32-portable, darwin-arm64, darwin-x86_64, linux-x86_64: url+sha256+size}/min_version），整份 JSON 的 **Ed25519 分离签名**（latest.json.sig）。
+- `core/updater.py` 流程：拉清单+签名 → 验签 → 结构校验（https/格式/min_version）→ semver 比对（stable 不推 beta；min_version 高于当前则要求手动安装）→ 流式下载 → sha256 → 应用。
+- 平台桥：Windows 安装版 = Inno `/VERYSILENT` 静默重装（接线待收尾）；Windows 便携版 = **sidecar 换血（本机实测通过）**；macOS = Sparkle 2（**运行时接入待办**，当前验签+手动）；Linux = AppImageUpdate（AppImage 已带 update info）。
+- 密钥：公钥 `packaging/update_public.key`（随包/随仓库）；私钥 `packaging/.update_private.key`（本地，gitignored）或 CI Secret `UPDATE_ED25519_PRIVATE_KEY`（PEM）。工具：`uv run scripts/sign_release.py generate|sign|verify`。
+- 通道：stable + beta（`.../beta/latest.json`）。
+
+## 13. 平台差异与降级（detect → degrade → guide，禁止静默失败）
+
+- 音频：Windows WASAPI 回环（pyaudiowpatch，本机实测）；Linux PipeWire/PulseAudio monitor 源（pactl + parec 子进程，代码完整、未真机验证）；**macOS 三级链（tap → BlackHole → ScreenCaptureKit）仅决策逻辑与设备枚举已实现，采集流接线未完成（D13 spike 待做）**——处理 macOS 问题时不要假设它能采集。能力受限处给"平台提示"（设置→常规）与诊断面板说明。
+- 热键：Windows Win32 RegisterHotKey；macOS Carbon；Linux X11 XGrabKey。**Wayland 下无 XGrabKey**：`WAYLAND_DISPLAY` 存在时热键后端返回 Unavailable（GlobalShortcuts portal 未落地，属剩余工作），UI 给出降级说明。默认热键：Ctrl+Alt+P（暂停）/H（悬浮窗）/S（字幕窗）/C（清空），可重绑，被占用时提示回退。
+- 权限（仅 macOS 有意义）：microphone / screen_recording / accessibility 三态查询 + 跳系统设置（`platform/permission_backends/macos.py`）。
+- 加速器探测不依赖 torch：Win 查 nvcuda.dll + nvidia-smi；macOS arm64 → Metal；Linux 查 nvidia-smi/procfs。
+- 单实例：平台锁 + `QLocalServer` 唤醒（第二次启动唤醒已运行实例后退出）。
+- 减少动效：`platform/window.prefers_reduced_motion`（Windows SPI / macOS defaults）+ 设置键 `reduce_motion` 双向应用。
+- **文档纪律：macOS/Linux 一切未真机验证的项必须如实标注"待真机验收"**，不得写成已支持。
+
+## 14. i18n / 主题 / 视觉规范
+
+- UI 文案全部进 `i18n/{zh,en}.yaml`，**zh/en 键奇偶一致**（`tests/core/test_i18n.py::test_zh_en_key_parity` 拦截）；§3.6 错误文案 28 条双列完整（另一测试拦截缺失翻译）。新增文案必须双写。
+- 主题：`core/theme.py` `STYLE_PRESETS`（default + 13 预设 = 14 套）；对比度校验（`tests/core/test_theme.py`）：字幕文本 ≥7:1，不达标必须 ≥2px 描边补偿；单一强调色。
+- 设计令牌（`重做执行计划.md` §3.5，改视觉前先读）：背景 `#0E1116`、译文 `#F2F4F7`、原文 `#A9B2BF`、强调 `#4C8DFF`；动效 180ms OutCubic 进场/120ms 退场/紧凑 200ms，跟随 `reduce_motion`；状态设计：空态双分支、加载用真实进度、错误内联 + 关键错误横幅、降级态三角标识。
+- 错误文案纪律：无"Oops"、主动语态、每条给出"用户接下来该做什么"。
+
+## 15. 打包 / 发布 / CI
+
+- 打包：PyInstaller 6.x **onedir**（multiprocessing worker 决定）；三个 spec：`packaging/livetranslate.spec`（主应用，**只含 base 依赖**——引擎靠引擎包）、`sidecar.spec`（update_sidecar.exe）、`server.spec`。Windows 安装器 `packaging/installer.iss`（Inno Setup）；便携 zip 由 `scripts/build_portable.py` 产出；macOS `scripts/package_macos.sh`（DMG，codesign/notarize 由 Secrets 门控）；Linux `scripts/package_linux.sh`（AppImage + deb + rpm）。
+- `.github/workflows/`：
+  - `ci.yml`：push/PR 触发。**现状**：三平台矩阵都做 lockfile 检查 + ruff；**只有 Windows 腿**做 `uv sync`（CPU torch 变体）+ pytest。`smoke-cpu` 是 workflow_dispatch 手动的全环境安装冒烟。
+  - `release.yml`：tag `v*` 或手动触发。三平台矩阵 → base 依赖 sync → onedir 构建 → 冻结 `--smoke` → Windows 加 sidecar/便携 zip/Inno、macOS 加 DMG、Linux 加 AppImage/deb/rpm → SHA256SUMS → `build_latest_json.py` 装配 → Ed25519 签名 + 验签 → GitHub Release。
+  - `release-please.yml`：release-please 驱动版本 PR/CHANGELOG。
+- Secrets（发布前需管理员配齐，见 `docs/release.md`）：`WINDOWS_CERT_PFX`(+密码)、`APPLE_SIGN_IDENTITY`/`APPLE_CERT_P12`/`APPLE_CERT_PASSWORD`、`APPLE_API_KEY_ID/ISSUER/PATH`（notarytool）、`UPDATE_ED25519_PRIVATE_KEY`。无 Secrets 时产物为未签名（CI 冒烟照跑）。
+- 每次发布按 `docs/release.md` 检查单人工核验（含签名验证、坏包回滚演练、双语文案抽查）。
+
+## 16. 文档体系
+
+- mkdocs-material 站点（`mkdocs.yml`；GitHub Pages 部署工作流待加，当前按 GitHub 渲染阅读）。导航：用户指南（quickstart/translation/subtitles-obs/hotkeys-and-tray）→ 平台指南（windows/macos/linux）→ faq → privacy → 开发者（architecture/quality/engine-packs/updater）→ release → 验收清单 4 份。
+- 深读顺序（新接手开发者）：`docs/development/architecture.md` → `quality.md` → `engine-packs.md` → `updater.md` → `docs/release.md` → `docs/development/licenses.md`。
+- 验收清单（`docs/checklists/`）：g3-macos / g4-linux / g6-user-test / g7-release；**四份的「记录」节目前都为空 = 全部待执行**，执行后归档记录。
+- 双语 README（中文为主）、CONTRIBUTING.md、重做执行计划.md（含 §3 产品规格 / §4 技术规格 / §6 阶段计划 / §7 验收 / §8 风险 R1–R10）、完全重做分析报告.md（背景与 D1–D13 决策理由）、ARCHITECTURE_PLAN.md（上一轮目录重构史）。
+
+## 17. 常见陷阱与关键约定（hard-won facts）
+
+- **Windows 上 torch 必须在 PyQt6 之前 import**（c10.dll 冲突，pytorch#166628），且该约束只在 `__main__.py` 里做、按 `sys.platform` 门控；torch 在 GUI 层永远按可选处理（base 安装没有它）。
+- 引擎 extras 在运行时可能缺失：**GUI 永不硬 import** torch/funasr/faster_whisper；worker 加载失败给用户可见"安装引擎"消息。
+- multiprocessing 用 **spawn** 上下文（`ASRClient`）+ 打包入口 `freeze_support()`；worker 是唯一允许加载引擎的进程。
+- 依赖 pin 的测试守护：base 出现 torch 字面量即红；torch/torchaudio 必须成对；pyaudiowpatch 必须带 win32 标记。
+- `src/livetranslate/asr/vendor/funasr_nano` 是 vendored 第三方代码：ruff/mypy 均排除，不要修改、不要给它写依赖。
+- `__init__.py` 保持空、仓库根无 .py、E402 仅 `__main__.py` 与 `modeling/manager.py` 两处带 noqa——都是测试守护的既有豁免，新增豁免要三思。
+- settings 写入必须走 `core/settings.py` 的原子写（tmp + replace）；新增设置键要考虑旧值兼容（读取处给默认值）。
+- 设置里 hub=ms（ModelScope）/hf（HuggingFace）双源下载；下载走 `modeling.manager._proxy_env` 代理上下文（system/none/URL 三态，覆盖 torch.hub/hf/modelscope 三家）。
+- 队列满丢弃最旧段是刻意行为（实时性优先），日志会告警；改动吞吐相关逻辑先看 `pipeline.py` 的 `_enqueue_asr`。
+- `uv run pytest tests/` 需从仓库根跑（pyproject 里 `pythonpath = ["src"]`）。
+- 引擎真实模型对拍测试（`test_sensevoice_onnx_parity.py`，标记 engine）在缺模型/示例音频时自跳过，本机全量验证需先跑 `scripts/export_sensevoice_onnx.py`。
+- 已知弃用债（可作为接手热身小任务）：`core/i18n.py` 的 `locale.getdefaultlocale()`（Python 3.15 将移除，测试已出 DeprecationWarning），应改用 `locale.getlocale()`。
+
+## 18. 语言与风格
+
+- 与用户交流用**中文**；代码注释仅在关键处用英文；文档**中文为主**（README 双语但中文优先）。
+- 提交信息英文（Conventional Commits，无 Co-Authored-By）；计划执行记录、验收清单记录用中文。

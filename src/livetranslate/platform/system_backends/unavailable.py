@@ -1,6 +1,6 @@
-"""Explicitly-unavailable system integration for platforms whose backend
-has not landed yet (macOS/Linux in Phase 3/4). Every call fails or no-ops
-loudly instead of pretending to work.
+"""Explicitly-unavailable system integration for platforms without a
+backend (unsupported OS only). Every call fails or no-ops loudly instead
+of pretending to work.
 """
 
 from __future__ import annotations

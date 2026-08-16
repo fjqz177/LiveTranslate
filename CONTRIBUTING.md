@@ -11,7 +11,7 @@ tests, docs, packaging. No Co-Authored-By trailers.
 ## Setup
 
 ```bash
-uv sync --extra engine-funasr --extra engine-torch-vad --extra engine-whisper
+uv sync --extra engine-funasr --extra engine-whisper
 uv run pre-commit install
 ```
 
@@ -20,8 +20,8 @@ uv run pre-commit install
 ```bash
 uv run ruff check .          # extended ruleset, see pyproject [tool.ruff]
 uv run ruff format --check .
-uv run pytest tests/         # 234+ tests; platform/engine-gated ones skip
-uv run mypy src              # progressive: core strict, see [tool.mypy]
+uv run pytest tests/         # 453+ tests; engine-marked ones self-skip when models are absent
+uv run mypy src              # progressive: core/platform strict, see [tool.mypy]
 ```
 
 Architecture rules live in `tests/test_architecture.py`: core never imports

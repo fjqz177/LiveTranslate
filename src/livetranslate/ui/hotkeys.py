@@ -1,9 +1,9 @@
 """Global-hotkey adapter: Qt signals over the platform backend.
 
-The concrete registration lives in livetranslate.platform (Win32 backend
-today; Carbon/portal in Phase 3/4). This module only adapts: backend
-callbacks arrive on the backend's thread and are marshalled onto the Qt
-main thread before triggered(name) fires.
+The concrete registration lives in livetranslate.platform (Win32 on
+Windows, Carbon on macOS, X11 on Linux; Wayland reports unavailable). This
+module only adapts: backend callbacks arrive on the backend's thread and
+are marshalled onto the Qt main thread before triggered(name) fires.
 """
 
 from __future__ import annotations

@@ -1,8 +1,8 @@
 """Platform dispatch for the integration backends.
 
 Imports concrete backends lazily so each platform never touches another
-platform's native modules. macOS/Linux backends land in Phase 3/4; until
-then their slots report unavailable instead of silently missing.
+platform's native modules. Unsupported combinations report unavailable
+instead of silently missing.
 """
 
 from __future__ import annotations
@@ -27,8 +27,8 @@ def create_hotkey_backend() -> HotkeyBackend:
     if sys.platform.startswith("linux"):
         import os
 
-        # Wayland has no XGrabKey; the GlobalShortcuts portal backend lands
-        # in Phase 4. Until then report the precise limitation.
+        # Wayland has no XGrabKey; the GlobalShortcuts portal backend is not
+        # implemented yet (remaining work). Report the precise limitation.
         if os.environ.get("WAYLAND_DISPLAY"):
             from livetranslate.platform.hotkey_backends.unavailable import (
                 UnavailableHotkeyBackend,

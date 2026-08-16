@@ -20,7 +20,7 @@ LiveTranslate 采集系统声音（扬声器回环）→ 语音识别（VAD + AS
 | 平台 | 音频采集 | 热键 | 状态 |
 |---|---|---|---|
 | Windows 10/11 | WASAPI 回环 ✅ 本机实测 | Win32 注册 ✅ 本机实测 | **完整可用**（开发与验收主平台） |
-| macOS 12+（Apple Silicon/Intel） | 三级链：ScreenCaptureKit/虚拟声卡/麦克风回退 | Carbon ✅ | 代码完整 + CI 构建；**真机验收待办**（docs/checklists/g3-macos.md） |
+| macOS 12+（Apple Silicon/Intel） | 三级链决策逻辑 ✅（tap→BlackHole→SCK）；**采集接线未完成**（D13 spike 待做） | Carbon ✅（未真机验证） | 后端骨架 + CI 构建；**采集接线 + 真机验收待办**（docs/checklists/g3-macos.md） |
 | Linux（X11/Wayland） | PipeWire/PulseAudio monitor 源 | X11 XGrabKey ✅；Wayland 降级提示 | 代码完整 + CI 构建；**真机验收待办**（docs/checklists/g4-linux.md） |
 
 所有平台能力受限处都有「检测 → 降级 → 引导」提示（设置 → 常规「平台提示」、诊断面板），不会静默失败。
