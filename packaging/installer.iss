@@ -44,8 +44,19 @@ Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.i
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "deletedata"; Description: "同时删除全部用户数据（设置、模型、转录）"; GroupDescription: "卸载选项"; Flags: unchecked
 
+; SelfServe P2-C1: optional pre-built engine variants (dist/preload/<v>).
+; The wizard pre-checks them by hardware (nvcuda.dll probe below); engines
+; land in {app}\data\engines\<v> and the shared meta.json activates the
+; first selected variant. Compression=none: wheels are already compressed.
+[Components]
+Name: "preload/cpu"; Description: "预装 CPU 语音引擎（约 1.5 GB，所有电脑可用）"
+Name: "preload/cuda"; Description: "预装 CUDA 语音引擎（约 4.5 GB，需 NVIDIA 显卡）"
+
 [Files]
 Source: "..\dist\LiveTranslate\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\preload\cpu\*"; DestDir: "{app}\data\engines\cpu"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: preload/cpu; Compression: none
+Source: "..\dist\preload\cu126\*"; DestDir: "{app}\data\engines\cu126"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: preload/cuda; Compression: none
+Source: "..\dist\preload\meta.json"; DestDir: "{app}\data\engines"; Flags: ignoreversion; Components: preload/cpu preload/cuda
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\app\{#MyAppExeName}"
@@ -55,6 +66,19 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\app\{#MyAppExeName}"; Tasks
 Filename: "{app}\app\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+; Default-check the preload components by hardware: CUDA when nvcuda.dll
+; exists, CPU otherwise (SelfServe P2-C1). Users can still change the ticks.
+procedure InitializeWizard();
+begin
+  if FileExists(ExpandConstant('{sys}\nvcuda.dll')) then begin
+    WizardForm.ComponentsList.Checked[1] := True;   { preload/cuda }
+    WizardForm.ComponentsList.Checked[0] := False;  { preload/cpu }
+  end else begin
+    WizardForm.ComponentsList.Checked[0] := True;   { preload/cpu }
+    WizardForm.ComponentsList.Checked[1] := False;  { preload/cuda }
+  end;
+end;
+
 ; Runtime data lives in {app}\data (install-tree data root, SelfServe P0-A4);
 ; the uninstaller keeps it unless the opt-in task is checked.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
