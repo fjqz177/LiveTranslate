@@ -26,9 +26,10 @@ def _proxy_env(proxy: str):
         "none"               -> force-disable any proxy for this download
         a URL                -> send urllib/requests/httpx traffic through it
 
-    Covers torch.hub (urllib), huggingface_hub and modelscope (requests),
-    which all honor the *_PROXY env vars; urllib additionally gets an explicit
-    opener so a previously cached default opener cannot bypass the setting.
+    Covers torch.hub (urllib) and the httpx-based hub_downloader (SelfServe
+    P0-A2) — both honor the *_PROXY env vars; urllib additionally gets an
+    explicit opener so a previously cached default opener cannot bypass the
+    setting.
     """
     import urllib.request
 

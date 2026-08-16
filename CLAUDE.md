@@ -238,7 +238,7 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 - `src/livetranslate/asr/vendor/funasr_nano` 是 vendored 第三方代码：ruff/mypy 均排除，不要修改、不要给它写依赖。
 - `__init__.py` 保持空、仓库根无 .py、E402 仅 `__main__.py` 与 `modeling/manager.py` 两处带 noqa——都是测试守护的既有豁免，新增豁免要三思。
 - settings 写入必须走 `core/settings.py` 的原子写（tmp + replace）；新增设置键要考虑旧值兼容（读取处给默认值）。
-- 设置里 hub=ms（ModelScope）/hf（HuggingFace）双源下载；下载走 `modeling.manager._proxy_env` 代理上下文（system/none/URL 三态，覆盖 torch.hub/hf/modelscope 三家）。
+- 设置里 hub=ms（ModelScope）/hf（HuggingFace）双源下载；下载走 `modeling.manager._proxy_env` 代理上下文（system/none/URL 三态，经 *_PROXY 环境变量覆盖 torch.hub 与 httpx 版 hub_downloader）。
 - 队列满丢弃最旧段是刻意行为（实时性优先），日志会告警；改动吞吐相关逻辑先看 `pipeline.py` 的 `_enqueue_asr`。
 - `uv run pytest tests/` 需从仓库根跑（pyproject 里 `pythonpath = ["src"]`）。
 - 引擎真实模型对拍测试（`test_sensevoice_onnx_parity.py`，标记 engine）在缺模型/示例音频时自跳过，本机全量验证需先跑 `scripts/export_sensevoice_onnx.py`。
