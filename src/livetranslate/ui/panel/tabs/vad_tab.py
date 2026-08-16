@@ -528,7 +528,6 @@ class VadTab(TabBase):
                     variant,
                     app_version="0.2.0",
                     pypi_mirror=mirror,
-                    torch_mirror=mirror,
                     progress_cb=_progress,
                 )
                 self._install_ok = True

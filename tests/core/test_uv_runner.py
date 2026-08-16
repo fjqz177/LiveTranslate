@@ -67,13 +67,14 @@ def test_install_cpu_success(fake_uv: list[str]):
     assert lines, "progress callbacks fired"
 
 
-def test_mirror_selection_rewrites_indexes(fake_uv: list[str]):
-    uv_runner.install_variant(
-        "cu126", app_version="0.2.0", pypi_mirror="tsinghua", torch_mirror="aliyun"
-    )
+def test_mirror_selection_rewrites_pypi_only(fake_uv: list[str]):
+    """P2-C3 measured: Chinese pytorch-wheels mirrors are not PEP 503
+    indexes, so mirror selection applies to PyPI only — torch stays on the
+    official index for every variant."""
+    uv_runner.install_variant("cu126", app_version="0.2.0", pypi_mirror="tsinghua")
     joined = " ".join(fake_uv)
     assert "--index-url https://pypi.tuna.tsinghua.edu.cn/simple" in joined
-    assert "--extra-index-url https://mirrors.aliyun.com/pytorch-wheels/cu126" in joined
+    assert "--extra-index-url https://download.pytorch.org/whl/cu126" in joined
 
 
 def test_install_failure_rolls_back(monkeypatch):

@@ -33,12 +33,12 @@ PYPI_MIRRORS = {
     "tsinghua": "https://pypi.tuna.tsinghua.edu.cn/simple",
     "aliyun": "https://mirrors.aliyun.com/pypi/simple",
 }
-# pytorch wheel index per variant: official vs aliyun pytorch-wheels mirror
-# (availability verified during P2-C3; official is the safe default).
-PYTORCH_WHEELS = {
-    "official": "https://download.pytorch.org/whl/{cu}",
-    "aliyun": "https://mirrors.aliyun.com/pytorch-wheels/{cu}",
-}
+# The pytorch wheel index stays OFFICIAL for every variant (P2-C3 measured:
+# 188 ms from this network). Chinese pytorch-wheels mirrors (aliyun/SJTU) are
+# flat wheel directories, not PEP 503 indexes — uv cannot resolve from them,
+# verified 2026-08-17 with a dry-run install. Mirror selection therefore
+# applies to PyPI only.
+PYTORCH_INDEX = "https://download.pytorch.org/whl/{cu}"
 VARIANTS = ("cpu", "cu126", "cu128")
 DEFAULT_MIRROR = "official"
 
@@ -83,12 +83,8 @@ def _resolve_mirror(mirror: str) -> str:
     return PYPI_MIRRORS[mirror]
 
 
-def _resolve_torch_index(variant: str, torch_mirror: str) -> str:
-    if torch_mirror == "auto":
-        torch_mirror = DEFAULT_MIRROR
-    if torch_mirror not in PYTORCH_WHEELS:
-        raise UvRunnerError(f"unknown torch mirror: {torch_mirror!r}")
-    return PYTORCH_WHEELS[torch_mirror].format(cu=variant)
+def _torch_index(variant: str) -> str:
+    return PYTORCH_INDEX.format(cu=variant)
 
 
 def _emit(cb: ProgressCb | None, message: str) -> None:
@@ -102,7 +98,6 @@ def install_variant(
     *,
     app_version: str,
     pypi_mirror: str = "auto",
-    torch_mirror: str = "auto",
     python_version: str = "3.12",
     progress_cb: ProgressCb | None = None,
 ) -> Path:
@@ -119,7 +114,7 @@ def install_variant(
         )
     req = requirements_file(variant)
     pypi_url = _resolve_mirror(pypi_mirror)
-    torch_url = _resolve_torch_index(variant, torch_mirror)
+    torch_url = _torch_index(variant)
 
     staging = er.begin_install(variant, app_version)
     _emit(progress_cb, f"creating venv: {variant}")

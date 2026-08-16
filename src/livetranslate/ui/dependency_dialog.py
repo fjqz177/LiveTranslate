@@ -84,7 +84,6 @@ class RuntimeInstallDialog(QDialog):
                     self._variant,
                     app_version="0.2.0",
                     pypi_mirror=self._mirror,
-                    torch_mirror=self._mirror,
                     progress_cb=self._progress_signal.emit,
                 )
                 self._ok = True
