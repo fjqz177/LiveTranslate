@@ -251,6 +251,12 @@ class LiveTranslateApp:
     def asr_controller(self):
         return self._asr_ctl
 
+    def get_settings(self) -> dict:
+        """Current settings snapshot (panel store). The app shell's
+        empty-state guide reads this; without it the guide always
+        reported "not configured" even with models set up."""
+        return self._panel.get_settings() if self._panel else {}
+
     def on_model_changed(self, model_config: dict):
         self._on_model_changed(model_config)
 
