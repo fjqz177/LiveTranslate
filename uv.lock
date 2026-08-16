@@ -1039,8 +1039,6 @@ source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
     { name = "httpx" },
-    { name = "huggingface-hub" },
-    { name = "modelscope" },
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "numpy", version = "2.5.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -1055,6 +1053,7 @@ dependencies = [
     { name = "pyqt6" },
     { name = "pysbd" },
     { name = "pyyaml" },
+    { name = "sentencepiece" },
 ]
 
 [package.optional-dependencies]
@@ -1080,9 +1079,6 @@ engine-funasr = [
     { name = "torchaudio" },
     { name = "transformers" },
 ]
-engine-sensevoice-onnx = [
-    { name = "torchaudio" },
-]
 engine-whisper = [
     { name = "faster-whisper" },
 ]
@@ -1106,13 +1102,11 @@ requires-dist = [
     { name = "faster-whisper", marker = "extra == 'engine-whisper'", specifier = ">=1.0,<2" },
     { name = "funasr", marker = "extra == 'engine-funasr'", specifier = "==1.4.2" },
     { name = "httpx", specifier = ">=0.28.0" },
-    { name = "huggingface-hub", specifier = ">=0.20.0,<2" },
     { name = "hydra-core", marker = "extra == 'engine-funasr'", specifier = ">=1.3.2" },
     { name = "jaconv", marker = "extra == 'engine-funasr'", specifier = ">=0.3.0" },
     { name = "jamo", marker = "extra == 'engine-funasr'", specifier = ">=0.4.1" },
     { name = "kaldiio", marker = "extra == 'engine-funasr'", specifier = ">=2.18.0" },
     { name = "librosa", marker = "extra == 'engine-funasr'", specifier = ">=0.10.0,<2" },
-    { name = "modelscope", specifier = ">=1.20,<2" },
     { name = "numba", marker = "extra == 'engine-funasr'", specifier = ">=0.59.0" },
     { name = "numpy", specifier = ">=2.2.6" },
     { name = "omegaconf", marker = "extra == 'engine-funasr'", specifier = ">=2.3.0" },
@@ -1126,6 +1120,7 @@ requires-dist = [
     { name = "pyqt6", specifier = ">=6.5.0,<7" },
     { name = "pysbd", specifier = ">=0.3.4,<1" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "sentencepiece", specifier = ">=0.2.0" },
     { name = "sentencepiece", marker = "extra == 'engine-funasr'", specifier = ">=0.2.0" },
     { name = "six", marker = "extra == 'engine-funasr'", specifier = ">=1.16.0" },
     { name = "soundfile", marker = "extra == 'engine-funasr'", specifier = ">=0.12.1" },
@@ -1134,7 +1129,6 @@ requires-dist = [
     { name = "torch", marker = "extra == 'engine-funasr'", specifier = "==2.11.0", index = "https://download.pytorch.org/whl/cu126" },
     { name = "torch-complex", marker = "extra == 'engine-funasr'", specifier = ">=0.4.0" },
     { name = "torchaudio", marker = "extra == 'engine-funasr'", specifier = "==2.11.0", index = "https://download.pytorch.org/whl/cu126" },
-    { name = "torchaudio", marker = "extra == 'engine-sensevoice-onnx'", specifier = "==2.11.0", index = "https://download.pytorch.org/whl/cu126" },
     { name = "transformers", marker = "extra == 'engine-funasr'", specifier = ">=5.0,<6" },
 ]
 provides-extras = ["engine-whisper", "engine-funasr", "engine-cuda", "engine-sensevoice-onnx", "engine-mlx", "engine-whispercpp", "engine-nano"]

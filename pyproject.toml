@@ -20,6 +20,10 @@ dependencies = [
     "openai>=3.0.0",
     "psutil>=7.2.2",
     "pysbd>=0.3.4,<1",  # unmaintained since 2021; block a hypothetical 1.x
+    # SenseVoice-ONNX tokenizer (base): the engine's bpe decode needs it and
+    # it must work offline in the frozen bundle (SelfServe P0-A3 removed the
+    # torchaudio frontend; the tokenizer is the remaining runtime piece).
+    "sentencepiece>=0.2.0",
     "pydantic>=2.0",
     "platformdirs>=4.0",
     # Update manifest verification (plan §4.9) ships inside the frozen app;
@@ -36,8 +40,10 @@ dependencies = [
     "PyAudioWPatch==0.2.12.8; sys_platform == 'win32'",
 
     # Model hubs
-    "modelscope>=1.20,<2",
-    "huggingface_hub>=0.20.0,<2",
+    # The modelscope / huggingface_hub SDKs are deliberately absent from base:
+    # they drag ~130 MB of transitive deps (transformers, jieba, ...) into the
+    # frozen bundle for a job done by modeling/hub_downloader.py (httpx direct
+    # REST, SelfServe P0-A2). Model downloads use that lightweight client.
 
     # UI
     # Qt is API-stable within a major; <7 blocks the Qt 7 transition.
@@ -77,10 +83,11 @@ engine-funasr = [
 # CUDA variant (Windows/Linux only — macOS has no CUDA wheels). VAD stays on
 # CPU onnxruntime (microsecond latency, GPU EPs arrive via engine packs).
 engine-cuda = ["torch==2.11.0; sys_platform != 'darwin'"]
-# Frontend (fbank/LFR) uses torchaudio; the neural part runs in
-# onnxruntime (base). The ONNX model itself is produced by
-# scripts/export_sensevoice_onnx.py or a community export.
-engine-sensevoice-onnx = ["torchaudio==2.11.0"]
+# Frontend (fbank/LFR) is the pure-numpy port in audio/fbank.py (SelfServe
+# P0-A3); the neural part runs in onnxruntime (base). No extra needed — the
+# group exists so asr/registry extras tables stay uniform. The ONNX model
+# itself is produced by scripts/export_sensevoice_onnx.py.
+engine-sensevoice-onnx = []
 # Bindings locked after the Phase 2/3 spikes (decision D13 in 重做执行计划.md).
 engine-mlx = []
 engine-whispercpp = []

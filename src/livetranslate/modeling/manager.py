@@ -256,27 +256,23 @@ def ensure_qwen_weights(model_dir, hub: str = "ms") -> None:
     if any(f.suffix in (".safetensors", ".bin") for f in qwen_dir.iterdir()):
         return
     log.info("Downloading Qwen3-0.6B weights (one-time)...")
-    if hub == "hf":
-        from huggingface_hub import snapshot_download as hf_download
+    from livetranslate.modeling.hub_downloader import download_repo
 
-        download = hf_download
-    else:
-        from modelscope import snapshot_download as ms_download
-
-        download = ms_download
-
-    download(
+    download_repo(
         "Qwen/Qwen3-0.6B",
-        local_dir=str(qwen_dir),
-        ignore_patterns=["*.gguf"],
+        "hf" if hub == "hf" else "ms",
+        local_dir=qwen_dir,
+        ignore_patterns=("*.gguf",),
     )
     log.info("Qwen3-0.6B weights downloaded")
 
 
 def download_asr(engine, model_size="medium", hub="ms", proxy="system"):
+    from livetranslate.modeling.hub_downloader import download_repo
+
     resolved = str(MODELS_DIR.resolve())
-    ms_cache = os.path.join(resolved, "modelscope")
-    hf_cache = os.path.join(resolved, "huggingface", "hub")
+    ms_cache = Path(resolved) / "modelscope"
+    hf_cache = Path(resolved) / "huggingface" / "hub"
     with _proxy_env(proxy):
         if engine == "funasr" or engine in FUNASR_LEGACY_ENGINE_ALIASES:
             model_key = (
@@ -285,42 +281,32 @@ def download_asr(engine, model_size="medium", hub="ms", proxy="system"):
                 else normalize_funasr_model_key(model_size)
             )
             if hub == "ms":
-                from modelscope import snapshot_download
-
                 model_id = funasr_model_id(model_key, "ms")
                 log.info(f"Downloading {model_id} from ModelScope...")
-                snapshot_download(model_id=model_id, cache_dir=ms_cache)
+                download_repo(model_id, "ms", cache_dir=ms_cache)
             else:
-                from huggingface_hub import snapshot_download
-
                 model_id = funasr_model_id(model_key, "hf")
                 log.info(f"Downloading {model_id} from HuggingFace...")
-                snapshot_download(repo_id=model_id, cache_dir=hf_cache)
+                download_repo(model_id, "hf", cache_dir=hf_cache)
             funasr_dir = get_local_model_path("funasr", hub=hub, funasr_model=model_key)
             neutralize_funasr_requirements(funasr_dir)
             if funasr_dir and funasr_profile(model_key)["family"] == "funasr-nano":
                 ensure_qwen_weights(funasr_dir, hub=hub)
         elif engine == "anime-whisper":
             # HF-only, ignore hub setting
-            from huggingface_hub import snapshot_download
-
             model_id = ASR_MODEL_IDS[engine]
             log.info(f"Downloading {model_id} from HuggingFace...")
-            snapshot_download(repo_id=model_id, cache_dir=hf_cache)
+            download_repo(model_id, "hf", cache_dir=hf_cache)
         elif engine == "whisper":
             if model_size not in _WHISPER_SIZES:
                 raise ValueError(f"Invalid local faster-whisper model: {model_size}")
             model_id = whisper_model_id(model_size)
             if hub == "ms":
-                from modelscope import snapshot_download
-
                 log.info(f"Downloading {model_id} from ModelScope...")
-                snapshot_download(model_id=model_id, cache_dir=ms_cache)
+                download_repo(model_id, "ms", cache_dir=ms_cache)
             else:
-                from huggingface_hub import snapshot_download
-
                 log.info(f"Downloading {model_id} from HuggingFace...")
-                snapshot_download(repo_id=model_id, cache_dir=hf_cache)
+                download_repo(model_id, "hf", cache_dir=hf_cache)
     log.info(f"ASR model downloaded: {engine}")
 
 

@@ -29,18 +29,22 @@ datas = [
 binaries = []
 hiddenimports = []
 
-# onnxruntime ships native DLLs spread around its package — collect them all.
-for pkg in ("onnxruntime",):
-    d, b, h = collect_all(pkg)
-    datas += d
-    binaries += b
-    hiddenimports += h
+# onnxruntime ships native DLLs inside its package. collect_all() would also
+# hidden-import the whole submodule tree, and onnxruntime.transformers (the
+# quantization tooling) imports the real transformers package — which drags
+# av/scipy/librosa/sklearn/llvmlite into the frozen bundle (+300 MB). Collect
+# the native binaries only; the runtime import path (onnxruntime.capi) is
+# found by normal static analysis.
+from PyInstaller.utils.hooks import collect_dynamic_libs
+
+binaries += collect_dynamic_libs("onnxruntime")
 
 # pysbd bundles per-language abbreviation data.
 datas += collect_data_files("pysbd")
 
-# Model hubs are runtime-imported for downloads; make the import explicit.
-hiddenimports += ["modelscope", "huggingface_hub"]
+# Model downloads go through modeling/hub_downloader.py (httpx direct REST);
+# the SDKs stay out of the frozen bundle (SelfServe P0-A2).
+hiddenimports += []
 
 # Silero VAD ONNX (torch-free runtime): silero-vad is a dev-only package
 # (it pulls torch), so bundle its model export instead of the package.
@@ -61,7 +65,39 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[],
     runtime_hooks=[],
-    excludes=["torch", "torchaudio", "funasr", "faster_whisper", "tkinter"],
+    excludes=[
+        "torch",
+        "torchaudio",
+        "funasr",
+        "faster_whisper",
+        "tkinter",
+        # Engine-side transitive chains that static analysis pulls in through
+        # lazy imports (asr/engines/anime_whisper's `from transformers import
+        # pipeline`): the frozen bundle must stay engine-free — workers load
+        # these from the engine venv (ADR-007). Excluding the whole chain
+        # (not just the tops) keeps av/scipy/llvmlite/sklearn/PIL out too.
+        # sentencepiece is NOT excluded: sensevoice-onnx needs it in base.
+        "transformers",
+        "tokenizers",
+        "safetensors",
+        "jieba",
+        "datasets",
+        "av",
+        "scipy",
+        "sklearn",
+        "librosa",
+        "numba",
+        "llvmlite",
+        "PIL",
+        "soundfile",
+        "soxr",
+        "lazy_loader",
+        "imageio",
+        "einops",
+        "hf_xet",
+        "modelscope",
+        "huggingface_hub",
+    ],
     noarchive=False,
 )
 
