@@ -1,0 +1,101 @@
+"""uv_runner tests (SelfServe P1-B2): command assembly and rollback.
+
+All subprocess calls are mocked — no real uv runs here. The engine area is
+isolated per test by pointing paths.DATA_ROOT at a tmp dir.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+
+import livetranslate.core.engine_runtime as er
+import livetranslate.core.paths as paths
+from livetranslate.core import uv_runner
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "data"
+    monkeypatch.setattr(paths, "DATA_ROOT", root)
+    root.mkdir()
+    req = tmp_path / "reqroot" / "runtime" / "requirements"
+    req.mkdir(parents=True)
+    (req / "cpu.txt").write_text("torch==2.11.0+cpu\n", encoding="utf-8")
+    (req / "cu126.txt").write_text("torch==2.11.0+cu126\n", encoding="utf-8")
+    monkeypatch.setattr(uv_runner, "PROJECT_ROOT", tmp_path / "reqroot")
+
+
+def _fake_py_dir(venv_arg: Path) -> None:
+    py_dir = venv_arg.parent / ".venv" / ("Scripts" if os.name == "nt" else "bin")
+    py_dir.mkdir(parents=True, exist_ok=True)
+    (py_dir / ("python.exe" if os.name == "nt" else "python")).write_text("", encoding="utf-8")
+
+
+@pytest.fixture()
+def fake_uv(monkeypatch) -> Iterator[list[str]]:
+    """A fake uv that logs argv and creates a venv python when asked."""
+    calls: list[str] = []
+
+    def _run(cmd, _capture_output=False, _text=False):
+        calls.append(" ".join(str(c) for c in cmd))
+        if "venv" in cmd:
+            _fake_py_dir(Path(cmd[2]))  # uv venv <staging>/.venv --python 3.12
+        return type("P", (), {"returncode": 0, "stderr": ""})()
+
+    monkeypatch.setattr(uv_runner.subprocess, "run", _run)
+    return calls
+
+
+def test_install_cpu_success(fake_uv: list[str]):
+    lines: list[str] = []
+    dest = uv_runner.install_variant("cpu", app_version="0.2.0", progress_cb=lines.append)
+
+    assert dest == er.variant_dir("cpu")
+    assert er.active_variant() == "cpu"
+    joined = " ".join(fake_uv)
+    assert "pip install -r" in joined
+    assert "--index-url https://pypi.org/simple" in joined
+    assert "--extra-index-url https://download.pytorch.org/whl/cpu" in joined
+    assert lines, "progress callbacks fired"
+
+
+def test_mirror_selection_rewrites_indexes(fake_uv: list[str]):
+    uv_runner.install_variant(
+        "cu126", app_version="0.2.0", pypi_mirror="tsinghua", torch_mirror="aliyun"
+    )
+    joined = " ".join(fake_uv)
+    assert "--index-url https://pypi.tuna.tsinghua.edu.cn/simple" in joined
+    assert "--extra-index-url https://mirrors.aliyun.com/pytorch-wheels/cu126" in joined
+
+
+def test_install_failure_rolls_back(monkeypatch):
+    def _fail(cmd, _capture_output=False, _text=False):
+        if "pip" in cmd:
+            return type("P", (), {"returncode": 1, "stderr": "boom: no disk"})()
+        _fake_py_dir(Path(cmd[2]))
+        return type("P", (), {"returncode": 0, "stderr": ""})()
+
+    monkeypatch.setattr(uv_runner.subprocess, "run", _fail)
+
+    with pytest.raises(uv_runner.UvRunnerError, match="no disk"):
+        uv_runner.install_variant("cpu", app_version="0.2.0")
+
+    assert er.installed_variants() == []
+    assert er.load_meta()["state"] == "idle"
+
+
+def test_unknown_variant_rejected():
+    with pytest.raises(uv_runner.UvRunnerError, match="unknown variant"):
+        uv_runner.requirements_file("cu999")
+
+
+def test_unknown_mirror_rejected():
+    with pytest.raises(uv_runner.UvRunnerError, match="unknown pypi mirror"):
+        uv_runner._resolve_mirror("mars")
