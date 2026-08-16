@@ -34,10 +34,12 @@ LiveTranslate 是**实时音频翻译字幕工具**：采集系统音频回环 �
 | P0 | 文档修复 | ✅ |
 | P0 | justfile | ✅ |
 | P0 | 变体 requirements（cpu/cu126/cu128） | ✅ |
-| P1 | 引擎运行时管理器 | 🔶（meta 状态机、uv 执行器、worker 注入、变体探测、完整性判定核心完成；识别页卡片 UI 与启动序列接入待做） |
-| P1 | 完整性门 | 🔶（asr/integrity.py 判定核心完成；app.py 启动序列强制流程待接） |
-| P2 | 三通道 web installer | ❌ |
-| P2 | 修复模式 | ❌ |
+| P1 | 引擎运行时管理器 | ✅ |
+| P1 | 完整性门 | ✅ |
+| P2 | 三通道 web installer | 🔶（stub MVP 完成：BITS 双跳 + 修复检测；IDP 组件化边下边装与 CI 编译验证待做） |
+| P2 | 修复模式 | 🔶（stub/完整包重跑即修复已接线；应用内完整性验证为可选增强） |
+| P2 | 离线完整版组件（preload + Components） | ✅（CI 实跑验证待 tag 推送） |
+| P2 | 更新器回归（C4） | ❌（需真机打包产物，G7 前完成） |
 
 - **剩余工作全部是"环境外"的真人/真机/发布项**，按依赖顺序：
   1. G6 用户试跑（`docs/checklists/g6-user-test.md`，2–3 名真实用户，Phase 6 验收门）
