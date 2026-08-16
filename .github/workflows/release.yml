@@ -56,12 +56,17 @@ jobs:
             ./dist/LiveTranslate/LiveTranslate --smoke
           fi
 
-      - name: Windows extras (sidecar + portable zip + Inno)
+      - name: Windows extras (sidecar + portable zip + variants + preload + Inno)
         if: matrix.os == 'windows-latest'
         shell: bash
         run: |
           uv run pyinstaller packaging/sidecar.spec --noconfirm
           uv run python scripts/build_portable.py --version "${VERSION#v}"
+          # SelfServe P0-A7/P2-C1: pinned variant requirements ship with the
+          # bundle; preload venvs power the offline full installer and the
+          # web-installer component channel (zip + sha256 each).
+          uv run python scripts/build_runtime_variants.py
+          uv run python scripts/build_preload.py --variants cpu,cu126
           choco install innosetup -y --no-progress
           iscc //DMyAppVersion="${VERSION#v}" packaging/installer.iss
 
