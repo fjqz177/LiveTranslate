@@ -43,6 +43,16 @@ def test_base_dependencies_are_torch_free():
     assert "onnxruntime" in deps
 
 
+def test_base_dependencies_are_hub_sdk_free():
+    """Model downloads use the lightweight httpx client (hub_downloader.py);
+    the SDKs must not re-enter base — they pulled ~130 MB of transitive deps
+    (transformers/jieba/...) into the frozen bundle (SelfServe P0-A2)."""
+    deps = _deps_block()
+    assert "modelscope" not in deps
+    assert "huggingface-hub" not in deps
+    assert "huggingface_hub" not in deps
+
+
 def test_engine_extras_carry_their_backends():
     extras = _extras_block()
 
@@ -59,11 +69,19 @@ def test_torch_stays_a_matched_pair_inside_extras():
     extras = _extras_block()
     assert "torch==2.11.0" in extras
     assert "torchaudio==2.11.0" in extras
-    # every torch pin carries the matching torchaudio pin
-    # (engine-sensevoice-onnx legitimately declares torchaudio alone — its
-    # inference is onnxruntime, the frontend needs only torchaudio)
+    # engine-funasr is the only torch/torchaudio consumer now: the
+    # sensevoice-onnx frontend moved to the numpy fbank port (P0-A3),
+    # so its extra is empty and torchaudio appears exactly once.
     assert extras.count('"torch==2.11.0"') == 1
-    assert extras.count('"torchaudio==2.11.0"') == 2
+    assert extras.count('"torchaudio==2.11.0"') == 1
+
+
+def test_sensevoice_onnx_extra_is_empty():
+    """The numpy fbank port removed torchaudio from the sensevoice-onnx path
+    (SelfServe P0-A3): the extra must stay empty so base stays torch-free and
+    the frozen bundle can run SenseVoice offline."""
+    extras = _extras_block()
+    assert "engine-sensevoice-onnx = []" in extras
 
 
 def test_windows_audio_capture_is_platform_marked():

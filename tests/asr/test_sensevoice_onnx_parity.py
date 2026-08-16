@@ -11,10 +11,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import soundfile as sf
-import torch
 
-from livetranslate.core.paths import models_dir
+torch = pytest.importorskip("torch")
+sf = pytest.importorskip("soundfile")
+
+from livetranslate.core.paths import models_dir  # noqa: E402
 
 pytestmark = pytest.mark.engine
 

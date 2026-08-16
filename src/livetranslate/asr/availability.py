@@ -16,13 +16,16 @@ from livetranslate.core.paths import models_dir
 
 EngineStatus = Literal["available", "needs-extras", "needs-model", "unsupported"]
 
-# extra -> importable module probe (shared with the panel install button)
+# extra -> importable module probe (shared with the panel install button).
+# sensevoice-onnx has no extra (fbank is the numpy port, inference is
+# onnxruntime in base), so its probe is an always-present base module and
+# only the model artifact check gates it.
 EXTRAS_PROBE_MAP: dict[str, tuple[str, ...]] = {
     "engine-whisper": ("faster_whisper",),
     "engine-funasr": ("funasr",),
     "engine-mlx": ("mlx_whisper",),
     "engine-nano": ("llama_cpp",),
-    "engine-sensevoice-onnx": ("torchaudio",),
+    "engine-sensevoice-onnx": ("numpy",),
 }
 
 

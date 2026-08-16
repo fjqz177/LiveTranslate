@@ -1,9 +1,10 @@
 """SenseVoice via onnxruntime (torch-free inference, Phase 5).
 
-Frontend (fbank + LFR stacking) reuses torchaudio.compliance.kaldi — the
-same math funasr uses — while the neural part runs in onnxruntime, so the
-engine needs no funasr/modelscope/torch. The ONNX model is produced by
-scripts/export_sensevoice_onnx.py and cached at
+Frontend (fbank + LFR stacking) runs on the pure-numpy port in
+livetranslate.audio.fbank (SelfServe P0-A3, parity-tested against
+torchaudio at 1e-4) — the same math funasr uses — while the neural part
+runs in onnxruntime, so the engine needs no funasr/modelscope/torch. The
+ONNX model is produced by scripts/export_sensevoice_onnx.py and cached at
 models_dir()/sensevoice/sensevoice-small.onnx.
 """
 
@@ -20,6 +21,7 @@ from livetranslate.asr.protocol import (
     EngineCapabilities,
     TranscriptionResult,
 )
+from livetranslate.audio.fbank import fbank
 
 log = logging.getLogger("LiveTranslate.SenseVoiceOnnx")
 
@@ -40,13 +42,9 @@ LANG_MAP = {
 
 
 def _fbank(waveform: np.ndarray) -> np.ndarray:
-    """Kaldi-compliant fbank, 80-dim (25ms/10ms hamming, 16kHz)."""
-    import torch
-    import torchaudio.compliance.kaldi as kaldi
-
-    tensor = torch.from_numpy(waveform.reshape(1, -1)).float()
-    feats = kaldi.fbank(
-        tensor,
+    """Kaldi-compliant fbank, 80-dim (25ms/10ms hamming, 16kHz) — numpy port."""
+    return fbank(
+        waveform,
         num_mel_bins=FEAT_DIM,
         frame_length=25,
         frame_shift=10,
@@ -55,7 +53,6 @@ def _fbank(waveform: np.ndarray) -> np.ndarray:
         window_type="hamming",
         sample_frequency=SAMPLE_RATE,
     )
-    return feats.numpy().astype(np.float32)
 
 
 def _apply_lfr(feats: np.ndarray) -> np.ndarray:
