@@ -34,8 +34,8 @@ LiveTranslate 是**实时音频翻译字幕工具**：采集系统音频回环 �
 | P0 | 文档修复 | ✅ |
 | P0 | justfile | ✅ |
 | P0 | 变体 requirements（cpu/cu126/cu128） | ✅ |
-| P1 | 引擎运行时管理器 | 🔶（meta 状态机完成；uv 执行器/worker 注入/完整性门待做） |
-| P1 | 完整性门 | ❌ |
+| P1 | 引擎运行时管理器 | 🔶（meta 状态机、uv 执行器、worker 注入、变体探测、完整性判定核心完成；识别页卡片 UI 与启动序列接入待做） |
+| P1 | 完整性门 | 🔶（asr/integrity.py 判定核心完成；app.py 启动序列强制流程待接） |
 | P2 | 三通道 web installer | ❌ |
 | P2 | 修复模式 | ❌ |
 
