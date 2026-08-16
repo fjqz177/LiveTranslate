@@ -465,6 +465,8 @@ err_blackhole: "此版本的 macOS 需要安装免费的 BlackHole 虚拟声卡�
 err_update_failed: "更新未完成，已恢复到上一版本。可以稍后再试，或查看日志了解原因。"
 mem_long_run_hint: "已运行 {hours} 小时，内存占用偏高，方便时可重启应用。"
 single_instance_msg: "LiveTranslate 已在运行。已为你打开主窗口。"
+single_instance_blocked_title: "无法唤醒已运行的实例"
+single_instance_blocked_msg: "LiveTranslate 已在运行，但无法与其通信。请从系统托盘退出该实例后重试；如果托盘里没有，请重启电脑后再试。"
 
 # 热键（识别页 §3.2/§3.7）
 group_hotkeys: "全局热键"

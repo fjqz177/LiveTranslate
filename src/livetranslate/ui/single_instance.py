@@ -18,11 +18,21 @@ log = logging.getLogger("LiveTranslate.SingleInstance")
 _WAKE_SOCKETS: list[QLocalSocket] = []
 
 
-def acquire_single_instance(name: str, system) -> tuple[bool, QLocalServer | None]:
+class _WakeFailed:
+    """Sentinel: lock was held but the running instance has no wake channel."""
+
+
+WAKE_FAILED = _WakeFailed()
+
+
+def acquire_single_instance(name: str, system) -> tuple[bool, QLocalServer | _WakeFailed | None]:
     """Claim instance lock + wake server. Returns (is_primary, server).
 
     Secondary callers (lock already held) wake the primary and must exit.
-    A primary whose server fails to listen still runs (no wake channel).
+    When the wake connection cannot be established the sentinel WAKE_FAILED
+    is returned so the caller can explain the failure instead of exiting
+    silently. A primary whose server fails to listen still runs (no wake
+    channel).
     """
     if system.try_acquire_single_instance(name):
         QLocalServer.removeServer(name)
@@ -48,4 +58,5 @@ def acquire_single_instance(name: str, system) -> tuple[bool, QLocalServer | Non
         log.info("Notified the running instance")
     else:
         log.warning("Running instance did not accept the wake connection")
+        return False, WAKE_FAILED
     return False, None

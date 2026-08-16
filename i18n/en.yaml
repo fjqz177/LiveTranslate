@@ -466,6 +466,8 @@ err_blackhole: "This macOS setup needs the free BlackHole virtual audio driver. 
 err_update_failed: "Update incomplete; the previous version was restored. Retry later or check the log."
 mem_long_run_hint: "Running for {hours} hours with high memory usage — restart when convenient."
 single_instance_msg: "LiveTranslate is already running. Bringing its window to front."
+single_instance_blocked_title: "Cannot wake the running instance"
+single_instance_blocked_msg: "LiveTranslate is already running, but it did not respond. Quit it from the system tray and try again; if it is not there, restart your computer and retry."
 
 # Hotkeys (recognition page §3.2/§3.7)
 group_hotkeys: "Global hotkeys"

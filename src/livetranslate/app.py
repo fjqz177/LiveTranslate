@@ -68,7 +68,7 @@ from livetranslate.ui.icons import create_app_icon
 from livetranslate.ui.log_window import LogWindow
 from livetranslate.ui.overlay import SubtitleOverlay
 from livetranslate.ui.panel.panel import ControlPanel
-from livetranslate.ui.single_instance import acquire_single_instance
+from livetranslate.ui.single_instance import WAKE_FAILED, acquire_single_instance
 from livetranslate.ui.subtitle_window import SubtitleWindow
 
 
@@ -766,8 +766,16 @@ def main():
     # Single-instance gate (§3.7): a second launch wakes the running
     # instance (overlay + tray hint) and exits instead of double-capturing.
     _system = create_system_integration()
-    _is_primary, _wake_server = acquire_single_instance("livetranslate", _system)
+    _is_primary, _wake = acquire_single_instance("livetranslate", _system)
     if not _is_primary:
+        if _wake is WAKE_FAILED:
+            # A live lock holder without a responsive wake channel: explain
+            # the failure instead of exiting with a bare log line.
+            QMessageBox.warning(
+                None,
+                t("single_instance_blocked_title"),
+                t("single_instance_blocked_msg"),
+            )
         sys.exit(0)
 
     # First launch: business wizard (languages + translation) -> download

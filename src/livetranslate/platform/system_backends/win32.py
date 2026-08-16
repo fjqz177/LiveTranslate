@@ -6,6 +6,7 @@ import contextlib
 import ctypes
 import os
 import sys
+from ctypes import wintypes
 from typing import TYPE_CHECKING
 
 from livetranslate.core.systeminfo import detect_accelerator
@@ -18,19 +19,29 @@ if TYPE_CHECKING:
 _AUTOSTART_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 _AUTOSTART_NAME = "LiveTranslate"
 
-_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_MUTEX_PREFIX = "Local\\LiveTranslate-"
+_ERROR_ALREADY_EXISTS = 183
 
 
-def _pid_alive(pid: int) -> bool:
-    """Best-effort liveness check without pywin32."""
-    try:
-        handle = ctypes.windll.kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-    except OSError:
-        return False
-    if not handle:
-        return False
-    ctypes.windll.kernel32.CloseHandle(handle)
-    return True
+def _create_named_mutex(name: str) -> tuple[int, bool]:
+    """Create/open a named mutex. Returns (handle, already_existed)."""
+    # use_last_error=True pins the Win32 error code across the call —
+    # without it, ctypes' own bookkeeping clobbers GetLastError and the
+    # ALREADY_EXISTS probe silently misreads.
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    k32.CreateMutexW.restype = wintypes.HANDLE
+    handle = k32.CreateMutexW(None, False, name)
+    return int(handle), ctypes.get_last_error() == _ERROR_ALREADY_EXISTS
+
+
+def _close_handle(handle: int) -> None:
+    """CloseHandle with explicit argtypes — the default c_int marshalling
+    truncates 64-bit handles and silently fails to release the mutex."""
+    k32 = ctypes.windll.kernel32
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+    k32.CloseHandle(handle)
 
 
 def _launch_command() -> str:
@@ -47,7 +58,10 @@ class Win32SystemIntegration:
     name = "win32"
 
     def __init__(self, lock_path: Path) -> None:
-        self._lock_path = lock_path
+        # lock_path is kept for the cross-platform constructor contract;
+        # Windows gates single-instance with a named mutex instead of a
+        # lock file (see try_acquire_single_instance).
+        self._mutex_handle: int = 0
 
     # -- files ---------------------------------------------------------------
 
@@ -83,28 +97,32 @@ class Win32SystemIntegration:
     # -- single instance ------------------------------------------------------
 
     def try_acquire_single_instance(self, key: str) -> bool:
-        """Claim the lock file; stale locks (dead pid) are taken over."""
-        self._lock_path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            fd = os.open(self._lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, str(os.getpid()).encode())
-            os.close(fd)
+        """Claim the process-wide named mutex.
+
+        The kernel destroys the mutex when the owning process exits, so a
+        crashed or killed instance can never leave a stale lock behind.
+        (The previous PID lock file mis-judged liveness under PID reuse:
+        a stale lock whose PID had been recycled by another process blocked
+        every relaunch.)
+        """
+        handle, existed = _create_named_mutex(_MUTEX_PREFIX + key)
+        if not handle:
+            # Unexpected creation failure: fail open — the app still runs,
+            # worst case two instances, never a blocked one.
             return True
-        except FileExistsError:
-            try:
-                stale_pid = int(self._lock_path.read_text().strip() or "0")
-            except (OSError, ValueError):
-                stale_pid = 0
-            if stale_pid and _pid_alive(stale_pid):
-                return False
-            # Stale lock: take over.
-            with contextlib.suppress(FileNotFoundError):
-                self._lock_path.unlink()
-            return self.try_acquire_single_instance(key)
+        if existed:
+            # Another instance holds the mutex: close our duplicate handle
+            # (leaking it would keep the mutex alive after that instance
+            # exits) and report the loss.
+            _close_handle(handle)
+            return False
+        self._mutex_handle = handle
+        return True
 
     def release_single_instance(self) -> None:
-        with contextlib.suppress(FileNotFoundError):
-            self._lock_path.unlink()
+        if self._mutex_handle:
+            _close_handle(self._mutex_handle)
+            self._mutex_handle = 0
 
     # -- accelerator -----------------------------------------------------------
 

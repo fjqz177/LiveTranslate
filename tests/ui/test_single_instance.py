@@ -73,6 +73,26 @@ def test_primary_keeps_running_without_socket(qapp, monkeypatch):
     assert server is None
 
 
+def test_secondary_reports_wake_failure(qapp, monkeypatch):
+    """Lock held but the wake connection fails: return the WAKE_FAILED
+    sentinel so the caller can explain instead of exiting silently."""
+    assert qapp is not None
+    from livetranslate.ui.single_instance import WAKE_FAILED
+
+    class _FailingSocket:
+        def __init__(self) -> None: ...
+
+        def connectToServer(self, name: str) -> None: ...
+
+        def waitForConnected(self, ms: int) -> bool:
+            return False
+
+    monkeypatch.setattr("livetranslate.ui.single_instance.QLocalSocket", _FailingSocket)
+    is_primary, wake = acquire_single_instance("lt-single-test", FakeSystem(False))
+    assert is_primary is False
+    assert wake is WAKE_FAILED
+
+
 class _FailingServer:
     @staticmethod
     def removeServer(name: str) -> None:
