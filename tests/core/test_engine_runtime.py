@@ -130,3 +130,14 @@ def test_site_packages_path_matches_worker_injection():
     assert (
         er.variant_site_packages("cpu") == er.variant_dir("cpu") / ".venv" / "Lib" / "site-packages"
     )
+
+
+def test_runtime_prefs_defaults_and_legacy_tolerance():
+    assert er.runtime_prefs({}) == ("auto", "auto")
+    assert er.runtime_prefs({"engine_runtime": None}) == ("auto", "auto")
+    assert er.runtime_prefs({"engine_runtime": {"variant": "cu126"}}) == ("cu126", "auto")
+    assert er.runtime_prefs({"engine_runtime": {"mirror": "tsinghua"}}) == ("auto", "tsinghua")
+    assert er.runtime_prefs({"engine_runtime": {"variant": "cpu", "mirror": "aliyun"}}) == (
+        "cpu",
+        "aliyun",
+    )

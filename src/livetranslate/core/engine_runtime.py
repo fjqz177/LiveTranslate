@@ -215,3 +215,17 @@ def installed_variants() -> list[str]:
 def variant_site_packages(variant: str) -> Path:
     """site-packages path injected into the ASR worker for this variant."""
     return variant_dir(variant) / ".venv" / "Lib" / "site-packages"
+
+
+def runtime_prefs(settings: dict[str, Any]) -> tuple[str, str]:
+    """(variant, mirror) from settings' engine_runtime section (SelfServe P1-B7).
+
+    Defaults to auto/auto; tolerant of missing keys and legacy settings
+    files that predate the section.
+    """
+    prefs = settings.get("engine_runtime")
+    if not isinstance(prefs, dict):
+        return "auto", "auto"
+    variant = prefs.get("variant", "auto")
+    mirror = prefs.get("mirror", "auto")
+    return str(variant), str(mirror)
