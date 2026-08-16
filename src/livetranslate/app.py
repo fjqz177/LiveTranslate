@@ -735,6 +735,29 @@ class LiveTranslateApp:
         self._pipeline.resume()
 
 
+def _runtime_gate_variant(settings: dict) -> str | None:
+    """Variant the integrity gate must install, or None when the gate passes.
+
+    Frozen builds only: a venv-backed engine (whisper/funasr/anime-whisper)
+    with no installed variant returns the recommended one; base-native
+    engines (sensevoice-onnx, remote) and dev builds return None.
+    """
+    if not getattr(sys, "frozen", False):
+        return None
+    engine = (settings.get("asr_engine") or "").strip()
+    if engine not in ("whisper", "funasr", "anime-whisper"):
+        return None
+    from livetranslate.core import engine_runtime
+    from livetranslate.core.systeminfo import detect_variant
+
+    if engine_runtime.active_variant():
+        return None
+    prefs = settings.get("engine_runtime")
+    if isinstance(prefs, dict) and prefs.get("variant") not in (None, "auto"):
+        return str(prefs["variant"])
+    return detect_variant()
+
+
 def main():
     # CI/frozen-build smoke mode (L4 打包冒烟, §7.4): the real startup path
     # runs offscreen with a fresh portable dir (env set in __main__), skips
@@ -842,6 +865,21 @@ def main():
             )
             if dlg.exec() != QDialog.DialogCode.Accepted:
                 sys.exit(0)
+
+    # Dependency integrity gate (SelfServe P1-B6, KISS): a venv-backed
+    # engine requires an installed runtime variant before the main UI opens.
+    # Frozen builds only; dev builds manage extras via uv sync.
+    required_variant = _runtime_gate_variant(saved or {})
+    if required_variant and not _SMOKE:
+        from livetranslate.ui.dependency_dialog import RuntimeInstallDialog
+
+        log.info(f"Runtime gate: installing {required_variant}")
+        gate = RuntimeInstallDialog(
+            required_variant,
+            mirror=(saved or {}).get("engine_runtime", {}).get("mirror", "auto"),
+        )
+        if gate.exec() != QDialog.DialogCode.Accepted:
+            sys.exit(0)
 
     log_window = LogWindow()
     log_handler = log_window.get_handler()
