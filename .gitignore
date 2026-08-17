@@ -8,6 +8,12 @@ logs/
 transcripts/
 user_settings.json
 
+# Dev-mode unified data root: runtime data lives in the repo by default
+settings.json
+engines/
+single-instance.lock
+portable.ini
+
 # IDE
 .vscode/
 .idea/

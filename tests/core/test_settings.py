@@ -33,12 +33,19 @@ class TestLoadSaveHelpers:
 class TestUserSettingsEntryPoints:
     @staticmethod
     def _isolate(tmp_path, monkeypatch):
-        """Point both the canonical and legacy settings paths at tmp files so
-        the real machine state can never leak into these tests."""
+        """Point the canonical, legacy and pre-unification platform paths at
+        tmp files so the real machine state can never leak into these tests."""
         settings = tmp_path / "settings.json"
         legacy = tmp_path / "user_settings.json"
         monkeypatch.setattr(settings_module, "SETTINGS_FILE", settings)
         monkeypatch.setattr(settings_module, "LEGACY_SETTINGS_FILE", legacy)
+        # Anchors the dev-layout migration gate (repo-root settings file).
+        monkeypatch.setattr(settings_module, "PROJECT_ROOT", tmp_path)
+        monkeypatch.setattr(
+            settings_module,
+            "_platform_settings_path",
+            lambda: tmp_path / "platform" / "settings.json",
+        )
         return settings, legacy
 
     def test_load_user_settings_migrates_and_returns(self, tmp_path, monkeypatch):
@@ -68,13 +75,46 @@ class TestUserSettingsEntryPoints:
         data = settings_module.load_user_settings()
         assert data["target_language"] == "en"
 
+    def test_platformdirs_settings_migrated_on_first_load(self, tmp_path, monkeypatch):
+        settings, _ = self._isolate(tmp_path, monkeypatch)
+        platform = tmp_path / "platform" / "settings.json"
+        platform.parent.mkdir()
+        platform.write_text(json.dumps({"target_language": "ja"}), encoding="utf-8")
+        data = settings_module.load_user_settings()
+        # one-way copy: new file created, original kept in place as backup
+        assert data["target_language"] == "ja"
+        assert json.loads(settings.read_text(encoding="utf-8"))["target_language"] == "ja"
+        assert platform.exists()
+
+    def test_platformdirs_migration_prefers_platform_over_legacy(self, tmp_path, monkeypatch):
+        settings, legacy = self._isolate(tmp_path, monkeypatch)
+        platform = tmp_path / "platform" / "settings.json"
+        platform.parent.mkdir()
+        platform.write_text(json.dumps({"target_language": "ja"}), encoding="utf-8")
+        legacy.write_text(json.dumps({"target_language": "ko"}), encoding="utf-8")
+        data = settings_module.load_user_settings()
+        # the platformdirs file is fresher than the pre-rewrite legacy file
+        assert data["target_language"] == "ja"
+        assert json.loads(settings.read_text(encoding="utf-8"))["target_language"] == "ja"
+
+    def test_platformdirs_migration_never_overwrites_existing_settings(self, tmp_path, monkeypatch):
+        settings, _ = self._isolate(tmp_path, monkeypatch)
+        settings.write_text(json.dumps({"target_language": "en"}), encoding="utf-8")
+        platform = tmp_path / "platform" / "settings.json"
+        platform.parent.mkdir()
+        platform.write_text(json.dumps({"target_language": "ja"}), encoding="utf-8")
+        data = settings_module.load_user_settings()
+        assert data["target_language"] == "en"
+
     def test_save_user_settings_roundtrip(self, tmp_path, monkeypatch):
         settings, _ = self._isolate(tmp_path, monkeypatch)
         settings_module.save_user_settings({"target_language": "ja"})
         assert json.loads(settings.read_text(encoding="utf-8"))["target_language"] == "ja"
 
-    def test_settings_file_lives_in_the_platform_config_dir(self):
-        from livetranslate.core.paths import CONFIG_DIR, PROJECT_ROOT
-
-        assert settings_module.SETTINGS_FILE == CONFIG_DIR / "settings.json"
-        assert settings_module.LEGACY_SETTINGS_FILE == PROJECT_ROOT / "user_settings.json"
+    def test_settings_paths_are_anchored_to_the_project_root(self):
+        # Bound at import: the unified dev layout keeps both files in the repo.
+        assert settings_module.SETTINGS_FILE == settings_module.PROJECT_ROOT / "settings.json"
+        assert (
+            settings_module.LEGACY_SETTINGS_FILE
+            == settings_module.PROJECT_ROOT / "user_settings.json"
+        )

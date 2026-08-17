@@ -1,4 +1,6 @@
-"""Frozen-build path semantics (SelfServe P0-A4): data never leaves the app.
+"""Path semantics (SelfServe P0-A4 + unified data root): data never leaves
+the app — frozen builds use the install-tree data\\, dev runs use the
+repository root by default (LIVETRANSLATE_PLATFORM_DIRS=1 opts out).
 
 paths.py computes its constants at import time, so each test reloads the
 module under the monkeypatched runtime state.
@@ -17,6 +19,7 @@ def _reload_as_frozen(monkeypatch, exe: str) -> None:
     monkeypatch.setattr(sys, "executable", exe)
     monkeypatch.delenv("LIVETRANSLATE_PORTABLE_DIR", raising=False)
     monkeypatch.delenv("LIVETRANSLATE_PORTABLE", raising=False)
+    monkeypatch.delenv("LIVETRANSLATE_PLATFORM_DIRS", raising=False)
     importlib.reload(paths)
 
 
@@ -52,8 +55,29 @@ def test_dev_portable_env_keeps_repo_root(monkeypatch):
     assert paths.is_portable() is True
 
 
-def test_dev_without_env_uses_platform_dirs(monkeypatch):
+def test_dev_default_keeps_data_in_repo(monkeypatch):
+    """The unified rule: dev data lives in the repo root like frozen data
+    lives in the install tree — same behavior, no external writes."""
     monkeypatch.setattr(sys, "frozen", False, raising=False)
+    monkeypatch.delenv("LIVETRANSLATE_PORTABLE", raising=False)
+    monkeypatch.delenv("LIVETRANSLATE_PORTABLE_DIR", raising=False)
+    monkeypatch.delenv("LIVETRANSLATE_PLATFORM_DIRS", raising=False)
+    importlib.reload(paths)
+
+    assert paths.DATA_ROOT == paths.PROJECT_ROOT
+    assert paths.is_portable() is True
+    assert paths.SETTINGS_FILE == paths.PROJECT_ROOT / "settings.json"
+    assert paths.LOG_DIR == paths.PROJECT_ROOT / "logs"
+    assert paths.models_dir() == paths.PROJECT_ROOT / "models"
+    assert paths.transcripts_dir() == paths.PROJECT_ROOT / "transcripts"
+    assert paths.data_root() == paths.PROJECT_ROOT
+
+
+def test_dev_platform_dirs_opt_out(monkeypatch):
+    """LIVETRANSLATE_PLATFORM_DIRS=1 restores the platformdirs layout for
+    shared/read-only checkouts (escape hatch, not the default)."""
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    monkeypatch.setenv("LIVETRANSLATE_PLATFORM_DIRS", "1")
     monkeypatch.delenv("LIVETRANSLATE_PORTABLE", raising=False)
     monkeypatch.delenv("LIVETRANSLATE_PORTABLE_DIR", raising=False)
     importlib.reload(paths)
@@ -61,3 +85,5 @@ def test_dev_without_env_uses_platform_dirs(monkeypatch):
     assert paths.DATA_ROOT is None
     assert paths.is_portable() is False
     assert "LiveTranslate" in str(paths.CONFIG_DIR)
+    assert paths.SETTINGS_FILE == paths.CONFIG_DIR / "settings.json"
+    assert paths.data_root() == paths.DATA_DIR

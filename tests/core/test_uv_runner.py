@@ -7,6 +7,7 @@ isolated per test by pointing paths.DATA_ROOT at a tmp dir.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -131,3 +132,36 @@ def test_unknown_variant_rejected():
 def test_unknown_mirror_rejected():
     with pytest.raises(uv_runner.UvRunnerError, match="unknown pypi mirror"):
         uv_runner._resolve_mirror("mars")
+
+
+def test_uv_cache_env_frozen_pins_into_data_root(monkeypatch):
+    """Installed/portable builds must leave nothing in the user profile:
+    uv's wheel cache is pinned into the install-tree data root."""
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    env = uv_runner._uv_cache_env()
+    assert env is not None
+    assert env["UV_CACHE_DIR"] == str(paths.DATA_ROOT / "uv-cache")
+
+
+def test_uv_cache_env_dev_keeps_uv_default(monkeypatch):
+    """Dev runs never touch uv's cache location: the default (or an explicit
+    user UV_CACHE_DIR) stays in effect."""
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    assert uv_runner._uv_cache_env() is None
+
+
+def test_install_forwards_cache_env_to_uv(monkeypatch):
+    sentinel = {"UV_CACHE_DIR": "X:/fake/uv-cache"}
+    monkeypatch.setattr(uv_runner, "_uv_cache_env", lambda: sentinel)
+    captured: list[dict[str, str] | None] = []
+
+    def _run(cmd, capture_output=False, **_kwargs):
+        captured.append(_kwargs.get("env"))
+        if "venv" in cmd and capture_output:
+            _fake_py_dir(Path(cmd[2]))
+        return type("P", (), {"returncode": 0, "stderr": "traceback"})()
+
+    monkeypatch.setattr(uv_runner.subprocess, "run", _run)
+    uv_runner.install_variant("cpu", app_version="0.2.0")
+
+    assert captured == [sentinel, sentinel]

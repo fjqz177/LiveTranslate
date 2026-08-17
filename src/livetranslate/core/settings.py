@@ -11,7 +11,7 @@ import logging
 from pathlib import Path
 from typing import Any, cast
 
-from livetranslate.core.paths import PROJECT_ROOT, SETTINGS_FILE
+from livetranslate.core.paths import APP_NAME, PROJECT_ROOT, SETTINGS_FILE
 from livetranslate.modeling.registry import migrate_funasr_settings
 
 log = logging.getLogger("LiveTranslate.Settings")
@@ -42,6 +42,35 @@ def save_settings_to(path: Path, settings: dict[str, Any]) -> None:
         log.warning(f"Failed to save settings to {path}: {e}")
 
 
+def _platform_settings_path() -> Path:
+    """Where dev runs kept settings before the unified in-project layout."""
+    import platformdirs
+
+    return Path(platformdirs.user_config_dir(APP_NAME, appauthor=False)) / "settings.json"
+
+
+def _migrate_platform_settings() -> dict[str, Any] | None:
+    """One-way copy of the pre-unification platformdirs settings (dev only).
+
+    Before the unified data root, dev runs without portable mode kept
+    settings in the platformdirs config dir. When the dev default (repo
+    root) has no settings yet, prefer that file over the older legacy
+    user_settings.json and copy it; the original stays in place as backup.
+    """
+    if SETTINGS_FILE != PROJECT_ROOT / "settings.json" or SETTINGS_FILE.exists():
+        return None
+    old_path = _platform_settings_path()
+    if not old_path.exists():
+        return None
+    data = load_settings_from(old_path)
+    if data is None:
+        return None
+    migrate_funasr_settings(data)
+    save_settings_to(SETTINGS_FILE, data)
+    log.info(f"Migrated platformdirs settings {old_path} -> {SETTINGS_FILE}")
+    return data
+
+
 def _migrate_legacy_settings() -> dict[str, Any] | None:
     """Copy a pre-rewrite user_settings.json into the platform config dir.
 
@@ -60,11 +89,14 @@ def _migrate_legacy_settings() -> dict[str, Any] | None:
 
 
 def load_user_settings() -> dict[str, Any] | None:
-    """Load settings with the legacy-layout migration and funasr migration.
+    """Load settings with the unified-layout and legacy migrations.
 
     Returns None when no settings exist (first run). Entry points use this
     instead of reaching into control_panel helpers.
     """
+    migrated = _migrate_platform_settings()
+    if migrated is not None:
+        return migrated
     migrated = _migrate_legacy_settings()
     data = migrated if migrated is not None else load_settings_from(SETTINGS_FILE)
     if data is not None:

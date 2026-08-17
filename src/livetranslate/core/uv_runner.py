@@ -22,7 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from livetranslate.core import engine_runtime as er
-from livetranslate.core.paths import PROJECT_ROOT
+from livetranslate.core.paths import PROJECT_ROOT, data_root
 
 log = logging.getLogger("LiveTranslate.UvRunner")
 
@@ -152,13 +152,38 @@ def _fix_pyvenv_home(venv: Path, python_exe: Path) -> None:
                 fh.write(line + "\n")
 
 
-def _run_uv(argv: list[str], *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def _uv_cache_env() -> dict[str, str] | None:
+    """Pin uv's wheel cache into the install tree for frozen builds.
+
+    Installed and portable packages must leave nothing in the user profile:
+    UV_CACHE_DIR points at <data root>\\uv-cache so uninstalling removes it
+    with the rest of the data. Dev runs keep uv's own default cache location
+    (or an explicit user UV_CACHE_DIR) untouched.
+    """
+    if not getattr(sys, "frozen", False):
+        return None
+    env = os.environ.copy()
+    env["UV_CACHE_DIR"] = str(data_root() / "uv-cache")
+    return env
+
+
+def _run_uv(
+    argv: list[str],
+    *,
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     """Run uv with UTF-8 decoding: uv always emits UTF-8, while text=True
     decodes with the locale (GBK on Chinese Windows) — a decode crash in the
     reader thread then leaves stderr None and masks the real error (the
     "'NoneType' object has no attribute 'strip'" failure)."""
     return subprocess.run(
-        argv, capture_output=True, encoding="utf-8", errors="replace", cwd=str(cwd) if cwd else None
+        argv,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        cwd=str(cwd) if cwd else None,
+        env=env,
     )
 
 
@@ -190,6 +215,7 @@ def install_variant(
     req = requirements_file(variant)
     pypi_url = _resolve_mirror(pypi_mirror)
     torch_url = _torch_index(variant)
+    uv_env = _uv_cache_env()  # frozen: keep uv's cache inside the install tree
 
     staging = er.begin_install(variant, app_version)
     _emit(progress_cb, f"creating venv: {variant}")
@@ -214,7 +240,7 @@ def install_variant(
         "--python",
         str(interpreter) if interpreter else python_version,
     ]
-    proc = _run_uv(venv_cmd, cwd=staging)
+    proc = _run_uv(venv_cmd, cwd=staging, env=uv_env)
     if proc.returncode != 0:
         er.abort_install(variant)
         raise UvRunnerError(f"uv venv failed: {(proc.stderr or '').strip()[-400:]}")
@@ -248,7 +274,7 @@ def install_variant(
     ]
     _emit(progress_cb, f"installing {variant} (pypi: {pypi_url}, torch: {torch_url})")
 
-    proc = _run_uv(install_cmd, cwd=staging)
+    proc = _run_uv(install_cmd, cwd=staging, env=uv_env)
     if proc.returncode != 0:
         tail = (proc.stderr or "").strip()[-400:]
         er.abort_install(variant)

@@ -44,9 +44,8 @@ class EngineRuntimeError(RuntimeError):
 
 
 def _data_root() -> Path:
-    # Resolved per call: tests monkeypatch paths.DATA_ROOT, and dev runs
-    # (no DATA_ROOT) fall back to the platform data dir.
-    return _paths.DATA_ROOT if _paths.DATA_ROOT is not None else _paths.DATA_DIR
+    # Resolved per call: tests monkeypatch paths.DATA_ROOT.
+    return _paths.data_root()
 
 
 def engines_dir() -> Path:
