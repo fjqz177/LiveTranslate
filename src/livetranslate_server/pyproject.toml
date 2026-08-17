@@ -16,3 +16,10 @@ dependencies = [
 
 [project.scripts]
 livetranslate-server = "livetranslate_server.__main__:main"
+
+# Flat layout: pyproject.toml sits INSIDE the package dir (src/livetranslate_server/),
+# which hatchling's src-layout auto-detection cannot find. Pin the package
+# explicitly or the member never builds (uv run --package ... fails with
+# "build_editable ... recurse_selected_project_files").
+[tool.hatch.build.targets.wheel]
+packages = ["."]

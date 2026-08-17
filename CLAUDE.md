@@ -69,7 +69,8 @@ uv sync --extra engine-funasr --extra engine-whisper \
   --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
 
 uv run livetranslate --smoke      # CI 打包冒烟：offscreen + 临时数据目录 + 10s 自动退出
-uv run livetranslate-server       # 远程 GPU ASR 服务（独立包，供局域网弱机客户端用）
+# 远程 GPU ASR 服务（workspace 第二包：必须带 --package，直接 uv run 会报 program not found）
+uv run --package livetranslate-server livetranslate-server
 uv run pre-commit install         # 提交前自动跑 hooks（首次接手时执行一次）
 ```
 

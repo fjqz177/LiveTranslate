@@ -18,7 +18,8 @@ LiveTranslate（本机） ──HTTP──> livetranslate-server（GPU 机器）
 
 ```bash
 uv sync --package livetranslate-server
-uv run livetranslate-server --host 0.0.0.0 --port 8765 --model large-v3 --device cuda --compute-type float16
+# 运行必须带 --package：直接 uv run livetranslate-server 会报 program not found
+uv run --package livetranslate-server livetranslate-server --host 0.0.0.0 --port 8765 --model large-v3 --device cuda --compute-type float16
 ```
 
 （如果服务端机器不用 uv，也可用等价方式装齐依赖后运行：

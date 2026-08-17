@@ -65,7 +65,18 @@ uv run livetranslate-package              # 全套（+ sidecar + 便携 zip + pr
 ```powershell
 uv run livetranslate-check                 # ruff + pytest（527 项）+ mypy，一个命令
 uv run livetranslate --smoke              # 开发版冒烟（offscreen，10 秒自动退出）
+uv run pre-commit install                 # 可选：提交时自动跑 hooks（新 clone 后跑一次）
 # 冻结版冒烟由打包命令自动执行（exit 0 + 日志 Smoke OK）
+```
+
+## 5.1 进阶（平时不用）
+
+```powershell
+# 远程 GPU ASR 服务（workspace 第二包，运行必须带 --package）
+uv run --package livetranslate-server livetranslate-server --host 0.0.0.0 --port 8765
+
+# 重新生成引擎变体 requirements（改了引擎依赖 pin 之后才需要）
+uv run python scripts/build_runtime_variants.py
 ```
 
 ## 6. 最容易懵的 4 个问题

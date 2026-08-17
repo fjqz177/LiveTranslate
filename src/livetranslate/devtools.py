@@ -12,6 +12,7 @@ Everything else is plain uv:
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -48,7 +49,12 @@ def package_main() -> int:
     if sys.platform != "win32":
         print("Windows packaging runs on Windows only (scripts/package_windows.ps1).")
         return 1
-    return _run(["pwsh", "-File", "scripts/package_windows.ps1", *sys.argv[1:]])
+    # Prefer PowerShell 7; Windows 10 ships Windows PowerShell 5.1 only.
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    if shell is None:
+        print("PowerShell not found — install PowerShell 7 or use Windows PowerShell.")
+        return 1
+    return _run([shell, "-File", "scripts/package_windows.ps1", *sys.argv[1:]])
 
 
 if __name__ == "__main__":
