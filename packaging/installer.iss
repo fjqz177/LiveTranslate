@@ -65,6 +65,9 @@ Name: "preload/cuda"; Description: "预装 CUDA 语音引擎（约 4.5 GB，需 
 [Files]
 Source: "..\dist\LiveTranslate\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\dist\tools\uv.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
+; Bundled CPython (SelfServe P1-B2): the runtime engine installer always uses
+; this concrete interpreter — never discovers one on the user machine.
+Source: "..\dist\tools\python\*"; DestDir: "{app}\tools\python"; Flags: ignoreversion recursesubdirs createallsubdirs
 #ifndef SkipPreload
 Source: "..\dist\preload\cpu\*"; DestDir: "{app}\data\engines\cpu"; Flags: ignoreversion recursesubdirs createallsubdirs nocompression; Components: preload/cpu
 Source: "..\dist\preload\cu126\*"; DestDir: "{app}\data\engines\cu126"; Flags: ignoreversion recursesubdirs createallsubdirs nocompression; Components: preload/cuda

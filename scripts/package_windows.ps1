@@ -90,6 +90,24 @@ if (-not (Test-Path $uvExe)) {
 }
 & $uvExe --version
 
+# --- 4b. bundled CPython (uv's declared interpreter, SelfServe P1-B2) -------
+# The frozen app ships tools\python\python.exe and uv venv always uses this
+# concrete path — the runtime never discovers/downloads a Python on the user
+# machine (eliminates managed-install discovery, version-alias junction trust
+# / os error 448 and no-local-python failures). Source: the uv-managed
+# CPython 3.12 that `uv sync` (step 1) just ensured exists; copy the REAL
+# versioned dir, never the alias junction.
+Write-Host "[4b/9] bundle tools\python (uv-managed CPython 3.12)" -ForegroundColor Cyan
+$pyRoot = Join-Path $env:APPDATA "uv\python"
+$pyDir = Get-ChildItem $pyRoot -Directory -Filter "cpython-3.12.*-windows-x86_64-none" -ErrorAction SilentlyContinue |
+    Sort-Object Name -Descending | Select-Object -First 1
+if (-not $pyDir) { throw "uv-managed CPython 3.12 not found under $pyRoot (step 1 sync should have installed it)" }
+$pyTarget = Join-Path $toolsDir "python"
+if (Test-Path $pyTarget) { Remove-Item $pyTarget -Recurse -Force }
+Copy-Item $pyDir.FullName $pyTarget -Recurse
+if (-not (Test-Path (Join-Path $pyTarget "python.exe"))) { throw "bundled python.exe missing after copy" }
+& (Join-Path $pyTarget "python.exe") --version
+
 # --- 5. preload engine variants (offline installer components, P2-C1) -------
 # Regenerate the pinned variant requirements (fast; reuses uv.lock), then
 # build the cpu/cu126 venvs under dist/preload for installer.iss Components.

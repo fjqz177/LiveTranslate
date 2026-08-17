@@ -70,6 +70,12 @@ jobs:
           unzip -o -q dist/tools/uv.zip -d dist/tools/uvtmp
           mv dist/tools/uvtmp/uv.exe dist/tools/uv.exe
           rm -rf dist/tools/uv.zip dist/tools/uvtmp
+          # Bundled CPython (P1-B2): copy the uv-managed 3.12 install that the
+          # base sync just ensured exists; the runtime never discovers one.
+          PYROOT="$(cygpath "$APPDATA")/uv/python"
+          PYSEL=$(ls -d "$PYROOT"/cpython-3.12.*-windows-x86_64-none 2>/dev/null | sort -r | head -1)
+          [ -n "$PYSEL" ] || { echo "uv-managed CPython 3.12 not found"; exit 1; }
+          cp -r "$PYSEL" dist/tools/python
           uv run python scripts/build_portable.py --version "${VERSION#v}"
           # SelfServe P0-A7/P2-C1: pinned variant requirements ship with the
           # bundle; preload venvs power the offline full installer and the

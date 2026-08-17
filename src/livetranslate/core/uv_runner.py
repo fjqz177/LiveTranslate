@@ -60,6 +60,23 @@ def uv_binary() -> Path | None:
     return Path(found) if found else None
 
 
+def bundled_python() -> Path | None:
+    """The CPython shipped with the frozen package (tools\\python\\python.exe).
+
+    The runtime never discovers a Python on the user machine: the packaging
+    chain copies the uv-managed CPython 3.12 into <install root>\\tools\\python,
+    and uv venv always gets this concrete path. That removes the whole class
+    of user-machine failures (managed-install discovery, version-alias
+    junction trust / os error 448, no-local-python downloads). Dev runs have
+    no bundle and return None (uv on PATH handles it).
+    """
+    if not getattr(sys, "frozen", False):
+        return None
+    exe_dir = Path(sys.executable).resolve().parent  # <install>\app
+    candidate = exe_dir.parent / "tools" / "python" / "python.exe"
+    return candidate if candidate.exists() else None
+
+
 def venv_python(staging: Path) -> Path:
     if os.name == "nt":
         return staging / ".venv" / "Scripts" / "python.exe"
@@ -177,12 +194,19 @@ def install_variant(
     staging = er.begin_install(variant, app_version)
     _emit(progress_cb, f"creating venv: {variant}")
 
-    # Prefer a concrete managed interpreter: the version-alias junction can
-    # be marked untrusted (os error 448). Run uv from the staging dir so no
-    # relative entry in the requirements can resolve against a random CWD
-    # (Explorer launches children with CWD=C:\Windows\system32).
-    interpreter = _managed_python(python_version)
-    log.info("managed interpreter: %s", interpreter)
+    # Interpreter priority: the bundled CPython (frozen packages ship
+    # tools\python — never discover on the user machine), then the dev
+    # machine's uv-managed install, then the bare version string (uv
+    # resolves it itself). Run uv from the staging dir so no relative entry
+    # in the requirements can resolve against a random CWD (Explorer
+    # launches children with CWD=C:\Windows\system32).
+    interpreter = bundled_python() or _managed_python(python_version)
+    if getattr(sys, "frozen", False) and interpreter is None:
+        raise UvRunnerError(
+            "bundled python missing: frozen builds ship tools\\python\\python.exe "
+            "(scripts/package_windows.ps1 copies the uv-managed CPython 3.12)"
+        )
+    log.info("venv interpreter: %s", interpreter or python_version)
     venv_cmd = [
         str(uv),
         "venv",
