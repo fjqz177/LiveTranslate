@@ -43,7 +43,7 @@ A: 安装 AppIndicator 扩展；悬浮窗与热键始终可用。
 ## 数据与更新
 
 **Q: 我的数据存在哪？**
-A: Windows 安装版 %APPDATA%/%LOCALAPPDATA%\LiveTranslate；便携版全在解压目录；详见 privacy.md。
+A: 安装版与便携版全部数据都在应用目录 `data\` 下（设置/模型/转录/日志/引擎/uv 缓存），不写 %APPDATA% 等外部位置；开发版默认在仓库根（`LIVETRANSLATE_PLATFORM_DIRS=1` 可退回平台目录）；详见 privacy.md。
 
 **Q: 更新失败会怎样？**
 A: 便携版 sidecar 换血失败自动回滚旧目录；安装版 /VERYSILENT 由 Inno 保证覆盖原子性；清单验签失败直接拒绝（不会装上篡改包）。

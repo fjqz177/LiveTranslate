@@ -34,8 +34,9 @@ src/livetranslate/__main__.py    唯一入口：cache 环境 → torch（win32�
 ## 配置与数据
 
 - config.yaml：出厂默认（音频/ASR/翻译/字幕）
-- settings.json：运行时设置，原子写入；旧版 user_settings.json 一次性迁移
-- 模型缓存：便携根 > 旧仓库根 models/（仅开发态沿用）> 平台数据目录；apply_cache_env() 先于 torch 导入设置 MODELSCOPE_CACHE/HF_HOME/TORCH_HOME
+- settings.json：运行时设置，原子写入；统一数据根 = 应用目录（冻结版安装目录 `data\`，开发版仓库根，`LIVETRANSLATE_PLATFORM_DIRS=1` 退回 platformdirs）；旧 platformdirs 设置与旧版 user_settings.json 一次性单向迁移（原文件保留）
+- 模型缓存：数据根 `models/`；退回 platformdirs 时旧仓库根 models/ 仍优先；apply_cache_env() 先于 torch 导入设置 MODELSCOPE_CACHE/HF_HOME/TORCH_HOME
+- 引擎区：数据根 `engines/`（冻结版运行时引擎 venv）；冻结版内嵌 uv 的缓存经 `UV_CACHE_DIR` 钉在数据根 `uv-cache`，不写用户 profile
 - 转录/日志目录见 privacy.md
 
 ## 关键机制

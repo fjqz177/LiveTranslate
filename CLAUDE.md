@@ -149,7 +149,7 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 - **`__main__.py`**（44 行）：唯一入口。`--smoke` 时在 paths 计算前注入 `LIVETRANSLATE_PORTABLE_DIR` + `QT_QPA_PLATFORM=offscreen`；torch 导入仅 win32 且 ImportError 时置 None。
 - **`app.py`**（921 行）：组合根。setup_logging（含 excepthook/threading.excepthook 收集 `UNCAUGHT_ERRORS`，smoke 失败判据）、`LiveTranslateApp`（装配 audio/VAD/Translator/AsrController/Pipeline、内存诊断、引擎切换带失败回滚）、`main()`（单实例 → 首启向导 → 模型下载 → LogWindow/Panel/Overlay/SubtitleWindow → deferred init → tray shell → smoke 自动退出）。
 - **`core/`**（纯核心）：
-  - `paths.py` 运行时路径三级解析（便携 > platformdirs > 旧 models 兜底）；`settings.py` 原子写 + 旧 `user_settings.json` 单向迁移；`i18n.py` yaml 文案 + 语言表；`theme.py` 14 套样式预设 + 校验；`segment_text.py` pysbd 分句/回声去重/短句判定；`translator.py` LLM 客户端与请求装配；`pipeline.py` 实时流水线与增量 ASR 状态机；`transcript_writer.py` 会话转录三件套；`benchmark.py` 内置翻译基准；`diagnostics.py` 诊断收集与脱敏 zip；`systeminfo.py` 无 torch 加速器探测；`errors.py` 翻译错误分类（§3.6 文案键）；`updater.py` 更新清单验签/比对/下载校验。
+  - `paths.py` 运行时数据根解析（显式覆盖 > 冻结安装根 `data\` > 开发默认仓库根，`LIVETRANSLATE_PLATFORM_DIRS=1` 退回 platformdirs）；`settings.py` 原子写 + 旧 `user_settings.json`/platformdirs 设置单向迁移；`i18n.py` yaml 文案 + 语言表；`theme.py` 14 套样式预设 + 校验；`segment_text.py` pysbd 分句/回声去重/短句判定；`translator.py` LLM 客户端与请求装配；`pipeline.py` 实时流水线与增量 ASR 状态机；`transcript_writer.py` 会话转录三件套；`benchmark.py` 内置翻译基准；`diagnostics.py` 诊断收集与脱敏 zip；`systeminfo.py` 无 torch 加速器探测；`errors.py` 翻译错误分类（§3.6 文案键）；`updater.py` 更新清单验签/比对/下载校验。
 - **`modeling/`**：`registry.py`（模型注册表/纯规范化，无 I/O）、`cache.py`（缓存路径判定，models_dir 参数化）、`manager.py`（代理上下文 `_proxy_env`、`apply_cache_env()`、下载管理、向旧代码重导出）。
 - **`audio/`**：`backend.py`（`AudioBackend` Protocol：float32 16k mono、32ms 块、`read_chunk` 返回 (audio, mic_rms)）、`backends/`：wasapi（实测可用）、pipewire（parec 子进程，代码完整未真机验证）、**coreaudio（采集接线未完成，D13 待做）**、null；`resample.py`、`vad/{scorer,processor,segmenter}.py`（Silero VAD 经 onnxruntime，有状态 LSTM 支持 reset）。
 - **`asr/`**：`protocol.py`（wire 协议 v1：transcribe/set_language/set_input_padding/ping/shutdown；`TranscriptionResult`/`EngineCapabilities`/`ASREngineBase`）、`worker.py`（子进程入口 + 引擎工厂表 `_ENGINE_FACTORIES`：whisper/funasr/anime-whisper/sensevoice-onnx）、`client.py`（主进程代理，spawn + Pipe + 超时）、`controller.py`（引擎切换/崩溃恢复/回收/探活状态机）、`remote.py`（远程服务器引擎，进程内 HTTP）、`registry.py`（`ENGINE_REGISTRY` + `recommend_engine`）、`availability.py`（extras 探针）、`engines/`（whisper/sensevoice/sensevoice_onnx/funasr/funasr_nano/anime_whisper）、`vendor/funasr_nano`（第三方 vendored 代码，ruff/mypy 排除，勿改）。
@@ -163,11 +163,11 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 ## 9. 配置与数据
 
 - **`config.yaml`**：出厂默认（audio/asr/translation/subtitle 四段）。运行期用户设置存 **settings.json**。
-- **数据根（SelfServe P0-A4）**：冻结版全部数据（settings / 模型 / 转录 / 日志）在安装目录 `data\` 下；开发版保持 platformdirs 布局（见下）。
-- **settings.json 位置**（开发版）：便携模式（见下）> `platformdirs.user_config_dir("LiveTranslate")/settings.json`（Windows：`%APPDATA%\LiveTranslate`）；冻结版在安装目录 `data\` 下。**写入永远原子**（tmp + replace）；损坏回退默认。旧版仓库根 `user_settings.json` **单向迁移**后原地保留作备份（`core/settings.py`）。
-- **便携模式**（三级优先级）：`LIVETRANSLATE_PORTABLE_DIR` 环境变量（CI smoke 用）> `LIVETRANSLATE_PORTABLE=1` > 可执行文件旁/仓库根 `portable.ini`。全部数据（设置/模型/转录/日志）回到应用目录。
-- **模型缓存 `models_dir()`**（开发版）：便携根 > 旧仓库根 `models/`（仅开发态沿用，冻结版禁止写 _MEIPASS）> `user_data_dir/LiveTranslate/models`；冻结版在安装目录 `data\models`（SelfServe P0-A4）。`apply_cache_env()` 必须在 torch 前调用（设 MODELSCOPE_CACHE/HF_HOME/TORCH_HOME）。
-- 转录在 `user_data_dir/LiveTranslate/transcripts`，日志在 `user_log_dir/LiveTranslate`（开发版）；冻结版分别在安装目录 `data\transcripts`、`data\logs`。
+- **数据根（SelfServe P0-A4 + 统一布局）**：冻结版全部数据（settings / 模型 / 转录 / 日志 / 引擎区）在安装目录 `data\` 下；**开发版默认也在仓库根**（与冻结版同一规则，行为同步），`LIVETRANSLATE_PLATFORM_DIRS=1` 才退回 platformdirs。
+- **settings.json 位置**：开发版 = 仓库根 `settings.json`（默认），冻结版 = 安装目录 `data\settings.json`；`LIVETRANSLATE_PLATFORM_DIRS=1` 时开发版退回 `platformdirs.user_config_dir("LiveTranslate")/settings.json`（Windows：`%APPDATA%\LiveTranslate`）。**写入永远原子**（tmp + replace）；损坏回退默认。迁移单向且保留原文件：旧 platformdirs 设置优先于旧仓库根 `user_settings.json`（`core/settings.py`）。
+- **数据根优先级**（`core/paths.py`）：`LIVETRANSLATE_PORTABLE_DIR`（显式覆盖，CI smoke 用）> 冻结安装根 `data\` > 开发默认仓库根（`LIVETRANSLATE_PORTABLE=1`/仓库根 `portable.ini` 保留为兼容 no-op）> `LIVETRANSLATE_PLATFORM_DIRS=1` 退回 platformdirs。全部数据（设置/模型/转录/日志/引擎/单实例锁）随应用目录。
+- **模型缓存 `models_dir()`**：数据根下 `models/`（开发默认 = 仓库根 `models/`，冻结版 = 安装目录 `data\models`，SelfServe P0-A4）；退回 platformdirs 时旧仓库根 `models/` 仍优先（避免重下多 GB）。`apply_cache_env()` 必须在 torch 前调用（设 MODELSCOPE_CACHE/HF_HOME/TORCH_HOME）。
+- 转录在数据根 `transcripts`、日志在数据根 `logs`（开发默认 = 仓库根；退回 platformdirs 时为 user_data_dir/user_log_dir）；冻结版分别在安装目录 `data\transcripts`、`data\logs`。
 - 常用设置键（settings.json 顶层，面板即这些键的编辑器）：`models`（翻译模型列表）+ `active_model`、`asr_engine`/`funasr_model`/`whisper_model_size`/`asr_device`/`hub`（ms/hf）/`download_proxy`、`asr_language`/`target_language`、`audio_device`/`mic_device`、`sensevoice_pad_seconds`/`whisper_pad_seconds`、`incremental_asr`/`interim_interval`、`timeout`、`auto_save_transcript`、`reduce_motion`、`style`、`ui_lang`、`hotkeys`、`overlay_x/y/w/h`、`start_hidden`、`subtitle_mode`、`remote_asr_url`。
 
 ## 10. 翻译模型配置与 Translator
@@ -238,6 +238,7 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 - 引擎 extras 在运行时可能缺失：**GUI 永不硬 import** torch/funasr/faster_whisper；worker 加载失败给用户可见"安装引擎"消息。
 - multiprocessing 用 **spawn** 上下文（`ASRClient`）+ 打包入口 `freeze_support()`（**必须在 `__main__.py` 顶部、任何应用导入之前**——否则冻结版 worker 子进程重跑整个应用，撞单实例门 exit 0，客户端只见 ASRWorkerExited 而非真实引擎错误；实测证据：冒烟日志出现两次 `LiveTranslate starting`）；worker 是唯一允许加载引擎的进程。
 - 冻结产物必须带 `tools\uv.exe` + `tools\python`（`core/uv_runner.uv_binary()`/`bundled_python()` 在 `<安装根>\tools\` 找）：`package_windows.ps1` / `build_portable.py` / `installer.iss` / `release.yml` 四处必须一致；`tools\python` 是 uv 声明的 CPython 3.12（复制自 uv-managed 真实版本目录，**不是别名 junction**），运行期永远不发现/下载用户机 Python（448 类问题机制性消除，学 hermes-agent 的自托管 uv 模式）。
+- 冻结版运行时引擎安装的内嵌 uv：缓存经 `UV_CACHE_DIR` 钉在安装目录 `data\uv-cache`（`core/uv_runner._uv_cache_env()`，**仅冻结态注入**）——安装/便携版不在用户 profile 留 uv 缓存残留；开发版不注入、跟随 uv 默认或用户显式 `UV_CACHE_DIR`。
 - `installer.iss` 必须 **UTF-8 带 BOM**（无 BOM 时 iscc 按 ANSI 读，非 ASCII 字节可能吞行导致 `[Code]` 段报 `'BEGIN' expected`）；`[Code]` 段是 PascalScript，`;` 不是注释（用 `//` 或 `{}`）；两级组件路径必须显式声明父组件。
 - 依赖 pin 的测试守护：base 出现 torch 字面量即红；torch/torchaudio 必须成对；pyaudiowpatch 必须带 win32 标记。
 - `src/livetranslate/asr/vendor/funasr_nano` 是 vendored 第三方代码：ruff/mypy 均排除，不要修改、不要给它写依赖。

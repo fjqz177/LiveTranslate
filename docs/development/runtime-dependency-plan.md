@@ -215,7 +215,7 @@ ready 状态下可执行：switch_variant（秒级）/ remove（删除变体）/
 └── tools\uv.exe            # 内嵌 uv（与 data\python 区分：这是 uv 本体）
 ```
 
-- **路径解析**（`core/paths.py` 改写）：冻结版 `DATA_ROOT = <exe 所在目录的父目录>\data`（app\ 与 data\ 平级）；便携 zip 同构（`LiveTranslate\`=app、`data\` 由首次运行创建，`start.cmd` 不变）；开发版沿用现状（repo 根 legacy models 兜底 + platformdirs）。`LIVETRANSLATE_PORTABLE_DIR` 语义改为"显式指定 DATA_ROOT"（CI smoke 沿用）。
+- **路径解析**（`core/paths.py` 改写）：冻结版 `DATA_ROOT = <exe 所在目录的父目录>\data`（app\ 与 data\ 平级）；便携 zip 同构（`LiveTranslate\`=app、`data\` 由首次运行创建，`start.cmd` 不变）；开发版默认同为仓库根（与冻结版行为同步），`LIVETRANSLATE_PLATFORM_DIRS=1` 退回 platformdirs。`LIVETRANSLATE_PORTABLE_DIR` 语义改为"显式指定 DATA_ROOT"（CI smoke 沿用）。
 - **每用户可写**：安装器保持 `PrivilegesRequired=lowest`（每用户、无 UAC），安装目录天然在用户可写位置（Program Files 不可选）→ data\ 永远可写。
 - **更新器**：sidecar 换血对象 = `app\` 子目录（`swap.py` 参数改为"应用目录 + 数据目录分离"，换血时排除 data\）；Inno `/VERYSILENT` 重装覆盖 app\、不碰 data\。
 - **卸载**：默认保留 data\（卸载程序提示其大小与位置）；勾选"同时删除数据"则连 data\ 一并删。重装自动复用 data\。
