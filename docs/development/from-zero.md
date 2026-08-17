@@ -51,14 +51,14 @@ uv run livetranslate-package              # 全套（+ sidecar + 便携 zip + pr
 **打包后想继续开发**：重跑一次第 2 步的 `uv sync --extra ...`（打包第 1 步会把 `.venv` 剪成基础依赖，
 引擎 extras 被移除——这是为了保证产物干净，不是坏了）。
 
-产物含义（都在 `dist\`）：
+产物含义（都在 `dist\`；体积基线 2026-08-18 实测）：
 
 | 文件 | 是什么 |
 |---|---|
-| `LiveTranslate-0.1.0-setup.exe` | 用户安装包（引擎首启按需下载） |
+| `LiveTranslate-0.1.0-setup.exe` | 用户安装包 84MB（引擎首启按需下载） |
 | `LiveTranslate\` | 绿色主程序，双击即用 |
-| `LiveTranslate-portable-0.1.0.zip` | 便携版（含 `tools\uv.exe`） |
-| `tools\uv.exe` | 引擎运行时安装器，打包链自动捆绑，**别删** |
+| `LiveTranslate-portable-0.1.0.zip` | 便携版 128MB（含 `tools\uv.exe` + `tools\python`） |
+| `tools\uv.exe` + `tools\python\` | 引擎运行时安装器与其声明的 CPython 3.12，打包链自动捆绑，**别删**；运行期永远不发现用户机 Python |
 
 ## 5. 测试
 
@@ -82,8 +82,9 @@ uv run python scripts/build_runtime_variants.py
 ## 6. 最容易懵的 4 个问题
 
 1. **"打包完我的开发环境怎么坏了？"** — 没坏。重跑第 2 步的 `uv sync` 恢复。
-2. **"为什么安装包才 69MB？"** — 引擎在用户首次运行时下载（cu128≈4.5GB /
-   cpu≈1.5GB），这是设计目标。
+2. **"为什么安装包才 84MB？"** — 引擎在用户首次运行时下载（cu128≈4.5GB /
+   cpu≈1.5GB），但解释器是包内置的（`tools\python`），用户机不需要装任何东西；
+   体积目标 200MB 内。
 3. **"用户数据在哪？"** — 安装目录 `data\`（升级/卸载默认都保留，卸载勾选才删）。
 4. **"打包脚本内部做了什么？"** — 不用记。`scripts/package_windows.ps1` 是唯一入口，
    9 步顺序（sync→onedir→sidecar→uv.exe→preload→iscc→便携→冒烟→sha256）写在该脚本头部。
