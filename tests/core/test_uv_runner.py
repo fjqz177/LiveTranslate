@@ -43,12 +43,12 @@ def fake_uv(monkeypatch) -> Iterator[list[str]]:
     """A fake uv that logs argv and creates a venv python when asked."""
     calls: list[str] = []
 
-    def _run(cmd, capture_output=False, text=False):
+    def _run(cmd, capture_output=False, **_kwargs):
         calls.append(" ".join(str(c) for c in cmd))
         if "venv" in cmd and capture_output:
             _fake_py_dir(Path(cmd[2]))  # uv venv <staging>/.venv --python 3.12
-        stderr = "traceback" if text else b"traceback"
-        return type("P", (), {"returncode": 0, "stderr": stderr})()
+        # uv_runner decodes with explicit encoding, so stderr is always str.
+        return type("P", (), {"returncode": 0, "stderr": "traceback"})()
 
     monkeypatch.setattr(uv_runner.subprocess, "run", _run)
     return calls
@@ -64,6 +64,10 @@ def test_install_cpu_success(fake_uv: list[str]):
     assert "pip install -r" in joined
     assert "--index-url https://pypi.org/simple" in joined
     assert "--extra-index-url https://download.pytorch.org/whl/cpu" in joined
+    # Regression: per-package index annotations in the pinned requirements
+    # dead-end under uv's first-index-wins strategy (certifi on the pytorch
+    # mirror) — the install must opt out of it.
+    assert "--index-strategy unsafe-best-match" in joined
     assert lines, "progress callbacks fired"
 
 
@@ -78,13 +82,12 @@ def test_mirror_selection_rewrites_pypi_only(fake_uv: list[str]):
 
 
 def test_install_failure_rolls_back(monkeypatch):
-    def _fail(cmd, capture_output=False, text=False):
+    def _fail(cmd, capture_output=False, **_kwargs):
         if "pip" in cmd:
             return type("P", (), {"returncode": 1, "stderr": "boom: no disk"})()
         if capture_output:
             _fake_py_dir(Path(cmd[2]))
-        stderr = "traceback" if text else b"traceback"
-        return type("P", (), {"returncode": 0, "stderr": stderr})()
+        return type("P", (), {"returncode": 0, "stderr": "traceback"})()
 
     monkeypatch.setattr(uv_runner.subprocess, "run", _fail)
 

@@ -82,8 +82,15 @@ def default_monitor_source(sinks: list[PulseDevice], sources: list[PulseDevice])
 
 
 def _pactl(*args: str) -> str:
-    proc = subprocess.run(["pactl", *args], capture_output=True, text=True, timeout=5, check=False)
-    return proc.stdout
+    proc = subprocess.run(
+        ["pactl", *args],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=5,
+        check=False,
+    )
+    return proc.stdout or ""
 
 
 class PipeWireBackend:

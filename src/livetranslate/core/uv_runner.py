@@ -87,6 +87,14 @@ def _torch_index(variant: str) -> str:
     return PYTORCH_INDEX.format(cu=variant)
 
 
+def _run_uv(argv: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run uv with UTF-8 decoding: uv always emits UTF-8, while text=True
+    decodes with the locale (GBK on Chinese Windows) — a decode crash in the
+    reader thread then leaves stderr None and masks the real error (the
+    "'NoneType' object has no attribute 'strip'" failure)."""
+    return subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace")
+
+
 def _emit(cb: ProgressCb | None, message: str) -> None:
     if cb:
         cb(message)
@@ -120,10 +128,10 @@ def install_variant(
     _emit(progress_cb, f"creating venv: {variant}")
 
     venv_cmd = [str(uv), "venv", str(staging / ".venv"), "--python", python_version]
-    proc = subprocess.run(venv_cmd, capture_output=True, text=True)
+    proc = _run_uv(venv_cmd)
     if proc.returncode != 0:
         er.abort_install(variant)
-        raise UvRunnerError(f"uv venv failed: {proc.stderr.strip()[-400:]}")
+        raise UvRunnerError(f"uv venv failed: {(proc.stderr or '').strip()[-400:]}")
 
     python = venv_python(staging)
     if not python.exists():
@@ -142,12 +150,18 @@ def install_variant(
         pypi_url,
         "--extra-index-url",
         torch_url,
+        # The pinned requirements carry per-package --index-url annotations
+        # (uv export output). Without this, uv's default first-index-wins
+        # strategy dead-ends on packages that exist on the pytorch index at
+        # a different version (measured: certifi==2026.7.22, cu128).
+        "--index-strategy",
+        "unsafe-best-match",
     ]
     _emit(progress_cb, f"installing {variant} (pypi: {pypi_url}, torch: {torch_url})")
 
-    proc = subprocess.run(install_cmd, capture_output=True, text=True)
+    proc = _run_uv(install_cmd)
     if proc.returncode != 0:
-        tail = proc.stderr.strip()[-400:]
+        tail = (proc.stderr or "").strip()[-400:]
         er.abort_install(variant)
         raise UvRunnerError(f"uv pip install failed: {tail}")
 

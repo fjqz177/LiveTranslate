@@ -774,6 +774,17 @@ def main():
 
     setup_logging()
     log.info("LiveTranslate starting...")
+    # Engine-area recovery (SelfServe P1-B1): an install that died mid-flight
+    # (crash between begin_install and abort_install — measured with the
+    # GBK-decode crash) leaves meta.json state="installing" plus a .staging-*
+    # dir, which would strand every later install with "another engine
+    # install is in flight". recover() is idempotent for healthy areas.
+    try:
+        from livetranslate.core import engine_runtime
+
+        engine_runtime.recover()
+    except Exception:
+        log.exception("engine area recovery failed (corrupt meta.json?)")
     config = load_config()
     config.setdefault("asr", {})
     config["asr"].setdefault("asr_engine", "funasr")

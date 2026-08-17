@@ -49,6 +49,12 @@ def _venv_python(target: Path) -> Path:
     return target / ".venv" / "bin" / "python"
 
 
+def _run_uv(argv: list[str]) -> subprocess.CompletedProcess[str]:
+    """uv emits UTF-8; locale-based text=True decoding (GBK) can crash the
+    reader thread and leave stderr None — decode as UTF-8 with replacement."""
+    return subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace")
+
+
 def build_variant(variant: str, uv: str) -> Path:
     req = REQ_DIR / f"{variant}.txt"
     if not req.exists():
@@ -58,9 +64,9 @@ def build_variant(variant: str, uv: str) -> Path:
     target.mkdir(parents=True)
 
     venv_cmd = [uv, "venv", str(target / ".venv"), "--python", "3.12"]
-    proc = subprocess.run(venv_cmd, capture_output=True, text=True)
+    proc = _run_uv(venv_cmd)
     if proc.returncode != 0:
-        raise SystemExit(f"uv venv failed: {proc.stderr.strip()[-400:]}")
+        raise SystemExit(f"uv venv failed: {(proc.stderr or '').strip()[-400:]}")
 
     install_cmd = [
         uv,
@@ -74,10 +80,14 @@ def build_variant(variant: str, uv: str) -> Path:
         PYPI_INDEX,
         "--extra-index-url",
         TORCH_INDEX.format(cu=variant),
+        # Requirements carry per-package index annotations; first-index-wins
+        # dead-ends otherwise (certifi on the pytorch mirror, measured).
+        "--index-strategy",
+        "unsafe-best-match",
     ]
-    proc = subprocess.run(install_cmd, capture_output=True, text=True)
+    proc = _run_uv(install_cmd)
     if proc.returncode != 0:
-        raise SystemExit(f"uv pip install failed: {proc.stderr.strip()[-400:]}")
+        raise SystemExit(f"uv pip install failed: {(proc.stderr or '').strip()[-400:]}")
     print(f"[ok] preload/{variant} ready")
     return target
 

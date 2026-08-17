@@ -20,9 +20,16 @@ from livetranslate.platform.system import AcceleratorInfo
 
 def _run(argv: list[str], timeout: float = 5.0) -> str:
     try:
-        proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
-        return proc.stdout.strip()
-    except (OSError, subprocess.SubprocessError):
+        proc = subprocess.run(
+            argv,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+        return (proc.stdout or "").strip()
+    except (OSError, subprocess.SubprocessError, UnicodeError):
         return ""
 
 

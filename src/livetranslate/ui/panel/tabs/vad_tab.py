@@ -498,9 +498,13 @@ class VadTab(TabBase):
         self._engine_install_btn.setText(t("engine_installing"))
 
         def _run() -> None:
-            proc = subprocess.run(cmd, cwd=str(PROJECT_ROOT), capture_output=True, text=True)
+            # uv emits UTF-8; locale decoding (GBK) can crash the reader
+            # thread and leave stderr None — decode as UTF-8 with replacement.
+            proc = subprocess.run(
+                cmd, cwd=str(PROJECT_ROOT), capture_output=True, encoding="utf-8", errors="replace"
+            )
             self._install_ok = proc.returncode == 0
-            self._install_tail = proc.stderr[-400:]
+            self._install_tail = (proc.stderr or "")[-400:]
             self.engine_install_finished.emit()
 
         threading.Thread(target=_run, daemon=True).start()
