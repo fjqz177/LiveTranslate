@@ -3,6 +3,7 @@
 SelfServe P0-A4 layout inside the zip:
     start.cmd                 portable launcher (only surviving launcher)
     tools/update_sidecar.exe  in-place updater (stop -> swap -> restart)
+    tools/uv.exe              embedded uv — engine runtime installs (P1-B2)
     app/…                     the onedir build (dist/LiveTranslate)
     data/                     runtime data root — created by the app on
                               first run (frozen builds resolve it from the
@@ -32,15 +33,22 @@ def _zip_dir(zf: zipfile.ZipFile, src: Path, arc_prefix: str) -> None:
 def build(version: str) -> Path:
     app_dir = DIST / "LiveTranslate"
     sidecar = DIST / "update_sidecar.exe"  # onefile build lands in dist/
+    uv_exe = DIST / "tools" / "uv.exe"  # engine runtime installer (P1-B2)
     if not (app_dir / "LiveTranslate.exe").exists():
         raise SystemExit(f"missing {app_dir}/LiveTranslate.exe — build the app spec first")
     if not sidecar.exists():
         raise SystemExit(f"missing {sidecar} — build the sidecar spec first")
+    if not uv_exe.exists():
+        raise SystemExit(
+            f"missing {uv_exe} — frozen engine installs need it; "
+            "run scripts/package_windows.ps1 (or download uv into dist/tools/)"
+        )
 
     out = DIST / f"LiveTranslate-portable-{version}.zip"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         zf.writestr("start.cmd", (ROOT / "packaging" / "portable" / "start.cmd").read_bytes())
         zf.write(sidecar, "tools/update_sidecar.exe")
+        zf.write(uv_exe, "tools/uv.exe")
         _zip_dir(zf, app_dir, "app")
 
     digest = hashlib.sha256(out.read_bytes()).hexdigest()

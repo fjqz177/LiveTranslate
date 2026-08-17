@@ -22,6 +22,9 @@ Desktop.ini
 # uv installed via install.bat's pip mirror route
 tools/
 
+# Inno Setup portable toolchain + packaging downloads (scripts/package_windows.ps1)
+.tools/
+
 # Distribution
 dist/
 build/

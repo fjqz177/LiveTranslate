@@ -1,18 +1,23 @@
 # LiveTranslate Windows one-command packaging (SelfServe P0-A1).
 #
 # Runs the full release chain on a clean machine:
-#   1. sync dev tools           6. portable zip
-#   2. main app spec            7. frozen --smoke
-#   3. sidecar spec             8. artifact list + sha256
-#   4. locate/install Inno Setup
-#   5. Inno setup.exe
+#   1. sync dev tools           6. Inno setup.exe
+#   2. main app spec            7. portable zip
+#   3. sidecar spec             8. frozen --smoke
+#   4. bundle tools\uv.exe      9. artifact list + sha256
+#   5. preload engine variants
 #
-# Usage:  pwsh -File scripts/package_windows.ps1 [-Version 0.1.0] [-SkipSmoke]
+# Usage:  pwsh -File scripts/package_windows.ps1 [-Version 0.1.0] [-SkipSmoke] [-SkipPreload]
 # The same script runs in CI (release.yml) — no divergence between local and CI.
+#
+# -SkipPreload skips the multi-GB preload venvs (cpu/cu126) and compiles the
+# installer without the offline engine components (fast dev iteration; the
+# installer then relies on the app's runtime engine install instead).
 
 param(
     [string]$Version = "",
-    [switch]$SkipSmoke
+    [switch]$SkipSmoke,
+    [switch]$SkipPreload
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,16 +30,16 @@ if (-not $Version) {
 Write-Host "== LiveTranslate packaging v$Version ==" -ForegroundColor Cyan
 
 # --- 1. dev tools -----------------------------------------------------------
-Write-Host "[1/8] uv sync (dev group)" -ForegroundColor Cyan
+Write-Host "[1/9] uv sync (dev group)" -ForegroundColor Cyan
 uv sync --locked --group dev
 if ($LASTEXITCODE -ne 0) { throw "uv sync failed" }
 
 # --- 2-3. PyInstaller specs -------------------------------------------------
-Write-Host "[2/8] build main app onedir" -ForegroundColor Cyan
+Write-Host "[2/9] build main app onedir" -ForegroundColor Cyan
 uv run pyinstaller packaging/livetranslate.spec --noconfirm
 if ($LASTEXITCODE -ne 0) { throw "main spec failed" }
 
-Write-Host "[3/8] build update sidecar" -ForegroundColor Cyan
+Write-Host "[3/9] build update sidecar" -ForegroundColor Cyan
 uv run pyinstaller packaging/sidecar.spec --noconfirm
 if ($LASTEXITCODE -ne 0) { throw "sidecar spec failed" }
 
@@ -47,8 +52,54 @@ if (-not (Test-Path "dist/update_sidecar.exe")) {
     else { throw "update_sidecar.exe not found under dist/" }
 }
 
-# --- 4. Inno Setup compiler -------------------------------------------------
-Write-Host "[4/8] locate Inno Setup (ISCC)" -ForegroundColor Cyan
+# --- 4. bundled uv (engine runtime installer, SelfServe P1-B2) --------------
+# Frozen builds install engine variants with the embedded uv; it must ship as
+# <install root>\tools\uv.exe (portable zip, Inno install and the raw onedir
+# all resolve it there via core/uv_runner.uv_binary()).
+Write-Host "[4/9] bundle tools\uv.exe" -ForegroundColor Cyan
+$toolsDir = Join-Path $Root "dist\tools"
+$null = New-Item -ItemType Directory -Force $toolsDir
+$uvExe = Join-Path $toolsDir "uv.exe"
+if (-not (Test-Path $uvExe)) {
+    # Prefer the dev machine's own uv (version-identical with the toolchain,
+    # offline); fall back to a pinned download (CI path). Keep the pinned
+    # version in sync with .github/workflows/release.yml.
+    $localUv = Get-Command uv -ErrorAction SilentlyContinue
+    if ($localUv -and (Test-Path $localUv.Source)) {
+        Write-Host "  copying local uv $((& $localUv.Source --version) -join ' ')..." -ForegroundColor Yellow
+        Copy-Item $localUv.Source $uvExe
+    } else {
+        $uvVersion = "0.12.5"
+        Write-Host "  downloading uv $uvVersion (pinned)..." -ForegroundColor Yellow
+        $uvZip = Join-Path $toolsDir "uv.zip"
+        $uvTmp = Join-Path $toolsDir "uv-tmp"
+        Invoke-WebRequest -Uri "https://github.com/astral-sh/uv/releases/download/$uvVersion/uv-x86_64-pc-windows-msvc.zip" -OutFile $uvZip
+        if (Test-Path $uvTmp) { Remove-Item $uvTmp -Recurse -Force }
+        Expand-Archive -Path $uvZip -DestinationPath $uvTmp
+        Move-Item (Join-Path $uvTmp "uv.exe") $uvExe -Force
+        Remove-Item $uvZip -Force
+        Remove-Item $uvTmp -Recurse -Force
+    }
+}
+& $uvExe --version
+
+# --- 5. preload engine variants (offline installer components, P2-C1) -------
+# Regenerate the pinned variant requirements (fast; reuses uv.lock), then
+# build the cpu/cu126 venvs under dist/preload for installer.iss Components.
+if (-not $SkipPreload) {
+    Write-Host "[5/9] preload engine variants (cpu, cu126)" -ForegroundColor Cyan
+    uv run python scripts/build_runtime_variants.py
+    if ($LASTEXITCODE -ne 0) { throw "build_runtime_variants failed" }
+    uv run python scripts/build_preload.py --variants cpu,cu126
+    if ($LASTEXITCODE -ne 0) { throw "build_preload failed" }
+    $isccDefines = "/DMyAppVersion=$Version"
+} else {
+    Write-Host "[5/9] preload skipped (-SkipPreload: installer without offline engine components)" -ForegroundColor Yellow
+    $isccDefines = "/DMyAppVersion=$Version /DSkipPreload"
+}
+
+# --- 6. Inno Setup compiler -------------------------------------------------
+Write-Host "[6/9] locate Inno Setup (ISCC)" -ForegroundColor Cyan
 $iscc = Get-Command iscc -ErrorAction SilentlyContinue
 if (-not $iscc) {
     $candidates = @(
@@ -60,39 +111,58 @@ if (-not $iscc) {
     if ($isccPath) { $iscc = Get-Item $isccPath }
 }
 if (-not $iscc) {
-    Write-Host "  ISCC not found — downloading Inno Setup 6 (silent install into .tools\)..." -ForegroundColor Yellow
-    $null = New-Item -ItemType Directory -Force "$Root\.tools"
-    $setup = "$Root\.tools\innosetup-installer.exe"
-    Invoke-WebRequest -Uri "https://jrsoftware.org/download.php/is.exe" -OutFile $setup
-    Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$Root\.tools\innosetup" -Wait
-    if (-not (Test-Path "$Root\.tools\innosetup\ISCC.exe")) {
-        throw "Inno Setup install failed. Install it manually: winget install JRSoftware.InnoSetup, or choco install innosetup"
+    Write-Host "  ISCC not found — installing Inno Setup 6..." -ForegroundColor Yellow
+    # Prefer winget (Windows 10/11, resilient download); fall back to the
+    # official silent installer into .tools\ (size-checked: jrsoftware.org
+    # can return a truncated file on flaky networks).
+    $winget = Get-Command winget -ErrorAction SilentlyContinue
+    if ($winget) {
+        winget install --id JRSoftware.InnoSetup -e --silent --accept-package-agreements --accept-source-agreements
+        if ($LASTEXITCODE -ne 0) { throw "winget install JRSoftware.InnoSetup failed" }
+    } else {
+        $null = New-Item -ItemType Directory -Force "$Root\.tools"
+        $setup = "$Root\.tools\innosetup-installer.exe"
+        Invoke-WebRequest -Uri "https://jrsoftware.org/download.php/is.exe" -OutFile $setup
+        if ((Get-Item $setup).Length -lt 1MB) {
+            throw "Inno Setup download corrupt ($((Get-Item $setup).Length) bytes) — install manually: winget install JRSoftware.InnoSetup"
+        }
+        Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$Root\.tools\innosetup" -Wait
     }
-    $iscc = Get-Item "$Root\.tools\innosetup\ISCC.exe"
+    # Re-scan after install (winget lands in Program Files, the direct
+    # installer in .tools\).
+    $candidates = @(
+        "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe",
+        "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+        "$Root\.tools\innosetup\ISCC.exe"
+    )
+    $isccPath = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($isccPath) { $iscc = Get-Item $isccPath }
+    if (-not $iscc) { throw "Inno Setup install failed. Install it manually: winget install JRSoftware.InnoSetup" }
 }
 Write-Host "  using $($iscc.Source)"
 
-# --- 5. Inno installer ------------------------------------------------------
-Write-Host "[5/8] compile setup.exe" -ForegroundColor Cyan
-& $iscc.Source "/DMyAppVersion=$Version" "packaging/installer.iss"
+# --- 6b. Inno installer ------------------------------------------------------
+Write-Host "[6b/9] compile setup.exe" -ForegroundColor Cyan
+& $iscc.Source $isccDefines.Split(" ") "packaging/installer.iss"
 if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
 
-# --- 6. portable zip ---------------------------------------------------------
-Write-Host "[6/8] assemble portable zip" -ForegroundColor Cyan
+# --- 7. portable zip ---------------------------------------------------------
+Write-Host "[7/9] assemble portable zip" -ForegroundColor Cyan
 uv run python scripts/build_portable.py --version $Version
 if ($LASTEXITCODE -ne 0) { throw "build_portable failed" }
 
-# --- 7. frozen smoke ---------------------------------------------------------
+# --- 8. frozen smoke ---------------------------------------------------------
 if (-not $SkipSmoke) {
-    Write-Host "[7/8] frozen smoke (offscreen, auto-quit)" -ForegroundColor Cyan
+    Write-Host "[8/9] frozen smoke (offscreen, auto-quit)" -ForegroundColor Cyan
     & "dist\LiveTranslate\LiveTranslate.exe" --smoke
     if ($LASTEXITCODE -ne 0) { throw "--smoke failed (exit $LASTEXITCODE)" }
 } else {
-    Write-Host "[7/8] smoke skipped" -ForegroundColor Yellow
+    Write-Host "[8/9] smoke skipped" -ForegroundColor Yellow
 }
 
-# --- 8. artifact list + sha256 -------------------------------------------------
-Write-Host "[8/8] artifacts" -ForegroundColor Cyan
+# --- 9. artifact list + sha256 -------------------------------------------------
+Write-Host "[9/9] artifacts" -ForegroundColor Cyan
 Get-ChildItem "dist" -File |
     Where-Object { $_.Name -notmatch "\.sha256$" } |
     ForEach-Object {

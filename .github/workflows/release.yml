@@ -61,6 +61,15 @@ jobs:
         shell: bash
         run: |
           uv run pyinstaller packaging/sidecar.spec --noconfirm
+          # SelfServe P1-B2: the frozen app resolves its embedded uv at
+          # <install root>/tools/uv.exe (core/uv_runner.uv_binary) — engine
+          # runtime installs fail without it. Pin to the dev toolchain
+          # version; keep in sync with scripts/package_windows.ps1.
+          mkdir -p dist/tools
+          curl -fsSL -o dist/tools/uv.zip https://github.com/astral-sh/uv/releases/download/0.12.5/uv-x86_64-pc-windows-msvc.zip
+          unzip -o -q dist/tools/uv.zip -d dist/tools/uvtmp
+          mv dist/tools/uvtmp/uv.exe dist/tools/uv.exe
+          rm -rf dist/tools/uv.zip dist/tools/uvtmp
           uv run python scripts/build_portable.py --version "${VERSION#v}"
           # SelfServe P0-A7/P2-C1: pinned variant requirements ship with the
           # bundle; preload venvs power the offline full installer and the
