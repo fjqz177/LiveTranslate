@@ -79,14 +79,22 @@ def setup_logging():
 
     file_handler = logging.FileHandler(log_file, encoding="utf-8")
     file_handler.setLevel(logging.DEBUG)
-    console_handler = logging.StreamHandler(sys.stdout)
-    console_handler.setLevel(logging.INFO)
 
     fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     file_handler.setFormatter(fmt)
-    console_handler.setFormatter(fmt)
 
-    logging.basicConfig(level=logging.DEBUG, handlers=[file_handler, console_handler])
+    handlers: list[logging.Handler] = [file_handler]
+    # Windowed frozen builds have sys.stdout = None; a StreamHandler bound
+    # to None crashes on every emit ("'NoneType' object has no attribute
+    # 'write'" spam). The file handler (and the Qt log window) still get
+    # every record.
+    if sys.stdout is not None:
+        console_handler = logging.StreamHandler(sys.stdout)
+        console_handler.setLevel(logging.INFO)
+        console_handler.setFormatter(fmt)
+        handlers.append(console_handler)
+
+    logging.basicConfig(level=logging.DEBUG, handlers=handlers)
 
     for noisy in (
         "httpcore",

@@ -68,6 +68,13 @@ def _ms_tree(client: httpx.Client, repo_id: str, revision: str) -> list[RepoFile
     data = resp.json()
     files: list[RepoFile] = []
     for item in data.get("Data", {}).get("Files") or []:
+        # The recursive tree lists directories too (Type="tree", e.g.
+        # SenseVoiceSmall's example/ and fig/). The file endpoint 404s on
+        # them — only blob/file entries are downloadable, and their children
+        # arrive as individual blob entries.
+        entry_type = str(item.get("Type") or "").lower()
+        if entry_type in ("tree", "dir", "directory"):
+            continue
         path = item.get("Path") or item.get("Name")
         if not path:
             continue

@@ -17,8 +17,14 @@ class ConfigError(ValueError):
 def _setup_logging():
     if logging.getLogger().handlers:
         return
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
+    # Frozen windowed workers have sys.stdout = None — a StreamHandler bound
+    # to None crashes on every emit. Keep logs dropped (NullHandler) there;
+    # the parent process surfaces engine errors via the wire protocol.
+    if sys.stdout is None:
+        handler: logging.Handler = logging.NullHandler()
+    else:
+        handler = logging.StreamHandler(sys.stdout)
+        handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
     logging.basicConfig(level=logging.INFO, handlers=[handler])
     logging.getLogger("LiveTranslate").setLevel(logging.DEBUG)
 

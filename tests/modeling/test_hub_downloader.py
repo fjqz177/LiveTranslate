@@ -82,6 +82,45 @@ def test_ms_download_writes_sdk_cache_layout(tmp_path: Path):
     assert not list(dest.rglob("*.incomplete"))
 
 
+def test_ms_skips_tree_entries(tmp_path: Path):
+    """Directories (Type=tree) must not be fetched — the file endpoint 404s
+    on them (real-world failure: SenseVoiceSmall's example/ dir)."""
+    content = b"model-weights" * 100
+    sha = hashlib.sha256(content).hexdigest()
+
+    tree = httpx.Response(
+        200,
+        json={
+            "Data": {
+                "Files": [
+                    {"Path": "example", "Type": "tree", "Size": 0},
+                    {"Path": "fig", "Type": "tree", "Size": 0},
+                    {"Path": "model.pt", "Type": "blob", "Size": len(content), "Sha256": sha},
+                ]
+            }
+        },
+    )
+
+    def file_handler(request: httpx.Request) -> httpx.Response:
+        file_path = request.url.params.get("FilePath", "")
+        if file_path in ("example", "fig"):
+            return httpx.Response(404, json={"Message": "not found"}, request=request)
+        return _ms_file_response(request, content)
+
+    transport = _router(
+        {
+            ("GET", "/api/v1/models/iic/SenseVoiceSmall/repo/files"): lambda r: tree,
+            ("GET", "/api/v1/models/iic/SenseVoiceSmall/repo"): file_handler,
+        }
+    )
+
+    dest = download_repo("iic/SenseVoiceSmall", "ms", cache_dir=tmp_path, transport=transport)
+
+    assert (dest / "model.pt").read_bytes() == content
+    assert not (dest / "example").exists()
+    assert not (dest / "fig").exists()
+
+
 def test_ms_resume_continues_from_existing_partial(tmp_path: Path):
     content = b"abcdef" * 100
     sha = hashlib.sha256(content).hexdigest()
