@@ -198,7 +198,7 @@ ready 状态下可执行：switch_variant（秒级）/ remove（删除变体）/
 
 ### 2.8 数据目录策略：一切在安装目录内（Q 拍板）
 
-用户要求：**安装后产生的所有数据都在安装目录下，不污染任何外部文件夹**。冻结版数据根改为应用目录内的 `data\`；开发版默认同为仓库根，平台目录（platformdirs）只保留为开发版显式逃生门（`LIVETRANSLATE_PLATFORM_DIRS=1`，2026-08-18 统一，见重做执行计划 §0）。
+用户要求：**安装后产生的所有数据都在安装目录下，不污染任何外部文件夹**。冻结版数据根改为应用目录内的 `data\`；开发版默认同为仓库根，平台目录（platformdirs）只保留为开发版显式逃生门（`LIVETRANSLATE_PLATFORM_DIRS=1`，2026-08-18 统一，见重做执行计划.md §0）。
 
 ```
 <安装根，如 %LOCALAPPDATA%\Programs\LiveTranslate>\

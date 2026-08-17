@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-本文件是在此仓库工作的 AI 助手 / 新开发者的总索引：当前状态、环境与命令、架构红线、子系统地图、配置事实、常见陷阱。权威细节在各专题文档（`docs/`、`重做执行计划.md`）；本文件优先保证"准确且可执行"。**与代码不一致时以代码为准，并顺手修正文档。**
+本文件是在此仓库工作的 AI 助手 / 新开发者的总索引：当前状态、环境与命令、架构红线、子系统地图、配置事实、常见陷阱。权威细节在各专题文档（`docs/`、`docs/development/重做执行计划.md`）；本文件优先保证"准确且可执行"。**与代码不一致时以代码为准，并顺手修正文档。**
 
 ## 1. 项目概览
 
@@ -14,7 +14,7 @@ LiveTranslate 是**实时音频翻译字幕工具**：采集系统音频回环 �
 ## 2. 当前状态（接手基线，截至 commit fc24df4）
 
 - 分支：**`rewrite` 是唯一开发线**；`main` 冻结（只收 critical 热修）。重做完成后一次性合并回 main 并打 v1.0.0。
-- 阶段进度：Phase 0–7 代码全部完成；Phase 8 环境内可交付项（README/docs 重写、引擎一键安装、远程服务打包、winget 模板）完成。**唯一权威进度表是 `重做执行计划.md` §0 执行记录**，每次里程碑提交后要同步它。
+- 阶段进度：Phase 0–7 代码全部完成；Phase 8 环境内可交付项（README/docs 重写、引擎一键安装、远程服务打包、winget 模板）完成。**唯一权威进度表是 `docs/development/重做执行计划.md` §0 执行记录**，每次里程碑提交后要同步它。
 - 平台成熟度（如实标注，禁止夸大）：
 
 | 平台 | 状态 |
@@ -86,11 +86,11 @@ uv run pytest tests/
 uv run mypy src
 ```
 
-- mypy 全局 `strict = true`，但分层推进：**core/ 与 platform/ 全严格**；modeling/audio/asr/ui/app/server 通过 `[tool.mypy.overrides]` 关闭旧代码错误族，随阶段门逐步收严（见 `重做执行计划.md` Phase 门）。
+- mypy 全局 `strict = true`，但分层推进：**core/ 与 platform/ 全严格**；modeling/audio/asr/ui/app/server 通过 `[tool.mypy.overrides]` 关闭旧代码错误族，随阶段门逐步收严（见 `docs/development/重做执行计划.md` Phase 门）。
 - pytest 标记：`engine`（真实模型对拍测试，缺模型时用 skipif 自跳过）；`platform` 已声明但当前无测试使用。
 - 打包冒烟（Phase 7+）：`uv run pyinstaller packaging/livetranslate.spec && dist/LiveTranslate/LiveTranslate.exe --smoke`（exit 0 且日志出现 `Smoke OK`）。
 - pre-commit hooks：ruff --fix、ruff-format、mypy（PyQt6-stubs）、gitleaks、trailing-whitespace、end-of-file-fixer、check-added-large-files（1MB）、check-merge-conflict。
-- 每次里程碑提交后同步 `重做执行计划.md` §0 执行记录表（`docs:` 前缀提交）。
+- 每次里程碑提交后同步 `docs/development/重做执行计划.md` §0 执行记录表（`docs:` 前缀提交）。
 
 ## 5. 提交规范
 
@@ -212,7 +212,7 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 
 - UI 文案全部进 `i18n/{zh,en}.yaml`，**zh/en 键奇偶一致**（`tests/core/test_i18n.py::test_zh_en_key_parity` 拦截）；§3.6 错误文案 28 条双列完整（另一测试拦截缺失翻译）。新增文案必须双写。
 - 主题：`core/theme.py` `STYLE_PRESETS`（default + 13 预设 = 14 套）；对比度校验（`tests/core/test_theme.py`）：字幕文本 ≥7:1，不达标必须 ≥2px 描边补偿；单一强调色。
-- 设计令牌（`重做执行计划.md` §3.5，改视觉前先读）：背景 `#0E1116`、译文 `#F2F4F7`、原文 `#A9B2BF`、强调 `#4C8DFF`；动效 180ms OutCubic 进场/120ms 退场/紧凑 200ms，跟随 `reduce_motion`；状态设计：空态双分支、加载用真实进度、错误内联 + 关键错误横幅、降级态三角标识。
+- 设计令牌（`docs/development/重做执行计划.md` §3.5，改视觉前先读）：背景 `#0E1116`、译文 `#F2F4F7`、原文 `#A9B2BF`、强调 `#4C8DFF`；动效 180ms OutCubic 进场/120ms 退场/紧凑 200ms，跟随 `reduce_motion`；状态设计：空态双分支、加载用真实进度、错误内联 + 关键错误横幅、降级态三角标识。
 - 错误文案纪律：无"Oops"、主动语态、每条给出"用户接下来该做什么"。
 
 ## 15. 打包 / 发布 / CI
@@ -230,7 +230,7 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 - mkdocs-material 站点（`mkdocs.yml`；GitHub Pages 部署工作流待加，当前按 GitHub 渲染阅读）。导航：用户指南（quickstart/translation/subtitles-obs/hotkeys-and-tray）→ 平台指南（windows/macos/linux）→ faq → privacy → 开发者（architecture/quality/engine-packs/updater）→ release → 验收清单 4 份。
 - 深读顺序（新接手开发者）：`docs/development/architecture.md` → `quality.md` → `engine-packs.md` → `updater.md` → `docs/release.md` → `docs/development/licenses.md`。
 - 验收清单（`docs/checklists/`）：g3-macos / g4-linux / g6-user-test / g7-release；**四份的「记录」节目前都为空 = 全部待执行**，执行后归档记录。
-- 双语 README（中文为主）、CONTRIBUTING.md、重做执行计划.md（含 §3 产品规格 / §4 技术规格 / §6 阶段计划 / §7 验收 / §8 风险 R1–R10）、完全重做分析报告.md（背景与 D1–D13 决策理由）、ARCHITECTURE_PLAN.md（上一轮目录重构史）。
+- 双语 README（中文为主）、CONTRIBUTING.md、docs/development/重做执行计划.md（含 §3 产品规格 / §4 技术规格 / §6 阶段计划 / §7 验收 / §8 风险 R1–R10）、docs/development/完全重做分析报告.md（背景与 D1–D13 决策理由）、docs/development/ARCHITECTURE_PLAN.md（上一轮目录重构史）。
 
 ## 17. 常见陷阱与关键约定（hard-won facts）
 

@@ -1,5 +1,6 @@
 """Architecture guard: enforce the package layering rules from
-ARCHITECTURE_PLAN.md so dependency direction cannot silently rot.
+docs/development/ARCHITECTURE_PLAN.md so dependency direction cannot
+silently rot.
 
 Rules are encoded as import-path allow/deny checks over an AST scan of
 every module in livetranslate/ (vendored code excluded) plus the root

@@ -1,6 +1,6 @@
 # Contributing
 
-LiveTranslate is being rebuilt on the `rewrite` branch (see 重做执行计划.md).
+LiveTranslate is being rebuilt on the `rewrite` branch (see docs/development/重做执行计划.md).
 
 ## Commit convention
 

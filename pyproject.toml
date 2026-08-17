@@ -88,7 +88,7 @@ engine-cuda = ["torch==2.11.0; sys_platform != 'darwin'"]
 # group exists so asr/registry extras tables stay uniform. The ONNX model
 # itself is produced by scripts/export_sensevoice_onnx.py.
 engine-sensevoice-onnx = []
-# Bindings locked after the Phase 2/3 spikes (decision D13 in 重做执行计划.md).
+# Bindings locked after the Phase 2/3 spikes (decision D13 in docs/development/重做执行计划.md).
 engine-mlx = []
 engine-whispercpp = []
 engine-nano = []
@@ -162,7 +162,7 @@ exclude = ["src/livetranslate/asr/vendor"]
 # Gradual-typing layers (mypy 2.x: untyped defs/calls error by default).
 # The strict heart is core/ + platform/ (both fully annotated); every other
 # layer disables the legacy-code error families until its rewrite Phase
-# re-enables them (tracked in 重做执行计划.md Phase gates):
+# re-enables them (tracked in docs/development/重做执行计划.md Phase gates):
 #   Phase 2: audio/ + platform/ system/window   Phase 3-4: backends
 #   Phase 5: asr/registry + engines              Phase 6: ui/
 #   Phase 2-3: app.py (composition root)

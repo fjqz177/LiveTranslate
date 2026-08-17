@@ -98,7 +98,7 @@
 
 ### 断点 6：状态分散在多份文档，没有单一真值表
 
-- 证据：进度在 `重做执行计划.md §0`；能力矩阵在 `CLAUDE.md §2`；发布待办在 `docs/release.md` + `docs/checklists/g7-release.md`；引擎分发在 `docs/development/engine-packs.md`。四份文档对同一事实（如引擎包）的口径需要人肉对齐。
+- 证据：进度在 `重做执行计划.md §0`（同目录，`docs/development/`）；能力矩阵在 `CLAUDE.md §2`；发布待办在 `docs/release.md` + `docs/checklists/g7-release.md`；引擎分发在 `docs/development/engine-packs.md`。四份文档对同一事实（如引擎包）的口径需要人肉对齐。
 - 修复：在 `CLAUDE.md` 顶部维护一张"链路完成度真值表"（代码为准，CI/文档跟随），其余文档引用它。
 
 ### 断点 7：文档体系内部存在矛盾与过时内容（2026 文档调研确认）

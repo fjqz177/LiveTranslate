@@ -9,7 +9,7 @@ uv run pytest tests/
 uv run mypy src
 ```
 
-- mypy 分层推进：core/platform 严格；其余层按 重做执行计划.md 的阶段门逐步收严
+- mypy 分层推进：core/platform 严格；其余层按 重做执行计划.md（同目录）的阶段门逐步收严
 - 测试约 450 项；引擎真实模型对拍测试本机执行（CI 以 -m "not platform and not engine" 过滤）
 - 打包冒烟（Phase 7+）：uv run pyinstaller packaging/livetranslate.spec && dist/LiveTranslate/LiveTranslate.exe --smoke（exit 0 且日志出现 Smoke OK）
 
