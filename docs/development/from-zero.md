@@ -1,8 +1,8 @@
 # 从零到打包：一张卡（LiveTranslate 开发者速查）
 
-> 目标：5 分钟内把整条开发-打包链路在脑子里摆平。本文档只讲**要做什么**，
-> 不解释设计细节；细节在 `docs/development/architecture.md` 与
-> `改造执行手册.md`，坑位记录在 `CLAUDE.md` §17。
+> 目标：5 分钟内把整条开发-打包链路在脑子里摆平。**所有操作都是 uv 命令，
+> 不需要任何其他工具**（打包底层用 Windows 自带的 PowerShell 脚本，由 uv 命令代跑）。
+> 细节在 `docs/development/architecture.md` 与 `改造执行手册.md`，坑位记录在 `CLAUDE.md` §17。
 
 ## 1. 心智模型：只有两套世界
 
@@ -15,56 +15,40 @@
 
 记住一条：**打包产物永远不带引擎，引擎是用户机器上按需装的**——这是刻意的设计（否则安装包 4GB+）。
 
-## 2. 从零配置（clone 之后）
+## 2. 从零配置（clone 之后，全部 uv）
 
 ```powershell
 git clone https://github.com/fjqz177/LiveTranslate
 cd LiveTranslate
 
-# 1) 装 uv（唯一的系统级前置，管理 Python 与依赖，不需要系统 Python）
+# 1) 装 uv（唯一的系统级前置；uv 自己管理 Python，不需要系统 Python）
 winget install astral-sh.uv
 
-# 2) 装 just（可选：只是命令的快捷糖，见下方等价命令表）
-winget install Casey.Just
-# winget 不可用时：从 GitHub releases 下载 just-x86_64-pc-windows-msvc.zip，
-# 解压把 just.exe 放进任意 PATH 目录（如 WinGet Links）
+# 2) 装开发依赖（按显卡二选一；国内网络加镜像前缀）
+uv sync --extra engine-funasr --extra engine-whisper          # NVIDIA 显卡
+uv sync --extra engine-funasr --extra engine-whisper ^
+  --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match   # 无 N 卡
+# 国内镜像：$env:UV_DEFAULT_INDEX="https://pypi.tuna.tsinghua.edu.cn/simple"; 再跑上面的 sync
 
-# 3) 装开发依赖（按显卡二选一；国内网络加镜像前缀）
-just setup-cuda   # NVIDIA 显卡
-just setup-cpu    # 无 N 卡
-# 国内镜像： $env:UV_DEFAULT_INDEX="https://pypi.tuna.tsinghua.edu.cn/simple"; just setup-cuda
-
-# 4) 跑起来
-just dev          # 等价 uv run livetranslate
+# 3) 跑起来
+uv run livetranslate
 ```
 
-**没有 just 时的等价命令**（全部一样的效果，直接复制即可）：
-
-| just 命令 | 等价命令 |
-|---|---|
-| `just setup-cuda` | `uv sync --extra engine-funasr --extra engine-whisper` |
-| `just setup-cpu` | `uv sync --extra engine-funasr --extra engine-whisper --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match` |
-| `just dev` | `uv run livetranslate` |
-| `just test` | `uv run ruff check . ; uv run ruff format --check . ; uv run pytest tests/ ; uv run mypy src` |
-| `just installer` | `pwsh -File scripts/package_windows.ps1 -SetupOnly` |
-| `just package` | `pwsh -File scripts/package_windows.ps1` |
-
-## 3. 日常开发：3 条命令
+## 3. 日常开发：2 条 uv 命令
 
 ```powershell
-just dev    # 启动
-just test   # 提交前全绿门（ruff + pytest + mypy）
-# 改完提交：git add ... && git commit（Conventional Commits，英文摘要）
+uv run livetranslate        # 启动
+uv run livetranslate-check  # 提交前全绿门（ruff + format + pytest + mypy，一个命令跑完）
 ```
 
-## 4. 打包：2 条命令
+## 4. 打包：1 条 uv 命令
 
 ```powershell
-just installer    # 只要 setup.exe（约 2 分钟）→ dist\LiveTranslate-0.1.0-setup.exe
-just package      # 全套（+ sidecar + 便携 zip + preload 离线引擎，后两者下载数 GB）
+uv run livetranslate-package -SetupOnly   # 只要 setup.exe（约 2 分钟）→ dist\LiveTranslate-0.1.0-setup.exe
+uv run livetranslate-package              # 全套（+ sidecar + 便携 zip + preload 离线引擎，后两者下载数 GB）
 ```
 
-**打包后想继续开发**：跑一次 `just setup-cuda`（打包第 1 步会把 `.venv` 剪成基础依赖，
+**打包后想继续开发**：重跑一次第 2 步的 `uv sync --extra ...`（打包第 1 步会把 `.venv` 剪成基础依赖，
 引擎 extras 被移除——这是为了保证产物干净，不是坏了）。
 
 产物含义（都在 `dist\`）：
@@ -76,17 +60,17 @@ just package      # 全套（+ sidecar + 便携 zip + preload 离线引擎，后
 | `LiveTranslate-portable-0.1.0.zip` | 便携版（含 `tools\uv.exe`） |
 | `tools\uv.exe` | 引擎运行时安装器，打包链自动捆绑，**别删** |
 
-## 5. 测试：1 条命令 + 1 个冒烟
+## 5. 测试
 
 ```powershell
-just test                                 # ruff + pytest（527 项）+ mypy
+uv run livetranslate-check                 # ruff + pytest（527 项）+ mypy，一个命令
 uv run livetranslate --smoke              # 开发版冒烟（offscreen，10 秒自动退出）
-# 冻结版冒烟由 just package 自动执行（exit 0 + 日志 Smoke OK）
+# 冻结版冒烟由打包命令自动执行（exit 0 + 日志 Smoke OK）
 ```
 
 ## 6. 最容易懵的 4 个问题
 
-1. **"打包完我的开发环境怎么坏了？"** — 没坏。`just setup-cuda` 恢复。
+1. **"打包完我的开发环境怎么坏了？"** — 没坏。重跑第 2 步的 `uv sync` 恢复。
 2. **"为什么安装包才 69MB？"** — 引擎在用户首次运行时下载（cu128≈4.5GB /
    cpu≈1.5GB），这是设计目标。
 3. **"用户数据在哪？"** — 安装目录 `data\`（升级/卸载默认都保留，卸载勾选才删）。

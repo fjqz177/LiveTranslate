@@ -32,7 +32,7 @@ LiveTranslate 是**实时音频翻译字幕工具**：采集系统音频回环 �
 | P0 | fbank 去 torchaudio | ✅ |
 | P0 | 数据根安装目录 `data\` | ✅ |
 | P0 | 文档修复 | ✅ |
-| P0 | justfile | ✅ |
+| P0 | uv 开发者单命令入口（`livetranslate-check` / `livetranslate-package` console scripts，已取代并删除 justfile） | ✅ |
 | P0 | 变体 requirements（cpu/cu126/cu128） | ✅ |
 | P1 | 引擎运行时管理器 | ✅ |
 | P1 | 完整性门 | ✅ |

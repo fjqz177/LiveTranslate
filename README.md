@@ -37,24 +37,21 @@ LiveTranslate 采集系统声音（扬声器回环）→ 语音识别（VAD + AS
 
 ### 开发版（二次开发）
 
-需要 [uv](https://docs.astral.sh/uv/)（管理 Python 与依赖，无需系统 Python）与 [just](https://just.systems/)（可选；`winget install Casey.Just` 安装，等价命令见 `docs/development/from-zero.md`）：
+只需要 [uv](https://docs.astral.sh/uv/)（管理 Python 与依赖，无需系统 Python）。**所有操作都是 uv 命令，没有其他工具**：
 
 ```bash
-just setup-cuda   # 我有 NVIDIA 显卡（torch 走 PyTorch 官方 cu126 源）
-just setup-cpu    # 我没有 N 卡 / 只要 CPU（torch CPU 变体）
-just dev          # 启动（等价 uv run livetranslate）
-```
-
-国内网络慢时给 setup 加镜像：`UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple just setup-*`。不使用 just 时，等价命令为：
-
-```bash
-uv sync --extra engine-funasr --extra engine-whisper          # CUDA（默认）
+# 装开发依赖（按硬件二选一）
+uv sync --extra engine-funasr --extra engine-whisper          # 我有 NVIDIA 显卡（CUDA，torch cu126）
 uv sync --extra engine-funasr --extra engine-whisper \
-  --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match   # CPU
-uv run livetranslate
-```
+  --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match   # 我没有 N 卡（CPU）
 
-基础依赖刻意不含 torch：VAD 与 SenseVoice-ONNX 引擎走 onnxruntime（前端 fbank 为纯 numpy 实现），引擎后端由 extras 分组管理、运行时按需拉取。
+# 国内网络慢时先设镜像再 sync：
+#   $env:UV_DEFAULT_INDEX="https://pypi.tuna.tsinghua.edu.cn/simple"
+
+uv run livetranslate              # 启动
+uv run livetranslate-check        # 提交前质量门（ruff + pytest + mypy，一个命令）
+uv run livetranslate-package -SetupOnly   # 打包 Windows 安装包（dist\LiveTranslate-0.1.0-setup.exe）
+```
 
 > 开发-打包全流程的**一张卡**速查（clone 之后做什么、打包命令、测试命令、最容易懵的问题）：见 `docs/development/from-zero.md`。
 
