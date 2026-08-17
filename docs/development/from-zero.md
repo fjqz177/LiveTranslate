@@ -10,7 +10,7 @@
 |---|---|---|
 | 你跑的是 | `uv run livetranslate`（源码） | `dist\` 里的 exe（冻结产物） |
 | 依赖在哪 | 仓库的 `.venv`（含引擎） | 安装目录 `data\engines`（**首次运行按需下载，几 GB**） |
-| 数据在哪 | `%LOCALAPPDATA%\LiveTranslate` | 安装目录 `data\` |
+| 数据在哪 | 仓库根（settings/logs/transcripts/models，已 gitignore；`LIVETRANSLATE_PLATFORM_DIRS=1` 才退回平台目录） | 安装目录 `data\` |
 | 引擎缺失时 | `uv sync --extra` 装上 | GUI 里一键装（内嵌 `tools\uv.exe` 完成） |
 
 记住一条：**打包产物永远不带引擎，引擎是用户机器上按需装的**——这是刻意的设计（否则安装包 4GB+）。

@@ -2,7 +2,7 @@
 
 ## 数据位置（全部本机，统一数据根）
 
-安装版与便携版数据全部在应用目录 `data\` 下；开发版默认在仓库根；设 `LIVETRANSLATE_PLATFORM_DIRS=1` 时开发版退回平台目录（Windows `%APPDATA%`/`%LOCALAPPDATA%\LiveTranslate`、macOS `~/Library/Application Support/LiveTranslate`、Linux `~/.config/livetranslate`，由 platformdirs 决定）。
+安装版与便携版数据全部在应用目录 `data\` 下；开发版默认在仓库根；设 `LIVETRANSLATE_PLATFORM_DIRS=1` 时开发版退回平台目录（Windows `%LOCALAPPDATA%\LiveTranslate`、macOS `~/Library/Application Support/LiveTranslate`、Linux `~/.config/LiveTranslate`，由 platformdirs 决定）。
 
 | 数据 | 路径（相对数据根） |
 |---|---|

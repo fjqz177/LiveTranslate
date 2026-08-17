@@ -22,7 +22,7 @@
 **用户拍板决策（2026，Q1–Q14）落点**：
 
 - **Q6 强制完整性门（KISS）**：首启或任何一次启动检查到依赖不完整 → 触发下载器把推荐配置的全部依赖（引擎变体 + 模型）**完整做好，不做好不进入主界面**。依赖种类按硬件自动检测推荐（cpu / cu126 / cu128…），用户可切换种类，切换后同样强制完整。主界面不可进，但下载器/诊断可用；网络故障给重试与诊断，不静默卡死。
-- **数据不出安装目录**：安装后产生的**所有**数据（settings、模型、引擎区、托管 Python、日志、转录）一律在安装目录的 `data\` 下，不写 `%APPDATA%` 等任何外部位置（见 §2.8）。开发版保持现状（repo 根/platformdirs）。
+- **数据不出安装目录**：安装后产生的**所有**数据（settings、模型、引擎区、托管 Python、日志、转录）一律在安装目录的 `data\` 下，不写 `%APPDATA%` 等任何外部位置（见 §2.8）。开发版默认同为仓库根（2026-08-18 统一，`LIVETRANSLATE_PLATFORM_DIRS=1` 才退回平台目录）。
 - **平台**：Windows 主线；跨平台扩展性不丢——完整性门/引擎管理器/数据策略在 core 层平台无关，darwin 无 cu 种类、linux cpu/cu126，真机验收仍按 G3/G4 排期。
 - **国内默认**：界面语言为中文时默认 ModelScope + 国内镜像；英文界面默认 HF + 官方源；设置内可改（§2.2 镜像体系不变）。
 - **其余按推荐**：无用户（不做迁移）、GitHub Release、不买签名（产物未签名 + 文档明示 SmartScreen）、卸载默认保留数据、依赖页简化 + 高级折叠、验收门 = 原有 ruff/mypy/pytest 全绿 + 对拍 1e-4、直接在 rewrite 小步提交、首个分发版 = 0.2.0 beta 通道。
@@ -48,7 +48,7 @@ web installer stub（5–10 MB，通道①，Release 页默认推荐）
     服务器组件块 = 通道②的完整 setup.exe（MVP 双跳）
                   / Tier 0 块 + preload/cpu + preload/cuda 块（IDP 组件化）
 
-用户数据区（%LOCALAPPDATA%\LiveTranslate\engines\）
+用户数据区（安装目录 `data\engines\`，A4 数据根）
 ├── meta.json                             # 变体、版本、完整性、安装时间
 ├── cpu/  (uv venv：faster-whisper、ctranslate2、funasr、torch CPU…)
 └── cu126/(uv venv：torch cu126、ctranslate2-cu12、funasr…)

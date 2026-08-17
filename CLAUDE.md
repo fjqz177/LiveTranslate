@@ -164,7 +164,7 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 
 - **`config.yaml`**：出厂默认（audio/asr/translation/subtitle 四段）。运行期用户设置存 **settings.json**。
 - **数据根（SelfServe P0-A4 + 统一布局）**：冻结版全部数据（settings / 模型 / 转录 / 日志 / 引擎区）在安装目录 `data\` 下；**开发版默认也在仓库根**（与冻结版同一规则，行为同步），`LIVETRANSLATE_PLATFORM_DIRS=1` 才退回 platformdirs。
-- **settings.json 位置**：开发版 = 仓库根 `settings.json`（默认），冻结版 = 安装目录 `data\settings.json`；`LIVETRANSLATE_PLATFORM_DIRS=1` 时开发版退回 `platformdirs.user_config_dir("LiveTranslate")/settings.json`（Windows：`%APPDATA%\LiveTranslate`）。**写入永远原子**（tmp + replace）；损坏回退默认。迁移单向且保留原文件：旧 platformdirs 设置优先于旧仓库根 `user_settings.json`（`core/settings.py`）。
+- **settings.json 位置**：开发版 = 仓库根 `settings.json`（默认），冻结版 = 安装目录 `data\settings.json`；`LIVETRANSLATE_PLATFORM_DIRS=1` 时开发版退回 `platformdirs.user_config_dir("LiveTranslate")/settings.json`（Windows：`%LOCALAPPDATA%\LiveTranslate`）。**写入永远原子**（tmp + replace）；损坏回退默认。迁移单向且保留原文件：旧 platformdirs 设置优先于旧仓库根 `user_settings.json`（`core/settings.py`）。
 - **数据根优先级**（`core/paths.py`）：`LIVETRANSLATE_PORTABLE_DIR`（显式覆盖，CI smoke 用）> 冻结安装根 `data\` > 开发默认仓库根（`LIVETRANSLATE_PORTABLE=1`/仓库根 `portable.ini` 保留为兼容 no-op）> `LIVETRANSLATE_PLATFORM_DIRS=1` 退回 platformdirs。全部数据（设置/模型/转录/日志/引擎/单实例锁）随应用目录。
 - **模型缓存 `models_dir()`**：数据根下 `models/`（开发默认 = 仓库根 `models/`，冻结版 = 安装目录 `data\models`，SelfServe P0-A4）；退回 platformdirs 时旧仓库根 `models/` 仍优先（避免重下多 GB）。`apply_cache_env()` 必须在 torch 前调用（设 MODELSCOPE_CACHE/HF_HOME/TORCH_HOME）。
 - 转录在数据根 `transcripts`、日志在数据根 `logs`（开发默认 = 仓库根；退回 platformdirs 时为 user_data_dir/user_log_dir）；冻结版分别在安装目录 `data\transcripts`、`data\logs`。

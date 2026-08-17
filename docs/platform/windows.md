@@ -22,7 +22,7 @@
 
 ## 数据位置
 
-- 安装版：%APPDATA%\LiveTranslate（设置）、%LOCALAPPDATA%\LiveTranslate（模型/转录）、日志同前者 Logs
-- 便携版：全部在解压目录
-- 旧版（重写前）仓库根 models/ 会自动沿用，不强制搬迁
+- 安装版/便携版：全部在应用目录 `data\`（设置/模型/转录/日志/引擎/uv 缓存），不写用户目录
+- 开发版（源码运行）：默认仓库根（同规则）；`LIVETRANSLATE_PLATFORM_DIRS=1` 退回平台目录（`%LOCALAPPDATA%\LiveTranslate`）
+- 旧版（重写前）仓库根 models/ 仅开发态沿用（退回平台目录时优先，避免重下多 GB），冻结版不涉及
 
