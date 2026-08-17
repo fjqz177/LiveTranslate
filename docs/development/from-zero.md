@@ -24,16 +24,30 @@ cd LiveTranslate
 # 1) 装 uv（唯一的系统级前置，管理 Python 与依赖，不需要系统 Python）
 winget install astral-sh.uv
 
-# 2) 装开发依赖（按显卡二选一；国内网络加镜像前缀）
+# 2) 装 just（可选：只是命令的快捷糖，见下方等价命令表）
+winget install Casey.Just
+# winget 不可用时：从 GitHub releases 下载 just-x86_64-pc-windows-msvc.zip，
+# 解压把 just.exe 放进任意 PATH 目录（如 WinGet Links）
+
+# 3) 装开发依赖（按显卡二选一；国内网络加镜像前缀）
 just setup-cuda   # NVIDIA 显卡
 just setup-cpu    # 无 N 卡
 # 国内镜像： $env:UV_DEFAULT_INDEX="https://pypi.tuna.tsinghua.edu.cn/simple"; just setup-cuda
 
-# 3) 跑起来
+# 4) 跑起来
 just dev          # 等价 uv run livetranslate
 ```
 
-没有 just 也可以：`just setup-cuda` 的等价命令写在 README「开发版」一节。
+**没有 just 时的等价命令**（全部一样的效果，直接复制即可）：
+
+| just 命令 | 等价命令 |
+|---|---|
+| `just setup-cuda` | `uv sync --extra engine-funasr --extra engine-whisper` |
+| `just setup-cpu` | `uv sync --extra engine-funasr --extra engine-whisper --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match` |
+| `just dev` | `uv run livetranslate` |
+| `just test` | `uv run ruff check . ; uv run ruff format --check . ; uv run pytest tests/ ; uv run mypy src` |
+| `just installer` | `pwsh -File scripts/package_windows.ps1 -SetupOnly` |
+| `just package` | `pwsh -File scripts/package_windows.ps1` |
 
 ## 3. 日常开发：3 条命令
 

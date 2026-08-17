@@ -37,7 +37,7 @@ LiveTranslate 采集系统声音（扬声器回环）→ 语音识别（VAD + AS
 
 ### 开发版（二次开发）
 
-需要 [uv](https://docs.astral.sh/uv/)（管理 Python 与依赖，无需系统 Python）与 [just](https://just.systems/)（可选）：
+需要 [uv](https://docs.astral.sh/uv/)（管理 Python 与依赖，无需系统 Python）与 [just](https://just.systems/)（可选；`winget install Casey.Just` 安装，等价命令见 `docs/development/from-zero.md`）：
 
 ```bash
 just setup-cuda   # 我有 NVIDIA 显卡（torch 走 PyTorch 官方 cu126 源）
