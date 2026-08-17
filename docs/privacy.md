@@ -13,7 +13,7 @@
 | 转录 | `transcripts\` |
 | 日志 | `logs\` |
 
-白名单例外（仅这些会写到数据根之外）：开机自启登录项（Windows 注册表 HKCU Run / macOS LaunchAgents / Linux XDG autostart）、系统临时目录的瞬时文件（funasr-nano 临时 wav、`--smoke` 冒烟目录，即用即删）、你手动导出的字幕/设置/诊断 zip（自选位置）。
+白名单例外（仅这些会写到数据根之外）：开机自启登录项（Windows 注册表 HKCU Run / macOS LaunchAgents / Linux XDG autostart）、系统临时目录的瞬时文件（funasr-nano 临时 wav、`--smoke` 冒烟目录、Linux/macOS 单实例唤醒 socket，均即用即删）、你手动导出的字幕/设置/诊断 zip（自选位置）。
 
 ## 网络请求
 

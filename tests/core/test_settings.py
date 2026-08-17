@@ -111,8 +111,21 @@ class TestUserSettingsEntryPoints:
         settings_module.save_user_settings({"target_language": "ja"})
         assert json.loads(settings.read_text(encoding="utf-8"))["target_language"] == "ja"
 
-    def test_settings_paths_are_anchored_to_the_project_root(self):
-        # Bound at import: the unified dev layout keeps both files in the repo.
+    def test_settings_paths_are_anchored_to_the_project_root(self, monkeypatch):
+        """The unified dev layout keeps both files in the repo root.
+
+        Reloads under a clean environment so a polluted shell (exported
+        LIVETRANSLATE_PLATFORM_DIRS/PORTABLE vars) cannot skew the assertion.
+        """
+        import importlib
+
+        import livetranslate.core.paths as paths
+
+        monkeypatch.delenv("LIVETRANSLATE_PORTABLE_DIR", raising=False)
+        monkeypatch.delenv("LIVETRANSLATE_PORTABLE", raising=False)
+        monkeypatch.delenv("LIVETRANSLATE_PLATFORM_DIRS", raising=False)
+        importlib.reload(paths)
+        importlib.reload(settings_module)
         assert settings_module.SETTINGS_FILE == settings_module.PROJECT_ROOT / "settings.json"
         assert (
             settings_module.LEGACY_SETTINGS_FILE

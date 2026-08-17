@@ -194,7 +194,7 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 
 - **latest.json**（version/channel/notes/assets{win32, win32-portable, darwin-arm64, darwin-x86_64, linux-x86_64: url+sha256+size}/min_version），整份 JSON 的 **Ed25519 分离签名**（latest.json.sig）。
 - `core/updater.py` 流程：拉清单+签名 → 验签 → 结构校验（https/格式/min_version）→ semver 比对（stable 不推 beta；min_version 高于当前则要求手动安装）→ 流式下载 → sha256 → 应用。
-- 平台桥：Windows 安装版 = Inno `/VERYSILENT` 静默重装（接线待收尾）；Windows 便携版 = **sidecar 换血（本机实测通过）**；macOS = Sparkle 2（**运行时接入待办**，当前验签+手动）；Linux = AppImageUpdate（AppImage 已带 update info）。
+- 平台桥：Windows 安装版 = Inno `/VERYSILENT` 静默重装（接线待收尾）；Windows 便携版 = **sidecar 换血（本机实测通过）**；macOS = Sparkle 2（**运行时接入待办**，当前验签+手动）；Linux = AppImageUpdate（AppImage 已带 update info）。开发版永不自标便携通道（`about_tab` 仅冻结态追加 `-portable` tag；安装版/便携版通道区分待 C4 更新器回归）。
 - 密钥：公钥 `packaging/update_public.key`（随包/随仓库）；私钥 `packaging/.update_private.key`（本地，gitignored）或 CI Secret `UPDATE_ED25519_PRIVATE_KEY`（PEM）。工具：`uv run scripts/sign_release.py generate|sign|verify`。
 - 通道：stable + beta（`.../beta/latest.json`）。
 

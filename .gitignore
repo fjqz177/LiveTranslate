@@ -8,11 +8,15 @@ logs/
 transcripts/
 user_settings.json
 
-# Dev-mode unified data root: runtime data lives in the repo by default
-settings.json
-engines/
-single-instance.lock
-portable.ini
+# Dev-mode unified data root: runtime data lives in the repo by default.
+# Anchored to the repo root on purpose: a bare "engines/" would also match
+# src/livetranslate/asr/engines/ and silently ignore new engine sources.
+/settings.json
+/settings.tmp
+/engines/
+/single-instance.lock
+/portable.ini
+/.update-*
 
 # IDE
 .vscode/

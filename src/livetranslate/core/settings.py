@@ -72,7 +72,7 @@ def _migrate_platform_settings() -> dict[str, Any] | None:
 
 
 def _migrate_legacy_settings() -> dict[str, Any] | None:
-    """Copy a pre-rewrite user_settings.json into the platform config dir.
+    """Copy a pre-rewrite user_settings.json into the canonical settings file.
 
     One-way copy: the legacy file stays in place as a backup, and further
     edits land in the new location only.

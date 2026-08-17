@@ -144,10 +144,16 @@ class AboutTab(TabBase):
         self._check_btn.setText(t("checking_update"))
 
         def _run() -> None:
+            import sys
+
             from livetranslate.core.paths import is_portable
             from livetranslate.core.updater import platform_tag
 
-            tag = platform_tag() + ("-portable" if is_portable() else "")
+            # Only packaged builds may self-tag the portable channel: it drives
+            # the sidecar swap, which dev runs lack. (The install-vs-portable
+            # channel split itself is pending the C4 updater regression.)
+            portable = is_portable() and getattr(sys, "frozen", False)
+            tag = platform_tag() + ("-portable" if portable else "")
             result = fetch_and_check(
                 UPDATE_MANIFEST_URL, public_key, app_version(), channel, tag=tag
             )
