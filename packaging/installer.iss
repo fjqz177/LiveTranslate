@@ -99,11 +99,27 @@ end;
 
 // Runtime data lives in {app}\data (install-tree data root, SelfServe P0-A4);
 // the uninstaller keeps it unless the opt-in task is checked.
+//
+// WizardIsTaskSelected() cannot be called during uninstall (runtime error
+// "Cannot call WizardIsTaskSelected function during Uninstall" — the wizard
+// form no longer exists), so the task choice is persisted as a marker file
+// at post-install and read back by the uninstaller. The marker is refreshed
+// on every (re)install so silent updates honor the latest choice.
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then begin
+    ForceDirectories(ExpandConstant('{app}\data'));
+    if WizardIsTaskSelected('deletedata') then
+      SaveStringToFile(ExpandConstant('{app}\data\.delete-data-on-uninstall'), '1', False)
+    else
+      DeleteFile(ExpandConstant('{app}\data\.delete-data-on-uninstall'));
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then begin
-    if WizardIsTaskSelected('deletedata') then begin
+    if FileExists(ExpandConstant('{app}\data\.delete-data-on-uninstall')) then
       DelTree(ExpandConstant('{app}\data'), True, True, True);
-    end;
   end;
 end;
