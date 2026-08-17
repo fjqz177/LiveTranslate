@@ -87,12 +87,40 @@ def _torch_index(variant: str) -> str:
     return PYTORCH_INDEX.format(cu=variant)
 
 
-def _run_uv(argv: list[str]) -> subprocess.CompletedProcess[str]:
+def _managed_python(major_minor: str) -> Path | None:
+    """Concrete python.exe from uv's managed installs, if one exists.
+
+    uv resolves "--python 3.12" through its version-alias directory, which is
+    a symlink (mount point). Windows can mark that mount point untrusted and
+    return os error 448 to low-trust processes (unsigned app launched from
+    Explorer), measured on a user machine as "untrusted mount point". The
+    real install dirs carry the patch version in their name, so globbing
+    `cpython-3.12.*` selects them directly and never traverses the alias.
+    """
+    base = os.environ.get("UV_PYTHON_INSTALL_DIR")
+    if base:
+        root = Path(base)
+    elif os.name == "nt":
+        root = Path.home() / "AppData" / "Roaming" / "uv" / "python"
+    else:
+        root = Path.home() / ".local" / "share" / "uv" / "python"
+    if not root.is_dir():
+        return None
+    for entry in sorted(root.glob(f"cpython-{major_minor}.*"), reverse=True):
+        exe = entry / "python.exe" if os.name == "nt" else entry / "bin" / "python"
+        if exe.is_file():
+            return exe
+    return None
+
+
+def _run_uv(argv: list[str], *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     """Run uv with UTF-8 decoding: uv always emits UTF-8, while text=True
     decodes with the locale (GBK on Chinese Windows) — a decode crash in the
     reader thread then leaves stderr None and masks the real error (the
     "'NoneType' object has no attribute 'strip'" failure)."""
-    return subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace")
+    return subprocess.run(
+        argv, capture_output=True, encoding="utf-8", errors="replace", cwd=str(cwd) if cwd else None
+    )
 
 
 def _emit(cb: ProgressCb | None, message: str) -> None:
@@ -127,8 +155,19 @@ def install_variant(
     staging = er.begin_install(variant, app_version)
     _emit(progress_cb, f"creating venv: {variant}")
 
-    venv_cmd = [str(uv), "venv", str(staging / ".venv"), "--python", python_version]
-    proc = _run_uv(venv_cmd)
+    # Prefer a concrete managed interpreter: the version-alias junction can
+    # be marked untrusted (os error 448). Run uv from the staging dir so no
+    # relative entry in the requirements can resolve against a random CWD
+    # (Explorer launches children with CWD=C:\Windows\system32).
+    interpreter = _managed_python(python_version)
+    venv_cmd = [
+        str(uv),
+        "venv",
+        str(staging / ".venv"),
+        "--python",
+        str(interpreter) if interpreter else python_version,
+    ]
+    proc = _run_uv(venv_cmd, cwd=staging)
     if proc.returncode != 0:
         er.abort_install(variant)
         raise UvRunnerError(f"uv venv failed: {(proc.stderr or '').strip()[-400:]}")
@@ -159,7 +198,7 @@ def install_variant(
     ]
     _emit(progress_cb, f"installing {variant} (pypi: {pypi_url}, torch: {torch_url})")
 
-    proc = _run_uv(install_cmd)
+    proc = _run_uv(install_cmd, cwd=staging)
     if proc.returncode != 0:
         tail = (proc.stderr or "").strip()[-400:]
         er.abort_install(variant)
