@@ -98,6 +98,31 @@ def test_install_failure_rolls_back(monkeypatch):
     assert er.load_meta()["state"] == "idle"
 
 
+def test_fix_pyvenv_home_points_at_real_dir(tmp_path: Path):
+    """uv canonicalizes managed interpreters back to the version-alias
+    symlink; the rewrite must pin home to the concrete dir (alias junctions
+    can be marked untrusted mount points → os error 448)."""
+    venv = tmp_path / "venv"
+    venv.mkdir()
+    cfg = venv / "pyvenv.cfg"
+    cfg.write_text(
+        "home = C:\\alias\\cpython-3.12-windows-x86_64-none\n"
+        "implementation = CPython\n"
+        "uv = 0.12.5\n",
+        encoding="utf-8",
+    )
+    real = tmp_path / "real" / "cpython-3.12.13-windows-x86_64-none" / "python.exe"
+    real.parent.mkdir(parents=True)
+    real.write_text("", encoding="utf-8")
+
+    uv_runner._fix_pyvenv_home(venv, real)
+
+    content = cfg.read_text(encoding="utf-8")
+    assert f"home = {real.parent}" in content
+    assert "implementation = CPython" in content
+    assert "cpython-3.12-windows-x86_64-none" not in content
+
+
 def test_unknown_variant_rejected():
     with pytest.raises(uv_runner.UvRunnerError, match="unknown variant"):
         uv_runner.requirements_file("cu999")

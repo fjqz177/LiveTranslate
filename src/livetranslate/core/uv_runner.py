@@ -113,6 +113,28 @@ def _managed_python(major_minor: str) -> Path | None:
     return None
 
 
+def _fix_pyvenv_home(venv: Path, python_exe: Path) -> None:
+    """Rewrite pyvenv.cfg's home to the concrete interpreter dir.
+
+    uv canonicalizes a managed interpreter back to its version-alias
+    directory (measured: passing the real path still yields home=<alias>).
+    That alias is a symlink which Windows can mark as an untrusted mount
+    point; the venv redirector then fails to launch the base python for
+    low-trust process chains with os error 448. Point home at the real dir.
+    """
+    cfg = venv / "pyvenv.cfg"
+    if not cfg.exists():
+        return
+    home = str(python_exe.resolve().parent)
+    lines = cfg.read_text(encoding="utf-8").splitlines()
+    with cfg.open("w", encoding="utf-8") as fh:
+        for line in lines:
+            if line.startswith("home"):
+                fh.write(f"home = {home}\n")
+            else:
+                fh.write(line + "\n")
+
+
 def _run_uv(argv: list[str], *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     """Run uv with UTF-8 decoding: uv always emits UTF-8, while text=True
     decodes with the locale (GBK on Chinese Windows) — a decode crash in the
@@ -160,6 +182,7 @@ def install_variant(
     # relative entry in the requirements can resolve against a random CWD
     # (Explorer launches children with CWD=C:\Windows\system32).
     interpreter = _managed_python(python_version)
+    log.info("managed interpreter: %s", interpreter)
     venv_cmd = [
         str(uv),
         "venv",
@@ -171,6 +194,9 @@ def install_variant(
     if proc.returncode != 0:
         er.abort_install(variant)
         raise UvRunnerError(f"uv venv failed: {(proc.stderr or '').strip()[-400:]}")
+
+    if interpreter:
+        _fix_pyvenv_home(staging / ".venv", interpreter)
 
     python = venv_python(staging)
     if not python.exists():
