@@ -976,10 +976,3 @@ def main():
             sys.exit(1)
         log.info("Smoke OK: startup path clean")
     sys.exit(exit_code)
-
-
-if __name__ == "__main__":
-    import multiprocessing as _multiprocessing
-
-    _multiprocessing.freeze_support()
-    main()

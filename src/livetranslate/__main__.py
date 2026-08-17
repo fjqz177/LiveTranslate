@@ -20,6 +20,18 @@ if "--smoke" in sys.argv:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     os.environ["LIVETRANSLATE_PORTABLE_DIR"] = tempfile.mkdtemp(prefix="livetranslate-smoke-")
 
+# Frozen worker bootstrap (PyInstaller + multiprocessing spawn): the ASR
+# worker child re-executes this entry point with "--multiprocessing-fork"
+# args. freeze_support() diverts it into multiprocessing.spawn.spawn_main()
+# BEFORE any application code runs. Without it the child re-runs the whole
+# app — the single-instance gate wakes the primary and the child exits 0,
+# which the client surfaces as a bare ASRWorkerExited instead of the real
+# engine error (spawn bootstrap also dead-locks without an import guard).
+if sys.platform == "win32":
+    import multiprocessing
+
+    multiprocessing.freeze_support()
+
 from livetranslate.modeling.manager import apply_cache_env
 
 # Set cache env BEFORE importing torch so TORCH_HOME is respected.
