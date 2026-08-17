@@ -32,6 +32,23 @@ if (-not $Version) {
 }
 Write-Host "== LiveTranslate packaging v$Version ==" -ForegroundColor Cyan
 
+function Get-RemoteFile {
+    # Try URLs in order until one yields a file of at least $MinBytes (flaky
+    # networks truncate downloads); cleans up failed attempts.
+    param([string[]]$Urls, [string]$OutFile, [long]$MinBytes)
+    foreach ($u in $Urls) {
+        try {
+            Write-Host "  fetching $u" -ForegroundColor Yellow
+            Invoke-WebRequest -Uri $u -OutFile $OutFile -TimeoutSec 300 -ErrorAction Stop
+            if ((Test-Path $OutFile) -and (Get-Item $OutFile).Length -ge $MinBytes) { return $true }
+        } catch {
+            # fall through to the next URL
+        }
+        Remove-Item $OutFile -Force -ErrorAction SilentlyContinue
+    }
+    return $false
+}
+
 # --- 1. dev tools -----------------------------------------------------------
 Write-Host "[1/9] uv sync (dev group)" -ForegroundColor Cyan
 uv sync --locked --group dev
@@ -142,21 +159,27 @@ if (-not $isccExe) {
 }
 if (-not $isccExe) {
     Write-Host "  ISCC not found — installing Inno Setup 6..." -ForegroundColor Yellow
-    # Prefer winget (Windows 10/11, resilient download); fall back to the
-    # official silent installer into .tools\ (size-checked: jrsoftware.org
-    # can return a truncated file on flaky networks).
+    # Prefer winget (Windows 10/11); fall back to a direct silent install
+    # (per-user, no admin) with multi-source download: jrsoftware.org direct
+    # links return truncated files on flaky networks (measured: 10KB), so
+    # the GitHub release via gh-proxy goes first.
     $winget = Get-Command winget -ErrorAction SilentlyContinue
+    $installed = $false
     if ($winget) {
         winget install --id JRSoftware.InnoSetup -e --silent --accept-package-agreements --accept-source-agreements
-        if ($LASTEXITCODE -ne 0) { throw "winget install JRSoftware.InnoSetup failed" }
-    } else {
+        if ($LASTEXITCODE -eq 0) { $installed = $true }
+        else { Write-Host "  winget failed — falling back to direct install" -ForegroundColor Yellow }
+    }
+    if (-not $installed) {
         $null = New-Item -ItemType Directory -Force "$Root\.tools"
         $setup = "$Root\.tools\innosetup-installer.exe"
-        Invoke-WebRequest -Uri "https://jrsoftware.org/download.php/is.exe" -OutFile $setup
-        if ((Get-Item $setup).Length -lt 1MB) {
-            throw "Inno Setup download corrupt ($((Get-Item $setup).Length) bytes) — install manually: winget install JRSoftware.InnoSetup"
-        }
-        Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$Root\.tools\innosetup" -Wait
+        $ok = Get-RemoteFile -Urls @(
+            "https://gh-proxy.com/https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe",
+            "https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe",
+            "https://jrsoftware.org/download.php/is.exe"
+        ) -OutFile $setup -MinBytes 1MB
+        if (-not $ok) { throw "Inno Setup download failed from all sources — install manually: winget install JRSoftware.InnoSetup" }
+        Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/DIR=$Root\.tools\innosetup" -Wait
     }
     # Re-scan after install (winget lands in Program Files, the direct
     # installer in .tools\).
@@ -170,6 +193,18 @@ if (-not $isccExe) {
     if (-not $isccExe) { throw "Inno Setup install failed. Install it manually: winget install JRSoftware.InnoSetup" }
 }
 Write-Host "  using $isccExe"
+
+# The per-user Inno install omits the unofficial ChineseSimplified.isl, but
+# installer.iss declares it — fetch it when missing (multi-source, size-checked).
+$islPath = Join-Path (Split-Path $isccExe) "Languages\ChineseSimplified.isl"
+if (-not (Test-Path $islPath)) {
+    Write-Host "  fetching Languages\ChineseSimplified.isl..." -ForegroundColor Yellow
+    $ok = Get-RemoteFile -Urls @(
+        "https://gh-proxy.com/https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_3/Files/Languages/Unofficial/ChineseSimplified.isl",
+        "https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_3/Files/Languages/Unofficial/ChineseSimplified.isl"
+    ) -OutFile $islPath -MinBytes 10KB
+    if (-not $ok) { throw "ChineseSimplified.isl download failed — fetch it manually or drop the chinesesimplified language from installer.iss" }
+}
 
 # --- 6b. Inno installer ------------------------------------------------------
 Write-Host "[6b/9] compile setup.exe" -ForegroundColor Cyan

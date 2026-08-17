@@ -34,6 +34,25 @@ uv sync --extra engine-funasr --extra engine-whisper ^
 uv run livetranslate
 ```
 
+### 2.1 在全新机器（无开发环境）上打包
+
+除了上面的 uv + `uv sync`，**什么都不用装**——打包脚本会自动搞定其余依赖：
+
+| 依赖 | 脚本怎么处理 |
+|---|---|
+| 引擎解释器 CPython 3.12 | `uv sync` 自动下载到 `%APPDATA%\uv\python`，打包第 4b 步复制进产物 `tools\python` |
+| 产物内嵌 uv.exe | 优先复制本机 uv（就在 PATH 里）；无则 pinned 下载（多源回退） |
+| Inno Setup 编译器 | 自动装（winget 优先 → 直装 `.tools\`，多源下载 + 大小校验） |
+| Inno 中文语言文件 | 缺失时自动拉取（issrc 多源回退） |
+| PowerShell | 用系统自带的 Windows PowerShell 5.1 即可（本机实测全链通过），无需装 PowerShell 7 |
+| C++ 编译器 | **不需要**（全部依赖都是预编译 wheel，PyInstaller 不编译 C） |
+
+打包命令照旧：`uv run livetranslate-package -SetupOnly`（或全套不加开关）。
+
+国内网络额外提示：uv 下载托管 Python 走 GitHub，慢时可设
+`$env:UV_PYTHON_INSTALL_MIRROR`（uv 官方支持 `--mirror`，如公司/高校镜像）；
+脚本内 GitHub 直连均已带 gh-proxy 回退。
+
 ## 3. 日常开发：2 条 uv 命令
 
 ```powershell
