@@ -38,6 +38,11 @@ test:
 package:
     pwsh -File scripts/package_windows.ps1
 
+# Minimal Windows installer only (setup.exe): sync + onedir + tools\uv.exe +
+# iscc. Skips sidecar/portable/smoke/preload — engines install on demand.
+installer:
+    pwsh -File scripts/package_windows.ps1 -SetupOnly
+
 smoke:
     uv run pyinstaller packaging/livetranslate.spec --noconfirm
     dist/LiveTranslate/LiveTranslate.exe --smoke

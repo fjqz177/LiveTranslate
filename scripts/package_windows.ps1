@@ -7,17 +7,20 @@
 #   4. bundle tools\uv.exe      9. artifact list + sha256
 #   5. preload engine variants
 #
-# Usage:  pwsh -File scripts/package_windows.ps1 [-Version 0.1.0] [-SkipSmoke] [-SkipPreload]
+# Usage:  pwsh -File scripts/package_windows.ps1 [-Version 0.1.0] [-SkipSmoke] [-SkipPreload] [-SetupOnly]
 # The same script runs in CI (release.yml) — no divergence between local and CI.
 #
 # -SkipPreload skips the multi-GB preload venvs (cpu/cu126) and compiles the
 # installer without the offline engine components (fast dev iteration; the
 # installer then relies on the app's runtime engine install instead).
+# -SetupOnly builds ONLY the installer: sync → main spec → uv.exe → iscc
+# (implies -SkipPreload, skips sidecar/portable zip/smoke).
 
 param(
     [string]$Version = "",
     [switch]$SkipSmoke,
-    [switch]$SkipPreload
+    [switch]$SkipPreload,
+    [switch]$SetupOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -39,17 +42,21 @@ Write-Host "[2/9] build main app onedir" -ForegroundColor Cyan
 uv run pyinstaller packaging/livetranslate.spec --noconfirm
 if ($LASTEXITCODE -ne 0) { throw "main spec failed" }
 
-Write-Host "[3/9] build update sidecar" -ForegroundColor Cyan
-uv run pyinstaller packaging/sidecar.spec --noconfirm
-if ($LASTEXITCODE -ne 0) { throw "sidecar spec failed" }
+if (-not $SetupOnly) {
+    Write-Host "[3/9] build update sidecar" -ForegroundColor Cyan
+    uv run pyinstaller packaging/sidecar.spec --noconfirm
+    if ($LASTEXITCODE -ne 0) { throw "sidecar spec failed" }
 
-# build_portable.py expects the onefile sidecar at dist/update_sidecar.exe;
-# older PyInstaller layouts may nest it — normalize before proceeding.
-if (-not (Test-Path "dist/update_sidecar.exe")) {
-    $nested = Get-ChildItem "dist" -Recurse -Filter "update_sidecar.exe" -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    if ($nested) { Copy-Item $nested.FullName "dist/update_sidecar.exe" }
-    else { throw "update_sidecar.exe not found under dist/" }
+    # build_portable.py expects the onefile sidecar at dist/update_sidecar.exe;
+    # older PyInstaller layouts may nest it — normalize before proceeding.
+    if (-not (Test-Path "dist/update_sidecar.exe")) {
+        $nested = Get-ChildItem "dist" -Recurse -Filter "update_sidecar.exe" -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($nested) { Copy-Item $nested.FullName "dist/update_sidecar.exe" }
+        else { throw "update_sidecar.exe not found under dist/" }
+    }
+} else {
+    Write-Host "[3/9] sidecar skipped (-SetupOnly)" -ForegroundColor Yellow
 }
 
 # --- 4. bundled uv (engine runtime installer, SelfServe P1-B2) --------------
@@ -86,7 +93,7 @@ if (-not (Test-Path $uvExe)) {
 # --- 5. preload engine variants (offline installer components, P2-C1) -------
 # Regenerate the pinned variant requirements (fast; reuses uv.lock), then
 # build the cpu/cu126 venvs under dist/preload for installer.iss Components.
-if (-not $SkipPreload) {
+if (-not $SkipPreload -and -not $SetupOnly) {
     Write-Host "[5/9] preload engine variants (cpu, cu126)" -ForegroundColor Cyan
     uv run python scripts/build_runtime_variants.py
     if ($LASTEXITCODE -ne 0) { throw "build_runtime_variants failed" }
@@ -100,17 +107,22 @@ if (-not $SkipPreload) {
 
 # --- 6. Inno Setup compiler -------------------------------------------------
 Write-Host "[6/9] locate Inno Setup (ISCC)" -ForegroundColor Cyan
-$iscc = Get-Command iscc -ErrorAction SilentlyContinue
-if (-not $iscc) {
+# Keep one canonical string path: Get-Command yields ApplicationInfo(.Source)
+# while the candidate scan yields plain strings/FileInfo — mixing them broke
+# .Source access (empty on FileInfo).
+$isccExe = $null
+$cmd = Get-Command iscc -ErrorAction SilentlyContinue
+if ($cmd) { $isccExe = $cmd.Source }
+if (-not $isccExe) {
     $candidates = @(
         "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe",
         "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
         "$Root\.tools\innosetup\ISCC.exe"
     )
-    $isccPath = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ($isccPath) { $iscc = Get-Item $isccPath }
+    $isccExe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
-if (-not $iscc) {
+if (-not $isccExe) {
     Write-Host "  ISCC not found — installing Inno Setup 6..." -ForegroundColor Yellow
     # Prefer winget (Windows 10/11, resilient download); fall back to the
     # official silent installer into .tools\ (size-checked: jrsoftware.org
@@ -136,24 +148,27 @@ if (-not $iscc) {
         "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
         "$Root\.tools\innosetup\ISCC.exe"
     )
-    $isccPath = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ($isccPath) { $iscc = Get-Item $isccPath }
-    if (-not $iscc) { throw "Inno Setup install failed. Install it manually: winget install JRSoftware.InnoSetup" }
+    $isccExe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $isccExe) { throw "Inno Setup install failed. Install it manually: winget install JRSoftware.InnoSetup" }
 }
-Write-Host "  using $($iscc.Source)"
+Write-Host "  using $isccExe"
 
 # --- 6b. Inno installer ------------------------------------------------------
 Write-Host "[6b/9] compile setup.exe" -ForegroundColor Cyan
-& $iscc.Source $isccDefines.Split(" ") "packaging/installer.iss"
+& $isccExe $isccDefines.Split(" ") "packaging/installer.iss"
 if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
 
 # --- 7. portable zip ---------------------------------------------------------
-Write-Host "[7/9] assemble portable zip" -ForegroundColor Cyan
-uv run python scripts/build_portable.py --version $Version
-if ($LASTEXITCODE -ne 0) { throw "build_portable failed" }
+if (-not $SetupOnly) {
+    Write-Host "[7/9] assemble portable zip" -ForegroundColor Cyan
+    uv run python scripts/build_portable.py --version $Version
+    if ($LASTEXITCODE -ne 0) { throw "build_portable failed" }
+} else {
+    Write-Host "[7/9] portable zip skipped (-SetupOnly)" -ForegroundColor Yellow
+}
 
 # --- 8. frozen smoke ---------------------------------------------------------
-if (-not $SkipSmoke) {
+if (-not $SkipSmoke -and -not $SetupOnly) {
     Write-Host "[8/9] frozen smoke (offscreen, auto-quit)" -ForegroundColor Cyan
     & "dist\LiveTranslate\LiveTranslate.exe" --smoke
     if ($LASTEXITCODE -ne 0) { throw "--smoke failed (exit $LASTEXITCODE)" }
