@@ -49,6 +49,19 @@ function Get-RemoteFile {
     return $false
 }
 
+# The clean-build sync (step 1) prunes engine extras from the DEV venv.
+# Remember whether they were installed so they can be restored afterwards —
+# packaging must not break the developer's working environment (measured
+# footgun: funasr/faster_whisper missing after every package run).
+$script:HadEngines = (Test-Path ".venv\Lib\site-packages\funasr")
+trap {
+    if ($script:HadEngines -and -not (Test-Path ".venv\Lib\site-packages\funasr")) {
+        Write-Host "packaging failed — restoring engine extras..." -ForegroundColor Yellow
+        uv sync --extra engine-funasr --extra engine-whisper | Out-Null
+    }
+    break
+}
+
 # --- 1. dev tools -----------------------------------------------------------
 Write-Host "[1/9] uv sync (dev group)" -ForegroundColor Cyan
 uv sync --locked --group dev
@@ -239,3 +252,10 @@ Get-ChildItem "dist" -File |
         Set-Content -Path "$($_.FullName).sha256" -Value "$hash" -NoNewline -Encoding ascii
     }
 Write-Host "== done ==" -ForegroundColor Green
+
+# Restore the developer's engine extras pruned by the clean-build sync.
+if ($script:HadEngines -and -not (Test-Path ".venv\Lib\site-packages\funasr")) {
+    Write-Host "[post] restoring engine extras (dev venv)..." -ForegroundColor Cyan
+    uv sync --extra engine-funasr --extra engine-whisper
+    if ($LASTEXITCODE -ne 0) { Write-Host "  restore failed — run: uv sync --extra engine-funasr --extra engine-whisper" -ForegroundColor Yellow }
+}

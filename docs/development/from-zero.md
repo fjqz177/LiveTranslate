@@ -67,8 +67,9 @@ uv run livetranslate-package -SetupOnly   # 只要 setup.exe（约 2 分钟）�
 uv run livetranslate-package              # 全套（+ sidecar + 便携 zip + preload 离线引擎，后两者下载数 GB）
 ```
 
-**打包后想继续开发**：重跑一次第 2 步的 `uv sync --extra ...`（打包第 1 步会把 `.venv` 剪成基础依赖，
-引擎 extras 被移除——这是为了保证产物干净，不是坏了）。
+**打包与开发环境互不干扰**：打包第 1 步会把 `.venv` 剪成基础依赖（保证产物干净），
+结束后**自动恢复**引擎 extras（脚本 `[post] restoring engine extras`，失败中断时也会恢复）；
+若你手动中断了脚本，重跑一次第 2 步的 `uv sync --extra ...` 即可。
 
 产物含义（都在 `dist\`；体积基线 2026-08-18 实测）：
 
