@@ -56,6 +56,8 @@ uv run livetranslate
 
 基础依赖刻意不含 torch：VAD 与 SenseVoice-ONNX 引擎走 onnxruntime（前端 fbank 为纯 numpy 实现），引擎后端由 extras 分组管理、运行时按需拉取。
 
+> 开发-打包全流程的**一张卡**速查（clone 之后做什么、打包命令、测试命令、最容易懵的问题）：见 `docs/development/from-zero.md`。
+
 ## 快速上手（5 分钟）
 
 1. 首次启动走**向导**：界面语言 → 识别语言（默认自动检测）→ 翻译目标语言 → 选择翻译服务模板并填入 API 信息（可「稍后配置」）→ 自动下载模型
