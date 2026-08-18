@@ -257,6 +257,12 @@ tray_menu_model: "翻译模型"
 tray_menu_target_lang: "目标语言"
 tray_menu_asr_lang: "语言提示"
 tray_more_langs: "更多..."
+tray_status_format: "● {state} · {engine} · {model} · {src} → {tgt}"
+tray_state_running: "运行中"
+tray_state_paused: "已暂停"
+tray_clear_subtitles: "清空字幕"
+quit_confirm_title: "退出 LiveTranslate"
+quit_confirm_msg: "确定要退出吗？正在进行的翻译将被停止。"
 
 # 悬浮窗模式
 mode_full: "完整"

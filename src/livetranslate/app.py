@@ -981,7 +981,7 @@ def main():
     if not _SMOKE:
         QTimer.singleShot(500, shell.on_start)
 
-    signal.signal(signal.SIGINT, lambda *_: shell.on_quit())
+    signal.signal(signal.SIGINT, lambda *_: shell.on_quit(confirm=False))
     timer = QTimer()
     timer.timeout.connect(lambda: None)
     timer.start(200)
@@ -989,7 +989,7 @@ def main():
     # L4 packaging smoke (CI): full startup path proven, then clean exit.
     if _SMOKE:
         log.info("Smoke mode: auto-quit in 10s")
-        QTimer.singleShot(10000, shell.on_quit)
+        QTimer.singleShot(10000, lambda: shell.on_quit(confirm=False))
 
     exit_code = app.exec()
     # Detach the Qt log handler before teardown: emitting into a destroyed

@@ -258,6 +258,12 @@ tray_menu_model: "Model"
 tray_menu_target_lang: "Target Language"
 tray_menu_asr_lang: "Language Hint"
 tray_more_langs: "More..."
+tray_status_format: "● {state} · {engine} · {model} · {src} → {tgt}"
+tray_state_running: "Running"
+tray_state_paused: "Paused"
+tray_clear_subtitles: "Clear Subtitles"
+quit_confirm_title: "Quit LiveTranslate"
+quit_confirm_msg: "Quit LiveTranslate? The running translation will be stopped."
 
 # Overlay modes
 mode_full: "Full"

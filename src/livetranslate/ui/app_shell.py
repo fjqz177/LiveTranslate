@@ -6,13 +6,15 @@ interactive wiring to build_tray_shell().
 """
 
 import logging
+import sys
 import types
 
 from PyQt6.QtCore import QTimer
-from PyQt6.QtGui import QAction, QActionGroup
+from PyQt6.QtGui import QAction, QActionGroup, QCursor
 from PyQt6.QtWidgets import (
     QApplication,
     QMenu,
+    QMessageBox,
     QSystemTrayIcon,
 )
 
@@ -40,8 +42,17 @@ def build_tray_shell(
     """
     menu = QMenu()
 
+    # --- Status line (read-only, refreshed on every menu open) ---
+    # Every QAction is parented to its menu: PyQt garbage-collects
+    # parent-less QActions once the shell's local references go away,
+    # which silently removed menu entries at runtime.
+    status_action = QAction("", menu)
+    status_action.setEnabled(False)
+    menu.addAction(status_action)
+    menu.addSeparator()
+
     # --- Pause / Resume toggle ---
-    pause_action = QAction(t("tray_pause"))
+    pause_action = QAction(t("tray_pause"), menu)
     _is_running = [True]  # mutable for closure
 
     def on_start():
@@ -76,10 +87,15 @@ def build_tray_shell(
 
     pause_action.triggered.connect(on_toggle_pause)
     menu.addAction(pause_action)
+
+    # --- Clear subtitles ---
+    clear_action = QAction(t("tray_clear_subtitles"), menu)
+    clear_action.triggered.connect(lambda _checked: overlay.clear())
+    menu.addAction(clear_action)
     menu.addSeparator()
 
     # --- Show/hide overlay ---
-    overlay_toggle_action = QAction(t("tray_hide_overlay"))
+    overlay_toggle_action = QAction(t("tray_hide_overlay"), menu)
 
     _hide_notified = [False]
 
@@ -120,7 +136,8 @@ def build_tray_shell(
 
     overlay.position_changed.connect(_save_overlay_pos)
 
-    subwin_toggle_action = QAction(t("subwin_show"), checkable=True)
+    subwin_toggle_action = QAction(t("subwin_show"), menu)
+    subwin_toggle_action.setCheckable(True)
 
     def _save_subwin_state():
         sm = dict(panel.get_settings().get("subtitle_mode") or {})
@@ -170,7 +187,8 @@ def build_tray_shell(
     menu.addAction(subwin_toggle_action)
 
     # Quick toggle for subtitle-window click-through (mirrors the settings checkbox).
-    subwin_ct_action = QAction(t("subwin_click_through_tray"), checkable=True)
+    subwin_ct_action = QAction(t("subwin_click_through_tray"), menu)
+    subwin_ct_action.setCheckable(True)
     _subwin_init = panel.get_settings().get("subtitle_mode") or {}
     subwin_ct_action.setChecked(bool(_subwin_init.get("click_through", False)))
 
@@ -210,8 +228,8 @@ def build_tray_shell(
     menu.addSeparator()
 
     # --- Show log / panel ---
-    log_action = QAction(t("tray_show_log"))
-    panel_action = QAction(t("tray_show_panel"))
+    log_action = QAction(t("tray_show_log"), menu)
+    panel_action = QAction(t("tray_show_panel"), menu)
 
     def on_toggle_log():
         if log_window.isVisible():
@@ -233,25 +251,23 @@ def build_tray_shell(
         dlg = DiagnosticsDialog(live_trans)
         dlg.exec()
 
-    diag_action = QAction(t("tray_diagnostics"))
+    diag_action = QAction(t("tray_diagnostics"), menu)
     diag_action.triggered.connect(on_open_diagnostics)
 
     log_action.triggered.connect(on_toggle_log)
     panel_action.triggered.connect(on_toggle_panel)
-    menu.addAction(panel_action)
-    menu.addAction(log_action)
-    menu.addAction(diag_action)
-    menu.addSeparator()
 
     # --- Overlay submenu (click-through, topmost, auto-scroll, taskbar) ---
-    overlay_menu = QMenu(t("tray_menu_overlay"))
+    overlay_menu = QMenu(t("tray_menu_overlay"), menu)
 
-    ct_action = QAction(t("click_through"), checkable=True)
-    topmost_action = QAction(t("top_most"), checkable=True)
+    ct_action = QAction(t("click_through"), overlay_menu)
+    topmost_action = QAction(t("top_most"), overlay_menu)
+    autoscroll_action = QAction(t("auto_scroll"), overlay_menu)
+    taskbar_action = QAction(t("taskbar"), overlay_menu)
+    for _a in (ct_action, topmost_action, autoscroll_action, taskbar_action):
+        _a.setCheckable(True)
     topmost_action.setChecked(True)
-    autoscroll_action = QAction(t("auto_scroll"), checkable=True)
     autoscroll_action.setChecked(True)
-    taskbar_action = QAction(t("taskbar"), checkable=True)
 
     # Tray → overlay sync
     ct_action.toggled.connect(overlay.set_click_through_checked)
@@ -269,10 +285,9 @@ def build_tray_shell(
     overlay_menu.addAction(topmost_action)
     overlay_menu.addAction(autoscroll_action)
     overlay_menu.addAction(taskbar_action)
-    menu.addMenu(overlay_menu)
 
     # --- Model submenu ---
-    model_menu = QMenu(t("tray_menu_model"))
+    model_menu = QMenu(t("tray_menu_model"), menu)
     model_action_group = QActionGroup(model_menu)
     model_action_group.setExclusive(True)
 
@@ -285,7 +300,8 @@ def build_tray_shell(
         active = settings.get("active_model", 0)
         for i, m in enumerate(models):
             name = m.get("name", m.get("model", "?"))
-            action = QAction(name, checkable=True)
+            action = QAction(name, model_menu)
+            action.setCheckable(True)
             if i == active:
                 action.setChecked(True)
             model_action_group.addAction(action)
@@ -312,22 +328,21 @@ def build_tray_shell(
     menu.addMenu(model_menu)
 
     # --- Target language submenu ---
-    lang_menu = QMenu(t("tray_menu_target_lang"))
+    lang_menu = QMenu(t("tray_menu_target_lang"), menu)
     lang_action_group = QActionGroup(lang_menu)
     lang_action_group.setExclusive(True)
     _lang_actions = {}
-    lang_more_menu = QMenu(t("tray_more_langs"))
+    lang_more_menu = QMenu(t("tray_more_langs"), lang_menu)
 
     for code, native in LANGUAGES:
         if code == "auto":
             continue
-        action = QAction(f"{code} - {native}", checkable=True)
+        owner = lang_menu if code in COMMON_LANG_CODES else lang_more_menu
+        action = QAction(f"{code} - {native}", owner)
+        action.setCheckable(True)
         lang_action_group.addAction(action)
         action.triggered.connect(lambda checked, lc=code: _on_tray_lang_switch(lc))
-        if code in COMMON_LANG_CODES:
-            lang_menu.addAction(action)
-        else:
-            lang_more_menu.addAction(action)
+        owner.addAction(action)
         _lang_actions[code] = action
 
     lang_menu.addMenu(lang_more_menu)
@@ -351,21 +366,20 @@ def build_tray_shell(
     menu.addMenu(lang_menu)
 
     # --- ASR language hint submenu ---
-    asr_lang_menu = QMenu(t("tray_menu_asr_lang"))
+    asr_lang_menu = QMenu(t("tray_menu_asr_lang"), menu)
     asr_lang_action_group = QActionGroup(asr_lang_menu)
     asr_lang_action_group.setExclusive(True)
     _asr_lang_actions = {}
-    asr_more_menu = QMenu(t("tray_more_langs"))
+    asr_more_menu = QMenu(t("tray_more_langs"), asr_lang_menu)
 
     for code, native in LANGUAGES:
         label = t("asr_lang_auto") if code == "auto" else native
-        action = QAction(f"{code} - {label}", checkable=True)
+        owner = asr_lang_menu if code in COMMON_LANG_CODES else asr_more_menu
+        action = QAction(f"{code} - {label}", owner)
+        action.setCheckable(True)
         asr_lang_action_group.addAction(action)
         action.triggered.connect(lambda checked, c=code: _on_tray_asr_lang(c))
-        if code in COMMON_LANG_CODES:
-            asr_lang_menu.addAction(action)
-        else:
-            asr_more_menu.addAction(action)
+        owner.addAction(action)
         _asr_lang_actions[code] = action
 
     asr_lang_menu.addMenu(asr_more_menu)
@@ -381,11 +395,21 @@ def build_tray_shell(
     menu.addMenu(asr_lang_menu)
     menu.addSeparator()
 
+    # --- Overlay modes (mirrors the overlay header checkboxes) ---
+    menu.addMenu(overlay_menu)
+    menu.addSeparator()
+
+    # --- Tools ---
+    menu.addAction(panel_action)
+    menu.addAction(log_action)
+    menu.addAction(diag_action)
+    menu.addSeparator()
+
     # --- Export submenu ---
-    export_menu = QMenu(t("export_menu"))
-    export_orig_action = QAction(t("export_original"))
-    export_trans_action = QAction(t("export_translation"))
-    export_all_action = QAction(t("export_all"))
+    export_menu = QMenu(t("export_menu"), menu)
+    export_orig_action = QAction(t("export_original"), export_menu)
+    export_trans_action = QAction(t("export_translation"), export_menu)
+    export_all_action = QAction(t("export_all"), export_menu)
     export_orig_action.triggered.connect(lambda: overlay.export_messages("original", parent=panel))
     export_trans_action.triggered.connect(
         lambda: overlay.export_messages("translation", parent=panel)
@@ -397,8 +421,25 @@ def build_tray_shell(
     menu.addMenu(export_menu)
     menu.addSeparator()
 
+    # --- Status line + tray tooltip, refreshed on every menu open ---
+    def _refresh_status():
+        settings = panel.get_settings()
+        model = panel.get_active_model()
+        model_name = (model or {}).get("name") or "?"
+        engine = getattr(getattr(live_trans, "_asr_ctl", None), "type", "?") or "?"
+        src = settings.get("asr_language", "auto")
+        tgt = settings.get("target_language", "zh")
+        state = t("tray_state_running") if _is_running[0] else t("tray_state_paused")
+        text = t("tray_status_format").format(
+            state=state, engine=engine, model=model_name, src=src, tgt=tgt
+        )
+        status_action.setText(text)
+        tray.setToolTip(f"LiveTranslate — {text}")
+
+    menu.aboutToShow.connect(_refresh_status)
+
     # --- Quit + hotkeys ---
-    quit_action = QAction(t("quit"))
+    quit_action = QAction(t("quit"), menu)
 
     hotkeys = HotkeyManager()
     _active_hotkeys = [dict(DEFAULT_HOTKEYS)]
@@ -449,7 +490,19 @@ def build_tray_shell(
         500, lambda: _apply_hotkeys(panel.get_settings().get("hotkeys") or dict(DEFAULT_HOTKEYS))
     )
 
-    def on_quit():
+    def on_quit(confirm: bool = True):
+        """Quit the app; programmatic exits (smoke, SIGINT) skip the
+        confirmation dialog."""
+        if confirm:
+            ret = QMessageBox.question(
+                panel,
+                t("quit_confirm_title"),
+                t("quit_confirm_msg"),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if ret != QMessageBox.StandardButton.Yes:
+                return
         hotkeys.stop()
         live_trans.stop()
         app.quit()
@@ -461,6 +514,9 @@ def build_tray_shell(
     overlay.settings_requested.connect(on_toggle_panel)
     # §3.5.6: the error banner routes straight to the diagnostics cards.
     overlay.error_banner_clicked.connect(on_open_diagnostics)
+    # Translation/engine errors flip the tray icon to the error variant;
+    # start/pause/resume restore run/pause below.
+    overlay.error_banner_signal.connect(lambda _msg: tray.setIcon(create_app_icon("error")))
     overlay.target_language_changed.connect(live_trans.on_target_language_changed)
 
     def _on_overlay_source_lang(code):
@@ -480,7 +536,31 @@ def build_tray_shell(
     overlay.hide_requested.connect(on_toggle_overlay)
     overlay.quit_requested.connect(on_quit)
 
-    tray.setContextMenu(menu)
+    def _show_overlay():
+        """Left-click on the tray: bring up the main overlay window."""
+        if not overlay.isVisible():
+            overlay.show()
+            overlay_toggle_action.setText(t("tray_hide_overlay"))
+        overlay.raise_()
+
+    def _on_tray_activated(reason):
+        if reason == QSystemTrayIcon.ActivationReason.Context:
+            menu.popup(QCursor.pos())
+        elif reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
+            _show_overlay()
+
+    if sys.platform == "darwin":
+        # macOS: the native status-bar menu is the platform convention and
+        # follows the system appearance; Qt cannot theme it either way.
+        tray.setContextMenu(menu)
+    else:
+        # Windows/Linux: pop the QSS-themed QMenu ourselves — the native
+        # tray menu can never match the app theme. Left click opens the
+        # overlay, right click opens the menu.
+        tray.activated.connect(_on_tray_activated)
 
     # -- empty-state guide (plan §3.5.6): periodic re-evaluation --
     _idle_shown = [False]
@@ -530,4 +610,4 @@ def build_tray_shell(
 
     live_trans.set_memory_warning_callback(_on_memory_warning)
 
-    return types.SimpleNamespace(on_start=on_start, on_quit=on_quit)
+    return types.SimpleNamespace(on_start=on_start, on_quit=on_quit, menu=menu)
