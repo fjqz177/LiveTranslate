@@ -13,8 +13,10 @@ from livetranslate.asr.protocol import ASREngineBase, TranscriptionResult
 
 log = logging.getLogger("LiveTranslate.FunASR-Nano")
 
-# Add bundled code to path so model.py can resolve its imports (ctc, tools.utils)
-_NANO_DIR = os.path.join(os.path.dirname(__file__), "vendor", "funasr_nano")
+# Add bundled code to path so model.py can resolve its imports (ctc, tools.utils).
+# The vendored package is a sibling of engines/ (asr/vendor/funasr_nano), not a
+# subdirectory of engines/.
+_NANO_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "vendor", "funasr_nano"))
 
 
 class FunASRNanoEngine(ASREngineBase):

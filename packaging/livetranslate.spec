@@ -45,6 +45,17 @@ binaries += collect_dynamic_libs("onnxruntime")
 # pysbd bundles per-language abbreviation data.
 datas += collect_data_files("pysbd")
 
+# asr/engines/funasr_nano.py imports the vendored model.py via a sys.path
+# insert (funasr's remote-code protocol), so static analysis never sees it.
+# Bundle the directory at the path __file__-relative resolution expects:
+# _MEIPASS/livetranslate/asr/vendor/funasr_nano.
+datas.append(
+    (
+        str(ROOT / "src" / "livetranslate" / "asr" / "vendor" / "funasr_nano"),
+        "livetranslate/asr/vendor/funasr_nano",
+    )
+)
+
 # Model downloads go through modeling/hub_downloader.py (httpx direct REST);
 # the SDKs stay out of the frozen bundle (SelfServe P0-A2).
 hiddenimports += []
