@@ -14,8 +14,8 @@ import logging
 import sys
 import types
 
-from PyQt6.QtCore import QTimer
-from PyQt6.QtGui import QAction, QCursor
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QAction, QCursor, QFontMetrics
 from PyQt6.QtWidgets import (
     QApplication,
     QMenu,
@@ -246,6 +246,11 @@ def build_tray_shell(
     overlay.hide_requested.connect(on_toggle_overlay)
 
     # --- Status line + tray tooltip, refreshed on every menu open ---
+    # The status text is elided to a fixed cap so the menu width adapts to
+    # its content (narrow when the status is short) instead of being blown
+    # wide by the longest status line; the full text lives in the tooltip.
+    _STATUS_MAX_WIDTH = 240
+
     def _refresh_status():
         settings = panel.get_settings()
         model = panel.get_active_model()
@@ -257,7 +262,10 @@ def build_tray_shell(
         text = t("tray_status_format").format(
             state=state, engine=engine, model=model_name, src=src, tgt=tgt
         )
-        status_action.setText(text)
+        metrics = QFontMetrics(menu.font())
+        status_action.setText(
+            metrics.elidedText(text, Qt.TextElideMode.ElideRight, _STATUS_MAX_WIDTH)
+        )
         tray.setToolTip(f"LiveTranslate — {text}")
 
     menu.aboutToShow.connect(_refresh_status)

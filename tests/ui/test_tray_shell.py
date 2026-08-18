@@ -195,6 +195,19 @@ def test_tray_menu_survives_garbage_collection(shell):
     assert t("tray_show_overlay") in texts or t("tray_hide_overlay") in texts
 
 
+def test_status_line_elides_to_keep_menu_narrow(shell):
+    """The status line must never blow the menu wide: long status text is
+    elided to the width cap; the full text stays in the tray tooltip."""
+    from PyQt6.QtGui import QFontMetrics
+
+    menu = shell.shell.menu
+    menu.aboutToShow.emit()
+    status = menu.actions()[0]
+    width = QFontMetrics(menu.font()).horizontalAdvance(status.text())
+    assert width <= 250, f"status line too wide: {width}px"
+    assert t("tray_state_running") in shell.tray.toolTip()
+
+
 def test_win32_uses_self_drawn_menu(shell):
     """On Windows the tray must not use the native context menu (it cannot
     follow the app theme); the activated signal drives left/right click."""
