@@ -30,6 +30,16 @@ from livetranslate.ui.panel._tab_base import TabBase, page_header
 log = logging.getLogger("LiveTranslate.Panel")
 
 
+class _ModelList(QListWidget):
+    """Model cache list: clicking empty space clears the selection so the
+    highlight never gets stuck on a stale entry."""
+
+    def mousePressEvent(self, event):
+        if self.itemAt(event.position().toPoint()) is None:
+            self.clearSelection()
+        super().mousePressEvent(event)
+
+
 class CacheTab(TabBase):
     def __init__(self, panel):
         super().__init__(panel)
@@ -64,13 +74,28 @@ class CacheTab(TabBase):
         top_row.addWidget(delete_all_btn)
         layout.addLayout(top_row)
 
-        self._cache_list = QListWidget()
+        self._cache_list = _ModelList()
         self._cache_list.setFont(QFont("Consolas", 9))
         self._cache_list.setAlternatingRowColors(True)
         self._cache_list.setMinimumHeight(160)
         layout.addWidget(self._cache_list, 1)
 
+        manage_row = QHBoxLayout()
+        self._delete_selected_btn = QPushButton(t("btn_delete_selected"))
+        self._delete_selected_btn.setEnabled(False)
+        self._delete_selected_btn.clicked.connect(self._delete_selected)
+        manage_row.addWidget(self._delete_selected_btn)
+        refresh_btn = QPushButton(t("btn_refresh"))
+        refresh_btn.clicked.connect(self.refresh)
+        manage_row.addWidget(refresh_btn)
+        hint = QLabel(t("cache_select_hint"))
+        hint.setObjectName("hintLabel")
+        hint.setWordWrap(True)
+        manage_row.addWidget(hint, 1)
+        layout.addLayout(manage_row)
+
         self._cache_entries = []
+        self._cache_list.itemSelectionChanged.connect(self._on_selection_changed)
         self.refresh()
 
     def collect(self):
@@ -117,6 +142,34 @@ class CacheTab(TabBase):
         self._cache_total.setText(
             t("cache_total").format(size=format_size(total), count=len(results))
         )
+
+    def _on_selection_changed(self):
+        self._delete_selected_btn.setEnabled(bool(self._cache_list.selectedItems()))
+
+    def _delete_selected(self):
+        row = self._cache_list.currentRow()
+        if row < 0 or row >= len(self._cache_entries):
+            return
+        name, path, size = self._cache_entries[row]
+        ret = QMessageBox.warning(
+            self,
+            t("delete_selected_confirm_title"),
+            t("delete_selected_confirm_msg").format(name=name, size=format_size(size)),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if ret != QMessageBox.StandardButton.Yes:
+            return
+        import shutil
+
+        try:
+            shutil.rmtree(path)
+            log.info(f"Deleted: {path}")
+        except OSError as e:
+            log.error(f"Failed to delete {path}: {e}")
+            QMessageBox.warning(self, t("dialog_delete_title"), str(e))
+            return
+        self.refresh()
 
     def _delete_all_and_exit(self):
         if not self._cache_entries:

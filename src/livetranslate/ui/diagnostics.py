@@ -186,11 +186,16 @@ class DiagnosticsView(QWidget):
         box = self._group(t("diag_accelerator"))
         accel = detect_accelerator()
         engine = getattr(self._app, "_asr_ctl", None)
-        engine_id = engine.type if engine is not None else "unset"
-        from livetranslate.asr.registry import recommend_engine
+        engine_type = getattr(engine, "type", None) or ""
+        from livetranslate.asr.registry import ENGINE_REGISTRY, recommend_engine
 
+        def _display_name(engine_id: str) -> str:
+            spec = ENGINE_REGISTRY.get(engine_id)
+            return spec.display_name if spec is not None else engine_id
+
+        engine_id = _display_name(engine_type) if engine_type else t("diag_engine_unset")
         try:
-            recommended = recommend_engine(sys.platform, accel)
+            recommended = _display_name(recommend_engine(sys.platform, accel))
         except Exception:
             recommended = ""
         rows = [
