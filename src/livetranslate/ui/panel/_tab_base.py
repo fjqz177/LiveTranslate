@@ -97,11 +97,12 @@ class ScrollPage(QWidget):
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        # The viewport keeps its own palette background; pin it transparent
-        # so the panel's dark surface shows through instead of the platform
-        # light gray (#efefef) that swallowed white page titles.
+        # The viewport keeps its own palette background; leave it unfilled
+        # so the themed surface shows through. NOTE: never set an inline
+        # stylesheet here — a selector-less rule would match every widget
+        # in the subtree (including popups and dialogs opened from it) and
+        # paint them transparent/black.
         self._scroll.viewport().setAutoFillBackground(False)
-        self._scroll.viewport().setStyleSheet("background: transparent;")
         self._scroll.setWidget(content)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)

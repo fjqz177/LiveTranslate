@@ -96,6 +96,43 @@ def test_popups_and_dialogs_resolve_theme_palette(panel):
             w.deleteLater()
 
 
+def test_popups_from_scroll_subtree_follow_theme(qapp, tmp_path, monkeypatch):
+    """Regression: selector-less inline stylesheets on scroll viewports
+    used to match every widget in the subtree — including QColorDialog and
+    combo popups opened from it — painting them black in light mode. Such
+    popups must render with the themed surface."""
+    from PyQt6.QtGui import QColor
+    from PyQt6.QtWidgets import QColorDialog
+
+    monkeypatch.setattr("livetranslate.ui.panel.panel.SETTINGS_FILE", tmp_path / "s.json")
+    p = ControlPanel(CONFIG)
+    p.resize(920, 660)
+    p.show()
+    qapp.processEvents()
+    p._general_tab._theme_light.setChecked(True)
+    qapp.processEvents()
+    try:
+        cd = QColorDialog(QColor("#ff8800"), p._style_tab)
+        cd.show()
+        qapp.processEvents()
+        img = cd.grab().toImage()
+        c = img.pixelColor(8, 8)
+        assert c.lightness() > 60, f"color dialog rendered dark in light mode: {c.name()}"
+        cd.close()
+        # combo popups from the same subtree render the themed surface
+        combo = p._style_tab._style_preset
+        combo.showPopup()
+        qapp.processEvents()
+        view = combo.view()
+        if view.isVisible():
+            img2 = view.window().grab().toImage()
+            c2 = img2.pixelColor(img2.width() // 2, img2.height() // 2)
+            assert c2.lightness() > 60, f"combo popup rendered dark: {c2.name()}"
+        combo.hidePopup()
+    finally:
+        p.close()
+
+
 def test_safety_net_palette_fills_disabled_and_inactive_groups(qapp, tmp_path, monkeypatch):
     """Unstyled surfaces (disabled text, inactive windows) must resolve
     theme colors instead of leaking the platform light defaults."""
