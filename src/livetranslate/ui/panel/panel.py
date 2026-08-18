@@ -36,7 +36,7 @@ from livetranslate.modeling.manager import (
     DEFAULT_FUNASR_MODEL,
     normalize_funasr_model_key,
 )
-from livetranslate.ui.panel._chrome import DEFAULT_THEME, THEME_MODES, build_palette, chrome
+from livetranslate.ui.panel._chrome import DEFAULT_THEME, THEME_MODES, apply_app_theme
 from livetranslate.ui.panel._tab_base import make_scroll_page, page_header
 from livetranslate.ui.panel.tabs.about_tab import AboutTab
 from livetranslate.ui.panel.tabs.benchmark_dialog import BenchmarkDialog
@@ -307,10 +307,13 @@ class ControlPanel(QWidget):
         self._auto_save()
 
     def _apply_chrome(self) -> None:
-        """Apply the active theme's QSS + safety-net palette."""
-        ch = chrome(self._theme_mode)
-        self.setPalette(build_palette(ch))
-        self.setStyleSheet(ch.qss)
+        """Apply the active theme app-wide (QSS + safety-net palette).
+
+        The theme must live at the application level: popups, menus and
+        dialogs resolve their palette from the app palette, so a
+        panel-only stylesheet left them on the platform light defaults.
+        """
+        apply_app_theme(self._theme_mode)
 
     # ── Shared save / apply machinery ──
 

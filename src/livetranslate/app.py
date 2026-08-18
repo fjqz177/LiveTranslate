@@ -823,6 +823,14 @@ def main():
     _app_icon = create_app_icon()
     app.setWindowIcon(_app_icon)
 
+    # Apply the saved UI theme before any window exists so the first-run
+    # wizard, dialogs and popups all resolve the same chrome (the panel
+    # switches it live afterwards via set_theme_mode).
+    from livetranslate.ui.panel._chrome import DEFAULT_THEME, THEME_MODES, apply_app_theme
+
+    theme = (saved or {}).get("theme")
+    apply_app_theme(theme if theme in THEME_MODES else DEFAULT_THEME)
+
     # Single-instance gate (§3.7): a second launch wakes the running
     # instance (overlay + tray hint) and exits instead of double-capturing.
     _system = create_system_integration()

@@ -24,7 +24,6 @@ class DiagnosticsTab(TabBase):
         self._hint = QLabel(t("diag_lazy_hint"))
         self._hint.setWordWrap(True)
         self._layout.addWidget(self._hint)
-        self._layout.addStretch(1)
 
     @property
     def built(self) -> bool:

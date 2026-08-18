@@ -99,6 +99,26 @@ def test_diagnostics_page_builds_lazily_on_attach(panel):
     assert panel._diagnostics_tab._view is not None
 
 
+def test_diagnostics_view_fills_the_page(panel, qapp):
+    """Regression: a leftover placeholder stretch pushed the diagnostics
+    view into the bottom half of the page — the view must fill everything
+    below the header block."""
+    panel.resize(920, 660)
+    panel._nav.setCurrentRow(panel._diagnostics_index)
+    panel.attach_app(types.SimpleNamespace())
+    panel.show()
+    qapp.processEvents()
+    tab = panel._diagnostics_tab
+    view = tab._view
+    assert view is not None
+    header = tab._layout.itemAt(0).widget()
+    # starts right below the header (+ 12px layout spacing, small slack)
+    assert view.y() <= header.y() + header.height() + 30
+    # and reaches the bottom of the page
+    assert view.y() + view.height() >= tab.height() - 2
+    panel.hide()
+
+
 def test_diagnostics_page_stays_unbuilt_without_app(panel):
     panel._nav.setCurrentRow(panel._diagnostics_index)
     assert panel._diagnostics_tab.built is False

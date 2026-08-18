@@ -15,13 +15,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from PyQt6.QtGui import QColor, QPalette
+from PyQt6.QtWidgets import QApplication
 
 DARK = "dark"
 LIGHT = "light"
 THEME_MODES = (DARK, LIGHT)
 DEFAULT_THEME = DARK
 
-_BASE_ROLES = (
+_DISABLED_TEXT_ROLES = (
     QPalette.ColorRole.WindowText,
     QPalette.ColorRole.Text,
     QPalette.ColorRole.ButtonText,
@@ -44,6 +45,12 @@ DARK_PALETTE_ROLES: dict[QPalette.ColorRole, QColor] = {
     QPalette.ColorRole.ToolTipText: QColor("#F2F4F7"),
     QPalette.ColorRole.PlaceholderText: QColor("#9AA3B2"),
     QPalette.ColorRole.Link: QColor("#4C8DFF"),
+    QPalette.ColorRole.Light: QColor("#2E3947"),
+    QPalette.ColorRole.Midlight: QColor("#1C232E"),
+    QPalette.ColorRole.Mid: QColor("#232A35"),
+    QPalette.ColorRole.Dark: QColor("#10141B"),
+    QPalette.ColorRole.Shadow: QColor("#000000"),
+    QPalette.ColorRole.LinkVisited: QColor("#6BA3FF"),
 }
 
 DARK_QSS = """
@@ -235,6 +242,57 @@ QScrollBar::handle:horizontal {
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     width: 0;
 }
+QMenu {
+    background-color: #161B22;
+    color: #F2F4F7;
+    border: 1px solid #2E3947;
+    padding: 4px;
+}
+QMenu::item {
+    padding: 6px 24px 6px 20px;
+    border-radius: 4px;
+}
+QMenu::item:selected {
+    background: #1B2635;
+}
+QMenu::item:disabled {
+    color: #57606A;
+}
+QMenu::separator {
+    height: 1px;
+    background: #232A35;
+    margin: 4px 8px;
+}
+QDialog {
+    background-color: #0E1116;
+}
+QMessageBox {
+    background-color: #0E1116;
+}
+QColorDialog {
+    background-color: #0E1116;
+}
+QCheckBox::indicator, QRadioButton::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid #2E3947;
+    border-radius: 3px;
+    background: #161B22;
+}
+QCheckBox::indicator:hover, QRadioButton::indicator:hover {
+    border-color: #4C8DFF;
+}
+QCheckBox::indicator:checked {
+    background-color: #4C8DFF;
+    border-color: #4C8DFF;
+}
+QRadioButton::indicator {
+    border-radius: 7px;
+}
+QRadioButton::indicator:checked {
+    background-color: #4C8DFF;
+    border-color: #4C8DFF;
+}
 QLabel[status="ok"] { color: #3FB950; font-size: 11px; }
 QLabel[status="warn"] { color: #DBAB09; font-size: 11px; }
 QLabel[status="error"] { color: #F85149; font-size: 11px; }
@@ -258,6 +316,12 @@ LIGHT_PALETTE_ROLES: dict[QPalette.ColorRole, QColor] = {
     QPalette.ColorRole.ToolTipText: QColor("#1F2328"),
     QPalette.ColorRole.PlaceholderText: QColor("#6E7781"),
     QPalette.ColorRole.Link: QColor("#0969DA"),
+    QPalette.ColorRole.Light: QColor("#FFFFFF"),
+    QPalette.ColorRole.Midlight: QColor("#F0F3F6"),
+    QPalette.ColorRole.Mid: QColor("#D1D9E0"),
+    QPalette.ColorRole.Dark: QColor("#A8B4C0"),
+    QPalette.ColorRole.Shadow: QColor("#000000"),
+    QPalette.ColorRole.LinkVisited: QColor("#8250DF"),
 }
 
 LIGHT_QSS = """
@@ -449,6 +513,57 @@ QScrollBar::handle:horizontal {
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     width: 0;
 }
+QMenu {
+    background-color: #FFFFFF;
+    color: #1F2328;
+    border: 1px solid #D1D9E0;
+    padding: 4px;
+}
+QMenu::item {
+    padding: 6px 24px 6px 20px;
+    border-radius: 4px;
+}
+QMenu::item:selected {
+    background: #D9E6FF;
+}
+QMenu::item:disabled {
+    color: #8C959F;
+}
+QMenu::separator {
+    height: 1px;
+    background: #D1D9E0;
+    margin: 4px 8px;
+}
+QDialog {
+    background-color: #F6F8FA;
+}
+QMessageBox {
+    background-color: #F6F8FA;
+}
+QColorDialog {
+    background-color: #F6F8FA;
+}
+QCheckBox::indicator, QRadioButton::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid #D1D9E0;
+    border-radius: 3px;
+    background: #FFFFFF;
+}
+QCheckBox::indicator:hover, QRadioButton::indicator:hover {
+    border-color: #4C8DFF;
+}
+QCheckBox::indicator:checked {
+    background-color: #4C8DFF;
+    border-color: #4C8DFF;
+}
+QRadioButton::indicator {
+    border-radius: 7px;
+}
+QRadioButton::indicator:checked {
+    background-color: #4C8DFF;
+    border-color: #4C8DFF;
+}
 QLabel[status="ok"] { color: #1A7F37; font-size: 11px; }
 QLabel[status="warn"] { color: #9A6700; font-size: 11px; }
 QLabel[status="error"] { color: #CF222E; font-size: 11px; }
@@ -477,10 +592,37 @@ def chrome(mode: str) -> Chrome:
 
 
 def build_palette(ch: Chrome) -> QPalette:
-    """Safety-net palette for every widget the QSS does not style."""
+    """Safety-net palette for every widget the QSS does not style.
+
+    Every role is filled in every color group so unstyled surfaces
+    (dialog chrome, popup frames, disabled text, inactive windows)
+    resolve theme colors instead of leaking the platform light
+    defaults into dark mode.
+    """
     palette = QPalette()
+    for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
+        for role, color in ch.palette_roles.items():
+            palette.setColor(group, role, color)
     for role, color in ch.palette_roles.items():
-        palette.setColor(role, color)
-    for role in _BASE_ROLES:
-        palette.setColor(QPalette.ColorGroup.Disabled, role, ch.disabled_text)
+        palette.setColor(
+            QPalette.ColorGroup.Disabled,
+            role,
+            ch.disabled_text if role in _DISABLED_TEXT_ROLES else color,
+        )
     return palette
+
+
+def apply_app_theme(mode: str) -> None:
+    """Apply a chrome at the application level.
+
+    Top-level windows, popups and dialogs (QComboBox dropdowns,
+    QColorDialog, QMenu, QMessageBox, the tray diagnostics window)
+    resolve their palette from the application palette, so the theme
+    must live there — a widget-level stylesheet never reaches them.
+    """
+    ch = chrome(mode)
+    app = QApplication.instance()
+    if app is None:
+        return
+    app.setPalette(build_palette(ch))
+    app.setStyleSheet(ch.qss)
