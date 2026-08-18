@@ -970,9 +970,7 @@ def main():
     tray.setIcon(_app_icon)
 
     # All tray/menu/hotkey/cross-window wiring lives in the app shell.
-    shell = build_tray_shell(
-        app, live_trans, overlay, subwin, panel, tray, log_window, subwin_was_enabled
-    )
+    shell = build_tray_shell(app, live_trans, overlay, subwin, panel, tray, subwin_was_enabled)
 
     tray.show()
 

@@ -126,12 +126,9 @@ def shell(qapp, monkeypatch):
         hotkeys_changed=_signal(),
         asr_language_changed=_signal(),
     )
-    log_window = types.SimpleNamespace(
-        isVisible=lambda: False, show=lambda: None, hide=lambda: None, raise_=lambda: None
-    )
     tray = QSystemTrayIcon()
     built = build_tray_shell(
-        app, live_trans, overlay, subwin, panel, tray, log_window, subwin_was_enabled=False
+        app, live_trans, overlay, subwin, panel, tray, subwin_was_enabled=False
     )
     yield types.SimpleNamespace(
         shell=built,
@@ -150,25 +147,33 @@ def _top_level_actions(menu):
 
 
 def test_tray_menu_structure(shell):
-    """Grouped menu: status / pause+clear / overlay+subwin / model /
-    langs / overlay modes / tools / export / quit (in order)."""
+    """The tray menu stays minimal: status / pause / overlay toggle /
+    settings / quit — everything else lives in the overlay header and
+    the settings panel."""
     menu = shell.shell.menu
     texts = [a.text() for a in _top_level_actions(menu)]
-    # status line first, then core controls, then submenus, then quit
-    assert texts[0] == ""
+    assert texts[0] == ""  # status line first
     assert t("tray_pause") in texts
-    assert t("tray_clear_subtitles") in texts
     assert t("tray_show_overlay") in texts or t("tray_hide_overlay") in texts
-    assert t("tray_menu_model") in texts
-    assert t("tray_menu_target_lang") in texts
-    assert t("tray_menu_overlay") in texts
     assert t("tray_show_panel") in texts
-    assert t("tray_diagnostics") in texts
     assert t("quit") in texts
-    # quit must come last (after the export submenu)
+    # quit must come last
     assert texts[-1] == t("quit")
     # the status line is read-only
     assert not menu.actions()[0].isEnabled()
+    # deliberately absent: features reachable from the overlay header,
+    # the message context menu or the settings panel
+    for gone in (
+        "tray_clear_subtitles",
+        "tray_menu_model",
+        "tray_menu_target_lang",
+        "tray_menu_asr_lang",
+        "tray_menu_overlay",
+        "tray_show_log",
+        "tray_diagnostics",
+        "export_menu",
+    ):
+        assert t(gone) not in texts, f"{gone} should not be in the tray menu"
 
 
 def test_tray_menu_survives_garbage_collection(shell):
@@ -182,19 +187,12 @@ def test_tray_menu_survives_garbage_collection(shell):
     texts = [a.text() for a in menu.actions() if not a.isSeparator()]
     for key in (
         "tray_pause",
-        "tray_clear_subtitles",
-        "tray_hide_overlay",
-        "tray_menu_model",
-        "tray_menu_target_lang",
-        "tray_menu_asr_lang",
-        "tray_menu_overlay",
         "tray_show_panel",
-        "tray_show_log",
-        "tray_diagnostics",
-        "export_menu",
         "quit",
     ):
         assert t(key) in texts, f"menu entry {key} dropped after GC"
+    # the overlay toggle shows its current counter-state
+    assert t("tray_show_overlay") in texts or t("tray_hide_overlay") in texts
 
 
 def test_win32_uses_self_drawn_menu(shell):
