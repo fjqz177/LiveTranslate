@@ -23,6 +23,9 @@ ClickRegion = Literal["all", "header-interactive"]
 _GWL_EXSTYLE = -20
 _WS_EX_TRANSPARENT = 0x20
 
+# SetWindowPos flags: NOMOVE | NOSIZE | NOZORDER | NOACTIVATE | FRAMECHANGED
+_SWP_REFRESH = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020
+
 
 def _win32_style(win: QWidget) -> int:
     return int(ctypes.windll.user32.GetWindowLongW(int(win.winId()), _GWL_EXSTYLE))
@@ -32,26 +35,46 @@ def _win32_set_style(win: QWidget, style: int) -> None:
     ctypes.windll.user32.SetWindowLongW(int(win.winId()), _GWL_EXSTYLE, style)
 
 
+def _win32_refresh(win: QWidget) -> None:
+    """Tell the system to re-evaluate the window after an ex-style change."""
+    ctypes.windll.user32.SetWindowPos(int(win.winId()), 0, 0, 0, 0, 0, _SWP_REFRESH)
+
+
 def set_click_through(win: QWidget, region: ClickRegion = "all") -> None:
     """Make the window click-through.
 
     "all" is pure Qt everywhere. "header-interactive" keeps the window
     clickable only via Win32 ex-style toggling; on other platforms it
     degrades to "all" (the caller re-enables interaction via hotkeys/tray).
+
+    On Windows the toggle is pure Win32: calling setWindowFlag() on a
+    visible top-level window hides it (QWidget::setWindowFlags reshows
+    nothing), which made the overlay/subtitle windows disappear the moment
+    click-through was turned on. The Win32 bit also survives Qt show/raise
+    (callers re-assert it on their timers if Qt ever rebuilds the style).
     """
-    if region == "all" or sys.platform != "win32":
+    if region not in ("all", "header-interactive"):
+        region = "all"
+    if sys.platform != "win32":
+        # Qt path: setWindowFlag hides visible top-level windows, so
+        # re-show immediately (same pattern as set_topmost below).
         win.setWindowFlag(Qt.WindowType.WindowTransparentForInput, True)
+        win.show()
         return
     _win32_set_style(win, _win32_style(win) | _WS_EX_TRANSPARENT)
+    _win32_refresh(win)
 
 
 def clear_click_through(win: QWidget) -> None:
     """Restore normal input handling."""
-    win.setWindowFlag(Qt.WindowType.WindowTransparentForInput, False)
-    if sys.platform == "win32":
-        style = _win32_style(win)
-        if style & _WS_EX_TRANSPARENT:
-            _win32_set_style(win, style & ~_WS_EX_TRANSPARENT)
+    if sys.platform != "win32":
+        win.setWindowFlag(Qt.WindowType.WindowTransparentForInput, False)
+        win.show()
+        return
+    style = _win32_style(win)
+    if style & _WS_EX_TRANSPARENT:
+        _win32_set_style(win, style & ~_WS_EX_TRANSPARENT)
+        _win32_refresh(win)
 
 
 def is_click_through(win: QWidget) -> bool:
