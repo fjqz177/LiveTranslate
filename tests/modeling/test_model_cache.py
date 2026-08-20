@@ -59,8 +59,22 @@ class TestModelScopeLayouts:
         assert found.name == "SenseVoiceSmall"
 
     def test_is_asr_cached_funasr_via_ms_layout(self, tmp_path):
+        # CORE-1: an aborted download's empty dir must NOT count as cached.
         (tmp_path / "modelscope" / "iic" / "SenseVoiceSmall").mkdir(parents=True)
-        assert is_asr_cached("funasr", "sensevoice-small", "ms", models_dir=tmp_path)
+        assert not is_asr_cached("funasr", "sensevoice-small", "ms", models_dir=tmp_path)
+
+    def test_is_asr_cached_funasr_complete_snapshot(self, tmp_path):
+        # A complete snapshot (>= 50MB via sparse file, zero disk usage)
+        # counts as cached — both legacy and snapshots layouts.
+        for layout in (
+            tmp_path / "modelscope" / "iic" / "SenseVoiceSmall",
+            tmp_path / "modelscope" / "models" / "iic--SenseVoiceSmall" / "snapshots" / "s1",
+        ):
+            layout.mkdir(parents=True)
+            with (layout / "model.pt").open("wb") as f:
+                f.seek(50_000_000 - 1)
+                f.write(b"\x00")
+            assert is_asr_cached("funasr", "sensevoice-small", "ms", models_dir=tmp_path), layout
 
     def test_is_asr_cached_not_cached_when_empty(self, tmp_path):
         assert not is_asr_cached("funasr", "sensevoice-small", "ms", models_dir=tmp_path)
@@ -134,6 +148,11 @@ class TestQwenWeights:
 
     def test_nano_cached_with_qwen_weights(self, tmp_path):
         model_dir = tmp_path / "modelscope" / "FunAudioLLM" / "Fun-ASR-Nano-2512"
+        model_dir.mkdir(parents=True)
+        # Base model must itself be complete (CORE-1) before the Qwen gate.
+        with (model_dir / "model.pt").open("wb") as f:
+            f.seek(50_000_000 - 1)
+            f.write(b"\x00")
         _write(model_dir / "Qwen3-0.6B" / "model.safetensors")
         assert is_asr_cached("funasr", "funasr-nano-2512", "ms", models_dir=tmp_path)
 

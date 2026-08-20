@@ -256,8 +256,12 @@ def is_asr_cached(engine_type, model_size="medium", hub="ms", models_dir=None) -
         # namespace can differ between ModelScope and HuggingFace (SenseVoice).
         ms_org, ms_name = funasr_model_id(model_key, "ms").split("/")
         hf_org, hf_name = funasr_model_id(model_key, "hf").split("/")
+        # CORE-1: the ModelScope branch used to be a bare .exists() check —
+        # an interrupted download's empty dir counted as cached and the
+        # worker then failed at load time. Both hubs now require a complete
+        # snapshot (dir_complete + size threshold).
         if not (
-            _ms_model_path(ms_org, ms_name, models_dir).exists()
+            _ms_repo_complete(ms_org, ms_name, models_dir=models_dir)
             or _hf_repo_complete(hf_org, hf_name, models_dir=models_dir)
         ):
             return False
