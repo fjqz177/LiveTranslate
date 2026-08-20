@@ -18,11 +18,16 @@ import queue
 import shutil
 import subprocess
 import threading
+import time
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from livetranslate.audio.backend import DeviceInfo
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 log = logging.getLogger("LiveTranslate.Audio")
 
@@ -98,7 +103,12 @@ class PipeWireBackend:
 
     name = "pipewire"
 
-    def __init__(self) -> None:
+    # AUD-3: parec died -> restart with backoff; after this many attempts the
+    # capture is declared dead and the fatal callback fires (no silent death).
+    _RESTART_ATTEMPTS = 5
+    _RESTART_BACKOFF = (1.0, 2.0, 4.0, 4.0, 4.0)
+
+    def __init__(self, on_fatal_error: Callable[[str], None] | None = None) -> None:
         self._sample_rate = 16000
         self._chunk_ms = 32
         self._running = False
@@ -109,6 +119,12 @@ class PipeWireBackend:
         self._read_thread: threading.Thread | None = None
         self._last_error: str | None = None
         self._lock = threading.Lock()
+        self._on_fatal_error: Callable[[str], None] | None = on_fatal_error
+
+    def set_fatal_error_cb(self, callback: Callable[[str], None] | None) -> None:
+        """Wire a user-facing escalation channel (AUD-3): called from the
+        read thread after the restart budget is exhausted."""
+        self._on_fatal_error = callback
 
     @property
     def device_id(self) -> str | None:
@@ -176,7 +192,7 @@ class PipeWireBackend:
         self._running = True
         log.info(f"PipeWire capture started: {device_id}")
 
-    def _spawn_parec(self) -> None:
+    def _start_proc(self) -> None:
         n_samples = int(self._sample_rate * self._chunk_ms / 1000)
         chunk_bytes = n_samples * 4  # float32le mono
         cmd = [
@@ -194,20 +210,59 @@ class PipeWireBackend:
             cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
         )
         self._chunk_bytes = chunk_bytes
+
+    def _spawn_parec(self) -> None:
+        self._start_proc()
         self._read_thread = threading.Thread(target=self._read_loop, daemon=True)
         self._read_thread.start()
 
+    def _enqueue_chunk(self, chunk: np.ndarray) -> None:
+        """NEW-3: drop-oldest discipline, shared with the WASAPI/coreaudio
+        backends — the freshest audio always wins, capture never stalls."""
+        if self._queue.full():
+            with contextlib.suppress(queue.Empty):
+                self._queue.get_nowait()
+        with contextlib.suppress(queue.Full):
+            self._queue.put_nowait((chunk, None))
+
     def _read_loop(self) -> None:
+        # AUD-3: parec exiting used to end the capture forever (read_chunk
+        # returned None silently). Now the loop restarts the process with
+        # backoff and escalates via the fatal callback when the budget is
+        # exhausted — detect → degrade → guide, never silent death.
+        attempts = 0
         while self._running and self._proc is not None:
             data = self._proc.stdout.read(self._chunk_bytes)
-            if not data:
-                if self._proc.poll() is not None:
-                    self._last_error = f"parec exited ({self._proc.returncode})"
-                    log.error(self._last_error)
+            if data:
+                attempts = 0  # healthy read resets the restart budget
+                self._enqueue_chunk(np.frombuffer(data, dtype=np.float32).copy())
+                continue
+            rc = self._proc.poll() if self._proc is not None else None
+            if attempts >= self._RESTART_ATTEMPTS:
+                self._last_error = (
+                    f"parec exited ({rc}) after {attempts} restart attempts; "
+                    "capture disabled — restart the app or switch the audio "
+                    "device to recover"
+                )
+                log.error(self._last_error)
+                if self._on_fatal_error:
+                    try:
+                        self._on_fatal_error(self._last_error)
+                    except Exception:
+                        log.exception("fatal-error callback failed")
                 return
-            chunk = np.frombuffer(data, dtype=np.float32).copy()
-            with contextlib.suppress(queue.Full):
-                self._queue.put_nowait((chunk, None))
+            attempts += 1
+            delay = self._RESTART_BACKOFF[min(attempts, len(self._RESTART_BACKOFF)) - 1]
+            log.warning(
+                f"parec exited ({rc}); restarting in {delay:.0f}s (attempt {attempts}/"
+                f"{self._RESTART_ATTEMPTS})"
+            )
+            time.sleep(delay)
+            if not self._running:
+                return
+            with self._lock:
+                self._kill_proc()
+                self._start_proc()
 
     def read_chunk(self) -> tuple[np.ndarray, float | None] | None:
         try:

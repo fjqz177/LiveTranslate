@@ -155,6 +155,10 @@ class LiveTranslateApp:
         self._pipeline: Pipeline | None = None
 
         self._audio = create_audio_backend()
+        # AUD-3: capture death after the restart budget (PipeWire) escalates
+        # to a user-visible banner — detect → degrade → guide, never silent.
+        if hasattr(self._audio, "set_fatal_error_cb"):
+            self._audio.set_fatal_error_cb(self._on_capture_fatal_error)
         self._audio_cfg = {
             "device": config["audio"].get("device"),
             "sample_rate": config["audio"]["sample_rate"],
@@ -275,6 +279,14 @@ class LiveTranslateApp:
         """Callback used by AsrController to push status into the overlay."""
         if self._overlay:
             self._overlay.update_asr_device(text)
+
+    def _on_capture_fatal_error(self, message: str) -> None:
+        """Audio capture gave up after its restart budget (e.g. parec keeps
+        dying on Linux). Surface it in the overlay banner (thread-safe via
+        the overlay's signal bridge) — never a silent stall."""
+        log.error(f"Capture fatal: {message}")
+        if self._overlay:
+            self._overlay.show_error(message)
 
     def _on_models_list_changed(self, models: list, active_idx: int):
         if self._overlay:

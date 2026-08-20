@@ -145,6 +145,11 @@ class WasapiBackend:
         self.chunk_duration = chunk_ms / 1000.0
         self._device_name = device_id
         self._mic_device_name = mic_id
+        # AUD-2: terminate any previous PortAudio context explicitly instead
+        # of relying on __del__ — every start/stop cycle previously leaked
+        # one native instance until GC (unpredictable, ignores __del__ bugs).
+        if getattr(self, "_pa", None) is not None:
+            self._pa.terminate()
         self._pa = pyaudio.PyAudio()
         self._loopback_disabled = device_id == "__disabled__"
         if not self._loopback_disabled:
@@ -189,6 +194,11 @@ class WasapiBackend:
         with self._lock:
             self._close_stream()
             self._close_mic_stream()
+            # AUD-2: release the PortAudio context; __del__ stays as a
+            # defensive backstop only.
+            if getattr(self, "_pa", None) is not None:
+                self._pa.terminate()
+                self._pa = None
         log.info("Audio capture stopped")
 
     def diagnostics(self) -> dict[str, object]:
@@ -334,7 +344,10 @@ class WasapiBackend:
         """Restart stream with new default device."""
         with self._lock:
             self._close_stream()
-            self._pa.terminate()
+            # stop() may have terminated _pa already (join timeout) — the
+            # read thread must not crash on a None context.
+            if self._pa is not None:
+                self._pa.terminate()
             self._pa = pyaudio.PyAudio()
             if not self._loopback_disabled:
                 self._open_stream()
