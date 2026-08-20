@@ -5,7 +5,6 @@ and the changelog (plan §3.2 item 7).
 from __future__ import annotations
 
 import threading
-from importlib import metadata as importlib_metadata
 
 from PyQt6.QtCore import Qt, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QDesktopServices, QFont
@@ -22,19 +21,12 @@ from PyQt6.QtWidgets import (
 )
 
 from livetranslate.core.i18n import t
+from livetranslate.core.version import app_version
 from livetranslate.ui.dialogs import _load_latest_changelog
 from livetranslate.ui.panel._tab_base import TabBase
 
 PROJECT_URL = "https://github.com/fjqz177/LiveTranslate"
 ISSUES_URL = f"{PROJECT_URL}/issues"
-
-
-def app_version() -> str:
-    """Installed package version; falls back to the pyproject pin."""
-    try:
-        return importlib_metadata.version("livetranslate")
-    except Exception:
-        return "0.1.0"
 
 
 def _portable_update_available() -> bool:

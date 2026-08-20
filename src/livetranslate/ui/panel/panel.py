@@ -70,7 +70,9 @@ class ControlPanel(QWidget):
     _cache_result = pyqtSignal(list)
     reset_positions = pyqtSignal()
 
-    def __init__(self, config, saved_settings=None):
+    def __init__(
+        self, config, saved_settings=None, recommended_engine=None, recommended_device=None
+    ):
         super().__init__()
         self._config = config
         self._app = None  # attached by app.py; feeds the diagnostics page
@@ -94,6 +96,9 @@ class ControlPanel(QWidget):
             self._current_settings = self._store.data
         else:
             tc = config["translation"]
+            # UI-3: first-run fallbacks come from the composition root's
+            # recommend_engine() (platform + detected accelerator) — never a
+            # hardcoded cuda that fails on machines without an NVIDIA GPU.
             self._current_settings = {
                 "vad_mode": "silero",
                 "vad_threshold": config["asr"]["vad_threshold"],
@@ -103,9 +108,9 @@ class ControlPanel(QWidget):
                 "silence_mode": "auto",
                 "silence_duration": 0.8,
                 "asr_language": config["asr"].get("language", "auto"),
-                "asr_engine": "funasr",
+                "asr_engine": recommended_engine or "sensevoice-onnx",
                 "funasr_model": config["asr"].get("funasr_model", DEFAULT_FUNASR_MODEL),
-                "asr_device": "cuda",
+                "asr_device": recommended_device or "cpu",
                 "sensevoice_pad_seconds": config["asr"].get("sensevoice_pad_seconds", 0.5),
                 "whisper_pad_seconds": config["asr"].get("whisper_pad_seconds", 0.5),
                 "models": [

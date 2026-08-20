@@ -1042,9 +1042,12 @@ class SubtitleOverlay(QWidget):
 
         main_layout.addWidget(self._container)
 
+        # UI-7: the click-through poller only runs while click-through is
+        # enabled (50ms SetWindowLongW churn was happening even when off).
         self._ct_timer = QTimer(self)
         self._ct_timer.timeout.connect(self._check_click_through)
-        self._ct_timer.start(50)
+        self._ct_timer.setInterval(50)
+        self._ct_active = False  # last applied Win32 style state
 
     def _schedule_pos_save(self):
         if not self.isVisible():
@@ -1085,7 +1088,15 @@ class SubtitleOverlay(QWidget):
 
     def _set_click_through(self, enabled: bool):
         self._click_through = enabled
-        if not enabled:
+        if enabled:
+            # Immediate apply + keep polling only while active.
+            self._ct_active = False
+            self._check_click_through()
+            if not self._ct_timer.isActive():
+                self._ct_timer.start()
+        else:
+            self._ct_timer.stop()
+            self._ct_active = False
             winutil.clear_click_through(self)
 
     def _check_click_through(self):
@@ -1097,6 +1108,12 @@ class SubtitleOverlay(QWidget):
         scroll_top = self._scroll.mapTo(self, QPoint(0, 0)).y()
         in_header = 0 <= local.x() <= self.width() and 0 <= local.y() < scroll_top
 
+        # Dirty-flag: only touch the native style when the desired state
+        # actually changed — SetWindowLongW on every 50ms tick was churn.
+        desired = not in_header
+        if desired == self._ct_active:
+            return
+        self._ct_active = desired
         if in_header:
             winutil.clear_click_through(self)
         else:

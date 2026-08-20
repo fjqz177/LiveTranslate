@@ -9,7 +9,9 @@ and their translation service. Skippable at both steps.
 from __future__ import annotations
 
 import logging
+import threading
 
+from PyQt6.QtCore import pyqtSignal, pyqtSlot
 from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -39,6 +41,8 @@ _PROVIDERS = (
 
 class BusinessWizardDialog(QDialog):
     """Two-page onboarding: languages, then translation service."""
+
+    test_finished = pyqtSignal(bool, str)  # (ok, detail) from the probe thread
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -167,24 +171,41 @@ class BusinessWizardDialog(QDialog):
         self._test_btn.setEnabled(False)
         self._test_result.setStyleSheet("color: #9AA3B2;")
         self._test_result.setText(t("wizard_testing"))
-        self.repaint()
-        try:
-            client = make_openai_client(base, key or "test", timeout=8)
-            resp = client.chat.completions.create(
-                model=model,
-                messages=[
-                    {"role": "user", "content": "Say OK"},
-                ],
-                max_tokens=8,
-            )
-            text = resp.choices[0].message.content or ""
+        # UI-1: the network probe used to run on the main thread, freezing
+        # the wizard for the full 8s timeout. It now runs on a daemon worker
+        # and reports back over a queued signal (never touch widgets from
+        # the worker).
+        self.test_finished.connect(self._on_test_finished)
+
+        def _probe() -> None:
+            try:
+                client = make_openai_client(base, key or "test", timeout=8)
+                resp = client.chat.completions.create(
+                    model=model,
+                    messages=[
+                        {"role": "user", "content": "Say OK"},
+                    ],
+                    max_tokens=8,
+                )
+                text = resp.choices[0].message.content or ""
+                self.test_finished.emit(True, text[:30])
+            except Exception as e:
+                self.test_finished.emit(False, str(e)[:120])
+
+        threading.Thread(target=_probe, daemon=True).start()
+
+    @pyqtSlot(bool, str)
+    def _on_test_finished(self, ok: bool, detail: str) -> None:
+        # The dialog may already be closing when the probe lands.
+        if not self.isVisible():
+            return
+        if ok:
             self._test_result.setStyleSheet("color: #3FB950;")
-            self._test_result.setText(t("wizard_test_ok").format(text=text[:30]))
-        except Exception as e:
+            self._test_result.setText(t("wizard_test_ok").format(text=detail))
+        else:
             self._test_result.setStyleSheet("color: #F85149;")
-            self._test_result.setText(t("wizard_test_failed").format(error=str(e)[:120]))
-        finally:
-            self._test_btn.setEnabled(True)
+            self._test_result.setText(t("wizard_test_failed").format(error=detail))
+        self._test_btn.setEnabled(True)
 
     def _accept_configured(self) -> None:
         base = self._api_base.text().strip()

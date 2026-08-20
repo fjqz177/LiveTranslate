@@ -78,11 +78,12 @@ class RuntimeInstallDialog(QDialog):
 
         def _run() -> None:
             from livetranslate.core.uv_runner import install_variant
+            from livetranslate.core.version import app_version
 
             try:
                 install_variant(
                     self._variant,
-                    app_version="0.2.0",
+                    app_version=app_version(),
                     pypi_mirror=self._mirror,
                     progress_cb=self._progress_signal.emit,
                 )

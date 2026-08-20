@@ -9,7 +9,6 @@ region) — and is fenced to Windows so the rest of the platform is pure Qt.
 from __future__ import annotations
 
 import ctypes
-import os
 import sys
 from typing import TYPE_CHECKING, Literal
 
@@ -107,8 +106,12 @@ def raise_for_fullscreen_overlay(win: QWidget) -> None:
 
 
 def wayland_positioning_supported() -> bool:
-    """Wayland ignores move()/setGeometry(); disable position persistence."""
-    return os.environ.get("XDG_SESSION_TYPE", "").lower() != "wayland"
+    """Wayland ignores move()/setGeometry(); disable position persistence.
+    Session type comes from the shared detector (UI-10) so XWayland behaves
+    the same here as in the hotkey backend."""
+    from livetranslate.platform.session import is_wayland_session
+
+    return not is_wayland_session()
 
 
 def prefers_reduced_motion() -> bool:

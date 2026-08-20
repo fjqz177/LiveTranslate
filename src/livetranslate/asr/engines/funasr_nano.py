@@ -75,7 +75,11 @@ class FunASRNanoEngine(ASREngineBase):
 
     def transcribe(self, audio: np.ndarray) -> TranscriptionResult | None:
         """Transcribe audio segment (float32, 16kHz mono)."""
-        tmp = tempfile.mktemp(suffix=".wav")
+        # CWE-377: mktemp is a predictable-name race; mkstemp creates the
+        # file with 0600 and a random name (fd closed immediately — wave
+        # re-opens by name).
+        fd, tmp = tempfile.mkstemp(suffix=".wav")
+        os.close(fd)
         try:
             audio_16bit = (audio * 32767).astype(np.int16)
             with wave.open(tmp, "w") as wf:

@@ -197,7 +197,11 @@ class X11HotkeyBackend:
                 _, name, combo, callback = cmd
                 keycode = int(x11.XKeysymToKeycode(display, _XK_KEYS[combo.key]))
                 base = self._combo_to_mask(combo)
-                root = ctypes.c_ulong()
+                # UI-9: grab the actual root window — window 0 (c_ulong())
+                # is not a valid X window and XGrabKey can raise BadWindow,
+                # which the default X error handler turns into a process
+                # termination.
+                root = x11.XDefaultRootWindow(display)
                 # Grab base combo + CapsLock/NumLock variants.
                 grabbed = []
                 ok_all = True

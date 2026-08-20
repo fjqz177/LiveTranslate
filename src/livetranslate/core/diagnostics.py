@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 from livetranslate.core.paths import LOG_DIR
+from livetranslate.core.version import app_version
 
 _SECRET_KEYS = ("api_key", "apikey", "key", "token", "password", "authorization")
 _SECRET_VALUE_RE = re.compile(r"sk-[A-Za-z0-9_-]{6,}|Bearer\s+[A-Za-z0-9._-]{6,}")
@@ -114,7 +115,7 @@ def collect_summary(
     """
     summary: dict[str, Any] = {
         "app": "LiveTranslate",
-        "version": "dev",
+        "version": app_version(),
         "platform": platform,
         "accelerator": accelerator.display if accelerator is not None else "unknown",
         "engine": engine_id or "unset",

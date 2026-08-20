@@ -935,7 +935,30 @@ def main():
     log_handler = log_window.get_handler()
     logging.getLogger().addHandler(log_handler)
 
-    panel = ControlPanel(config, saved_settings=saved)
+    # UI-3: first-run fallbacks derive from the platform + detected
+    # accelerator instead of a hardcoded cuda default that fails on
+    # machines without an NVIDIA GPU. The recommendation (registry id) is
+    # mapped onto the settings-side engine names the recognition page
+    # combos expose; sensevoice-onnx is the CPU recommendation but the page
+    # offers FunASR as its fast CPU option.
+    from livetranslate.asr.registry import recommend_engine
+    from livetranslate.core.systeminfo import detect_accelerator
+
+    accel = detect_accelerator()
+    rec_engine = recommend_engine(sys.platform, accel)
+    _UI_ENGINE_ALIAS = {
+        "faster-whisper": "whisper",
+        "sensevoice-funasr": "funasr",
+        "sensevoice-onnx": "funasr",
+        "anime-whisper": "anime-whisper",
+        "remote": "remote-whisper",
+    }
+    panel = ControlPanel(
+        config,
+        saved_settings=saved,
+        recommended_engine=_UI_ENGINE_ALIAS.get(rec_engine, rec_engine),
+        recommended_device="cuda" if accel.kind == "cuda" else "cpu",
+    )
 
     overlay = SubtitleOverlay(config["subtitle"])
     if saved:

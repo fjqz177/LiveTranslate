@@ -143,8 +143,25 @@ def test_export_settings_writes_redacted_free_json(panel, monkeypatch, tmp_path)
     )
     panel._general_tab._export_settings()
     data = json.loads(out.read_text(encoding="utf-8"))
-    assert data["asr_engine"] == "funasr"
+    # UI-3: first-run fallbacks are the safe CPU default, never hardcoded cuda.
+    assert data["asr_engine"] == "sensevoice-onnx"
+    assert data["asr_device"] == "cpu"
     assert data["models"][0]["api_base"] == "https://example.com/v1"
+
+
+def test_first_run_defaults_follow_recommendations(qapp, tmp_path, monkeypatch):
+    """UI-3: the composition root's recommendation reaches the fallback
+    settings dict (CUDA machine -> whisper/cuda; CPU -> onnx/cpu)."""
+    assert qapp is not None
+    monkeypatch.setattr("livetranslate.ui.panel.panel.SETTINGS_FILE", tmp_path / "settings.json")
+    p = ControlPanel(CONFIG, recommended_engine="whisper", recommended_device="cuda")
+    assert p._current_settings["asr_engine"] == "whisper"
+    assert p._current_settings["asr_device"] == "cuda"
+    p.close()
+    p2 = ControlPanel(CONFIG, recommended_engine="sensevoice-onnx", recommended_device="cpu")
+    assert p2._current_settings["asr_engine"] == "sensevoice-onnx"
+    assert p2._current_settings["asr_device"] == "cpu"
+    p2.close()
 
 
 def test_export_settings_declines_on_cancel(panel, monkeypatch, tmp_path):

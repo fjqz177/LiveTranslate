@@ -529,10 +529,12 @@ class VadTab(TabBase):
             self.runtime_progress.emit(message)
 
         def _run() -> None:
+            from livetranslate.core.version import app_version
+
             try:
                 install_variant(
                     variant,
-                    app_version="0.2.0",
+                    app_version=app_version(),
                     pypi_mirror=mirror,
                     progress_cb=_progress,
                 )

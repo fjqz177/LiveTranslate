@@ -260,7 +260,7 @@ class LineEditDialog(QDialog):
         # OK / Cancel
         btn_row = QHBoxLayout()
         btn_row.addStretch()
-        ok_btn = QPushButton("OK")
+        ok_btn = QPushButton(t("common_ok"))
         ok_btn.clicked.connect(self.accept)
         btn_row.addWidget(ok_btn)
         cancel_btn = QPushButton(t("subwin_cancel"))

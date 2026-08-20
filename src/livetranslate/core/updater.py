@@ -16,10 +16,8 @@ import re
 import shutil
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from pathlib import Path
+from typing import Any
 
 import httpx
 from cryptography.exceptions import InvalidSignature
@@ -201,6 +199,16 @@ def download_and_unpack(info: UpdateInfo, dest_dir: Path, timeout: float = 600.0
         if not verify_sha256(tmp_zip, info.sha256):
             raise ManifestError("downloaded file sha256 mismatch")
         with zipfile.ZipFile(tmp_zip) as zf:
+            # Defense in depth (the package is already signed + sha256-
+            # verified): refuse members that would escape the staging dir.
+            staging_root = staging.resolve()
+            for member in zf.infolist():
+                path = Path(member.filename)
+                if path.is_absolute() or ".." in path.parts:
+                    raise ManifestError(f"unsafe path in update package: {member.filename!r}")
+                target = (staging / path).resolve()
+                if target != staging_root and not target.is_relative_to(staging_root):
+                    raise ManifestError(f"update member escapes staging: {member.filename!r}")
             zf.extractall(staging)
     finally:
         tmp_zip.unlink(missing_ok=True)

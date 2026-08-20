@@ -7,11 +7,10 @@ settings page can show the same guidance as the diagnostics cards
 
 from __future__ import annotations
 
-import os
-
 from PyQt6.QtWidgets import QSystemTrayIcon
 
 from livetranslate.platform.registry import create_hotkey_backend
+from livetranslate.platform.session import is_wayland_session
 
 
 def platform_notes() -> list[str]:
@@ -19,7 +18,7 @@ def platform_notes() -> list[str]:
     notes: list[str] = []
     if not QSystemTrayIcon.isSystemTrayAvailable():
         notes.append("err_gnome_tray")
-    if os.environ.get("WAYLAND_DISPLAY"):
+    if is_wayland_session():
         notes.append("note_wayland_positioning")
         status = create_hotkey_backend().capability()
         if not status.ok:

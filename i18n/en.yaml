@@ -305,6 +305,7 @@ subwin_hint: "Middle-click to drag | Edit mode: left-click drag, resize at corne
 subwin_edit_mode: "Edit Mode"
 subwin_edit_line: "Edit Text Line"
 subwin_line_type: "Type"
+common_ok: "OK"
 subwin_cancel: "Cancel"
 subwin_help: "Help"
 subwin_reset: "Reset"

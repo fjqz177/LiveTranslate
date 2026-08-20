@@ -294,3 +294,46 @@ class TestDownloadAndUnpack:
 
         with pytest.raises(ManifestError):
             download_and_unpack(info, tmp_path)
+
+    def test_unsafe_zip_members_rejected(self, tmp_path, monkeypatch):
+        """Defense in depth: even a sha256-verified package must not extract
+        outside the staging dir (ZIP-slip)."""
+        import hashlib
+        import io
+        import zipfile
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("LiveTranslate/LiveTranslate.exe", b"MZ")
+            zf.writestr("../escape.txt", b"boom")
+        payload = buf.getvalue()
+        info = UpdateInfo(
+            version="1.2.0",
+            channel="stable",
+            url="https://example.com/p.zip",
+            sha256=hashlib.sha256(payload).hexdigest(),
+            size=len(payload),
+            notes="",
+        )
+
+        class FakeResp:
+            status_code = 200
+
+            def raise_for_status(self):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def iter_bytes(self, _n):
+                yield payload
+
+        monkeypatch.setattr("livetranslate.core.updater.httpx.stream", lambda *a, **k: FakeResp())
+        from livetranslate.core.updater import download_and_unpack
+
+        with pytest.raises(ManifestError, match="unsafe path"):
+            download_and_unpack(info, tmp_path)
+        assert not (tmp_path / "escape.txt").exists()

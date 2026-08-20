@@ -304,6 +304,7 @@ subwin_hint: "鼠标中键拖动窗口 | 编辑模式: 左键拖动、右下角�
 subwin_edit_mode: "编辑模式"
 subwin_edit_line: "编辑文字行"
 subwin_line_type: "类型"
+common_ok: "确定"
 subwin_cancel: "取消"
 subwin_help: "使用帮助"
 subwin_reset: "恢复默认"
