@@ -233,3 +233,71 @@ class TestPing:
         monkeypatch.setattr(ctl, "load_engine_client", lambda c: replacement2)
         ctl.maybe_ping_worker()  # within 5s -> skipped
         assert ctl.client is replacement
+
+
+class TestRssRecycle:
+    """P3: the worker RSS recycle path (bound native-side leaks in the
+    long-lived worker process)."""
+
+    @staticmethod
+    def _fake_psutil(monkeypatch, rss_mb):
+        from types import SimpleNamespace
+
+        def _process(_pid):
+            return SimpleNamespace(memory_info=lambda: SimpleNamespace(rss=rss_mb * 1024 * 1024))
+
+        # The controller does `import psutil` inside the method, so the real
+        # module's Process symbol is the injection point.
+        monkeypatch.setattr("psutil.Process", _process)
+
+    def test_first_call_establishes_baseline_without_recycle(self, monkeypatch):
+        ctl = _make_controller()
+        client = FakeClient()
+        ctl.activate(client, STATE)
+        self._fake_psutil(monkeypatch, rss_mb=100)
+        ctl.maybe_recycle_worker()
+        assert ctl._worker_baseline_mb == 100
+        assert ctl.client is client  # no recycle on the first probe
+
+    def test_rss_growth_under_delta_is_left_alone(self, monkeypatch):
+        ctl = _make_controller()
+        client = FakeClient()
+        ctl.activate(client, STATE)
+        ctl._worker_baseline_mb = 100
+        self._fake_psutil(monkeypatch, rss_mb=100 + ctl._recycle_delta_mb - 1)
+        monkeypatch.setattr(ctl, "recycle_worker", lambda *a: pytest.fail("must not recycle"))
+        ctl.maybe_recycle_worker()
+        assert ctl.client is client
+
+    def test_rss_growth_over_delta_recycles(self, monkeypatch):
+        ctl = _make_controller()
+        client = FakeClient()
+        ctl.activate(client, STATE)
+        ctl._worker_baseline_mb = 100
+        recycled = []
+        monkeypatch.setattr(ctl, "recycle_worker", lambda old, state: recycled.append(old))
+        self._fake_psutil(monkeypatch, rss_mb=100 + ctl._recycle_delta_mb + 1)
+        ctl.maybe_recycle_worker()
+        assert recycled == [client]
+
+    def test_recycle_skipped_for_in_process_remote_engine(self, monkeypatch):
+        """pid=None (remote) and unknown pids must never recycle."""
+        ctl = _make_controller()
+        client = FakeClient()
+        client.pid = None
+        ctl.activate(client, STATE)
+        monkeypatch.setattr(ctl, "recycle_worker", lambda *a: pytest.fail("must not recycle"))
+        ctl.maybe_recycle_worker()
+        assert ctl.client is client
+
+    def test_psutil_failure_is_silent(self, monkeypatch):
+        ctl = _make_controller()
+        client = FakeClient()
+        ctl.activate(client, STATE)
+        monkeypatch.setattr(
+            "psutil.Process",
+            lambda pid: (_ for _ in ()).throw(OSError()),
+        )
+        monkeypatch.setattr(ctl, "recycle_worker", lambda *a: pytest.fail("must not recycle"))
+        ctl.maybe_recycle_worker()
+        assert ctl.client is client

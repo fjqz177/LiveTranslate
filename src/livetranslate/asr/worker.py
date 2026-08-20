@@ -1,6 +1,8 @@
 import contextlib
 import gc
+import importlib
 import logging
+import os
 import sys
 
 import numpy as np
@@ -105,15 +107,27 @@ _ENGINE_FACTORIES = {
 }
 
 
+# Test seam for process-level ASRClient tests (tests/asr/test_client_process.py):
+# the variable names a "module:factory" the worker imports AFTER the
+# pythonpaths injection, letting tests spawn a real worker with a fake
+# engine (base CI has no real engine deps). Never set in production.
+_TEST_FACTORY_ENV = "LIVETRANSLATE_TEST_ENGINE_FACTORY"
+
+
 def _load_engine(config: dict):
     engine_type = config.get("engine_type")
     try:
         factory = _ENGINE_FACTORIES[engine_type]
     except KeyError:
-        raise ConfigError(
-            f"Unknown ASR engine type: {engine_type!r} "
-            f"(expected one of {sorted(_ENGINE_FACTORIES)})"
-        ) from None
+        test_factory = os.environ.get(_TEST_FACTORY_ENV)
+        if test_factory:
+            mod_name, _, attr = test_factory.partition(":")
+            factory = getattr(importlib.import_module(mod_name), attr)
+        else:
+            raise ConfigError(
+                f"Unknown ASR engine type: {engine_type!r} "
+                f"(expected one of {sorted(_ENGINE_FACTORIES)})"
+            ) from None
 
     from livetranslate.modeling.manager import apply_cache_env
 
