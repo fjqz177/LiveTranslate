@@ -484,6 +484,12 @@ class ModelEditDialog(QDialog):
         self._streaming.setChecked(True)
         self._json_response = QCheckBox(t("json_response"))
         self._json_response.setToolTip(t("json_response_hint"))
+        # CORE-8: strict json_schema vs portable json_object. Only meaningful
+        # with json_response enabled; hidden by default (portable wins).
+        self._json_schema_mode = QCheckBox(t("json_schema_mode"))
+        self._json_schema_mode.setToolTip(t("json_schema_mode_hint"))
+        self._json_schema_mode.setVisible(False)
+        self._json_response.toggled.connect(self._json_schema_mode.setVisible)
         self._context_turns = QSpinBox()
         self._context_turns.setRange(0, 20)
         self._context_turns.setValue(0)
@@ -517,6 +523,7 @@ class ModelEditDialog(QDialog):
         layout.addRow(t("label_context_turns"), self._context_turns)
         layout.addRow("", self._streaming)
         layout.addRow("", self._json_response)
+        layout.addRow("", self._json_schema_mode)
         layout.addRow("", self._no_system_role)
         layout.addRow("", self._no_think)
 
@@ -597,6 +604,8 @@ class ModelEditDialog(QDialog):
             self._no_think.setChecked(model_data.get("no_think", True))
             self._streaming.setChecked(model_data.get("streaming", True))
             self._json_response.setChecked(model_data.get("json_response", False))
+            self._json_schema_mode.setChecked(model_data.get("json_schema_mode", False))
+            self._json_schema_mode.setVisible(model_data.get("json_response", False))
             self._context_turns.setValue(model_data.get("context_turns", 0))
             self._input_price.setValue(model_data.get("input_price", 0))
             self._output_price.setValue(model_data.get("output_price", 0))
@@ -681,6 +690,8 @@ class ModelEditDialog(QDialog):
             result["streaming"] = False
         if self._json_response.isChecked():
             result["json_response"] = True
+            if self._json_schema_mode.isChecked():
+                result["json_schema_mode"] = True
         if self._context_turns.value() > 0:
             result["context_turns"] = self._context_turns.value()
         if self._input_price.value() > 0:

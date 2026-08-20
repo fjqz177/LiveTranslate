@@ -1,11 +1,12 @@
 import json
 import logging
+import threading
 import time
 from collections.abc import Iterator
 from typing import Any, cast
 
 import httpx
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 from openai.types.chat import ChatCompletionMessageParam
 
 from livetranslate.core.i18n import LANGUAGE_DISPLAY
@@ -135,6 +136,7 @@ class Translator:
         timeout: float = 10,
         overrides: dict[str, Any] | None = None,
         extra_body: dict[str, Any] | None = None,
+        json_schema_mode: bool = False,
     ) -> None:
         self._client: OpenAI = make_openai_client(api_base, api_key, proxy, timeout=timeout)
         self._proxy: str = proxy
@@ -142,6 +144,11 @@ class Translator:
         self._no_think: bool = no_think
         self._uses_deepseek_thinking: bool = _uses_deepseek_thinking_control(api_base, model)
         self._json_response: bool = json_response
+        # CORE-8: most OpenAI-compatible endpoints (DeepSeek, Qwen) only
+        # support {"type": "json_object"}; the strict json_schema variant is
+        # an explicit per-model opt-in (kept on by migration for models that
+        # had json_response enabled before this switch existed).
+        self._json_schema_mode: bool = bool(json_schema_mode)
         if no_think:
             thinking_param = (
                 "thinking.type=disabled"
@@ -167,6 +174,9 @@ class Translator:
             log.info(f"Translator extra_body: {self._extra_body}")
         self._system_prompt_template: str = system_prompt or DEFAULT_PROMPT
         self._context_turns: int = 0
+        # CORE-7: _history is mutated/read from the 8-worker translation
+        # pool — all access goes through the lock.
+        self._history_lock = threading.Lock()
         self._history: list[tuple[str, str]] = []  # (source_text, translated_text)
         self._last_prompt_tokens: int = 0
         self._last_completion_tokens: int = 0
@@ -190,16 +200,22 @@ class Translator:
     def set_context_turns(self, n: int) -> None:
         self._context_turns = n
         if n == 0:
-            self._history.clear()
+            with self._history_lock:
+                self._history.clear()
 
     def clear_history(self) -> None:
-        self._history.clear()
+        with self._history_lock:
+            self._history.clear()
 
     def _format_context(self) -> str:
-        if self._context_turns <= 0 or not self._history:
+        if self._context_turns <= 0:
             return ""
+        with self._history_lock:
+            if not self._history:
+                return ""
+            history = list(self._history[-self._context_turns :])
         lines: list[str] = []
-        for src, tgt in self._history[-self._context_turns :]:
+        for src, tgt in history:
             lines.append(f"Source: {src}")
             lines.append(f"Translation: {tgt}")
             lines.append("")
@@ -214,6 +230,7 @@ class Translator:
         t._no_think = self._no_think
         t._uses_deepseek_thinking = self._uses_deepseek_thinking
         t._json_response = self._json_response
+        t._json_schema_mode = self._json_schema_mode
         t._model = self._model
         t._target_language = target_language
         t._max_tokens = self._max_tokens
@@ -224,6 +241,7 @@ class Translator:
         t._extra_body = dict(self._extra_body)
         t._system_prompt_template = self._system_prompt_template
         t._context_turns = 0
+        t._history_lock = threading.Lock()
         t._history = []
         t._last_prompt_tokens = 0
         t._last_completion_tokens = 0
@@ -252,12 +270,10 @@ class Translator:
         else:
             msgs = [{"role": "system", "content": system_prompt}]
             # Append recent history as context
-            if (
-                self._context_turns > 0
-                and self._history
-                and "{context}" not in self._system_prompt_template
-            ):
-                for src, tgt in self._history[-self._context_turns :]:
+            if self._context_turns > 0 and "{context}" not in self._system_prompt_template:
+                with self._history_lock:
+                    history = list(self._history[-self._context_turns :])
+                for src, tgt in history:
                     msgs.append({"role": "user", "content": src})
                     msgs.append({"role": "assistant", "content": tgt})
             msgs.append({"role": "user", "content": text})
@@ -265,10 +281,11 @@ class Translator:
 
     def _append_history(self, text: str, result: str) -> None:
         if self._context_turns > 0 and result:
-            self._history.append((text, result))
-            max_keep = self._context_turns + 2
-            if len(self._history) > max_keep:
-                self._history = self._history[-self._context_turns :]
+            with self._history_lock:
+                self._history.append((text, result))
+                max_keep = self._context_turns + 2
+                if len(self._history) > max_keep:
+                    self._history = self._history[-self._context_turns :]
 
     def _build_request_kwargs(
         self, system_prompt: str, text: str, stream: bool = False
@@ -293,19 +310,25 @@ class Translator:
         if extra_body:
             kwargs["extra_body"] = extra_body
         if self._json_response:
-            kwargs["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "translation",
-                    "strict": True,
-                    "schema": {
-                        "type": "object",
-                        "properties": {"t": {"type": "string"}},
-                        "required": ["t"],
-                        "additionalProperties": False,
+            # CORE-8: json_object is the portable mode (DeepSeek/Qwen
+            # compatible); the strict json_schema variant requires explicit
+            # opt-in via json_schema_mode.
+            if self._json_schema_mode:
+                kwargs["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "translation",
+                        "strict": True,
+                        "schema": {
+                            "type": "object",
+                            "properties": {"t": {"type": "string"}},
+                            "required": ["t"],
+                            "additionalProperties": False,
+                        },
                     },
-                },
-            }
+                }
+            else:
+                kwargs["response_format"] = {"type": "json_object"}
         if stream:
             kwargs["stream"] = True
         return kwargs
@@ -345,7 +368,12 @@ class Translator:
                 **base_kwargs,
                 stream_options={"include_usage": True},
             )
-        except Exception:
+        except BadRequestError as e:
+            # CORE-6: retry once WITHOUT stream_options, and only for a 400 —
+            # some endpoints reject the usage-option outright. 401/429/network
+            # errors must propagate (retrying them doubles the request load
+            # on a rate-limited endpoint and swallows the real cause).
+            log.info(f"Endpoint rejected stream_options, retrying without: {str(e)[:120]}")
             stream = self._client.chat.completions.create(**base_kwargs)
 
         deadline = time.monotonic() + self._timeout
@@ -410,7 +438,9 @@ class Translator:
                 **base_kwargs,
                 stream_options={"include_usage": True},
             )
-        except Exception:
+        except BadRequestError as e:
+            # CORE-6: see _translate_iter — narrow stream_options fallback.
+            log.info(f"Endpoint rejected stream_options, retrying without: {str(e)[:120]}")
             stream = self._client.chat.completions.create(**base_kwargs)
 
         deadline = time.monotonic() + self._timeout

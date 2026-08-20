@@ -369,6 +369,12 @@ class LiveTranslateApp:
                 no_system_role=model_config.get("no_system_role", False),
                 no_think=model_config.get("no_think", True),
                 json_response=model_config.get("json_response", False),
+                # CORE-8 migration: models that had json_response before the
+                # strict/portable split keep their strict json_schema mode;
+                # new models default to the portable json_object mode.
+                json_schema_mode=model_config.get(
+                    "json_schema_mode", model_config.get("json_response", False)
+                ),
                 timeout=timeout,
                 overrides=model_config.get("overrides"),
                 extra_body=model_config.get("extra_body"),

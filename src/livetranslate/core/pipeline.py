@@ -166,6 +166,9 @@ class Pipeline:
         self._msg_id: int = 0
         self._last_original: str = ""
         self._last_msg_id: int = 0
+        # CORE-7: the 8-worker translation pool mutates the counters
+        # concurrently (read-modify-write must be atomic).
+        self._stats_lock = threading.Lock()
 
         # Incremental ASR state
         self._incremental_enabled: bool = False
@@ -788,11 +791,18 @@ class Pipeline:
 
     # --- Translation ---
 
-    def _compute_cost(self) -> float:
+    def _compute_cost(
+        self, prompt_tokens: int | None = None, completion_tokens: int | None = None
+    ) -> float:
+        """Per-million-token cost of the latest stats; callers may pass the
+        locked snapshot to avoid reading mid-update values."""
+        if prompt_tokens is None:
+            prompt_tokens = self._total_prompt_tokens
+        if completion_tokens is None:
+            completion_tokens = self._total_completion_tokens
         if self._input_price > 0 or self._output_price > 0:
             return (
-                self._total_prompt_tokens * self._input_price
-                + self._total_completion_tokens * self._output_price
+                prompt_tokens * self._input_price + completion_tokens * self._output_price
             ) / 1_000_000
         return 0.0
 
@@ -808,11 +818,17 @@ class Pipeline:
                 if self._overlay:
                     self._overlay.update_streaming(msg_id, partial)
             tl_ms = (time.perf_counter() - tl_start) * 1000
-            self._translate_count += 1
-            pt, ct = self._translator.last_usage
-            self._total_prompt_tokens += pt
-            self._total_completion_tokens += ct
-            cost = self._compute_cost()
+            # CORE-7: the executor runs 8 translation tasks concurrently;
+            # counter updates must be atomic (read-modify-write).
+            with self._stats_lock:
+                self._translate_count += 1
+                pt, ct = self._translator.last_usage
+                self._total_prompt_tokens += pt
+                self._total_completion_tokens += ct
+                count = self._translate_count
+                total_prompt = self._total_prompt_tokens
+                total_completion = self._total_completion_tokens
+            cost = self._compute_cost(total_prompt, total_completion)
             log.info(f"Translate ({tl_ms:.0f}ms): {len(translated or '')} chars")
             if self._log_transcript and translated:
                 log.info(f"Translate content: {translated}")
@@ -824,9 +840,9 @@ class Pipeline:
                 self._overlay.update_translation(msg_id, translated, tl_ms)
                 self._overlay.update_stats(
                     self._asr_count,
-                    self._translate_count,
-                    self._total_prompt_tokens,
-                    self._total_completion_tokens,
+                    count,
+                    total_prompt,
+                    total_completion,
                     cost,
                 )
             if self._subwin and self._subwin.isVisible() and translated:
