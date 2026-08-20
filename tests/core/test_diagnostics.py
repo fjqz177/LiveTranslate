@@ -30,6 +30,48 @@ class TestRedactText:
         assert redact_text("pipeline started") == "pipeline started"
 
 
+class TestProxyCredentialMasking:
+    """CORE-4: proxy URLs often embed user:pass — they must never reach a
+    diagnostics bundle."""
+
+    def test_url_userinfo_masked(self):
+        out = redact_text("Download proxy active: http://user:secret123@proxy.local:1080")
+        assert "user:secret123" not in out
+        assert "http://***@proxy.local:1080" in out
+
+    def test_url_without_credentials_untouched(self):
+        out = redact_text("proxy http://proxy.local:1080")
+        assert "proxy.local" in out
+        assert "***" not in out
+
+
+class TestRuntimePathFolding:
+    """CORE-3: the dev-default data root is the repo itself — the old
+    Windows-user regex never matched it, so folding had to become root-aware."""
+
+    def test_linux_home_folded(self):
+        out = redact_text("loaded /home/zhangsan/.cache/models/x")
+        assert "zhangsan" not in out
+        assert "<user>/..." in out
+
+    def test_explicit_data_root_folded(self):
+        out = redact_text(r"models at D:\biancheng\LiveTranslate\models\faster-whisper-small")
+        assert "biancheng" not in out
+        assert "<data_root>/..." in out
+
+    def test_repo_root_folded_after_data_root(self):
+        out = redact_text(r"D:\biancheng\LiveTranslate\settings.json")
+        assert "biancheng" not in out
+        assert "<data_root>/..." in out or "<repo>/..." in out
+
+    def test_explicit_roots_take_precedence(self):
+        out = redact_text(
+            r"cache C:\apps\lt\models and repo C:\apps\lt",
+            extra_roots=(r"C:\apps\lt",),
+        )
+        assert "apps" not in out
+
+
 class TestRedactTranscriptLines:
     """SEC-1 defense in depth: legacy/opt-in log lines with speech or
     translation content must be stripped inside diagnostics bundles even if

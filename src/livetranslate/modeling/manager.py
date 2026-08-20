@@ -1,6 +1,7 @@
 import contextlib
 import logging
 import os
+import re
 from pathlib import Path
 
 from livetranslate.core.paths import models_dir
@@ -51,7 +52,7 @@ def _proxy_env(proxy: str):
             os.environ.pop("NO_PROXY", None)
             handler = urllib.request.ProxyHandler({"http": proxy, "https": proxy})
         urllib.request.install_opener(urllib.request.build_opener(handler))
-        log.info(f"Download proxy active: {proxy}")
+        log.info(f"Download proxy active: {_mask_proxy_url(proxy)}")
         yield
     finally:
         for key, value in saved_env.items():
@@ -204,6 +205,15 @@ SILERO_HUB_REF = "snakers4/silero-vad:v5.1"
 # verification. Relaxing verification silently would gut the supply chain
 # trust model — it only happens when the user explicitly opts in.
 RELAX_SSL_ENV = "LIVETRANSLATE_RELAX_SSL"
+
+_PROXY_USERINFO_RE = re.compile(r"(?<=//)[^/@\s]+(?=@)")
+
+
+def _mask_proxy_url(url: str) -> str:
+    """Mask the userinfo segment of a proxy URL (CORE-4): 'http://user:pw@h:1'
+    -> 'http://***@h:1'. Proxy credentials must never reach logs or the
+    diagnostics bundle."""
+    return _PROXY_USERINFO_RE.sub("***", url)
 
 
 def download_silero(proxy: str = "system"):

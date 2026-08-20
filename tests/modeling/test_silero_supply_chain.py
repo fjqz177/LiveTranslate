@@ -23,7 +23,10 @@ def fake_torch(monkeypatch):
         calls["impl"] = impl
         torch = types.ModuleType("torch")
         hub = types.ModuleType("torch.hub")
-        hub.load = lambda *_args, **_kwargs: (calls.update(n=calls["n"] + 1), impl(*_args, **_kwargs))[1]
+        hub.load = lambda *_args, **_kwargs: (
+            calls.update(n=calls["n"] + 1),
+            impl(*_args, **_kwargs),
+        )[1]
         torch.hub = hub
         monkeypatch.setitem(sys.modules, "torch", torch)
 
@@ -43,6 +46,22 @@ class TestSileroSupplyChain:
         assert ref.startswith("snakers4/silero-vad:")
         assert ref.split(":", 1)[1].startswith("v"), ref
         assert ":master" not in ref and ":main" not in ref
+
+
+class TestMaskProxyUrl:
+    """CORE-4: proxy credentials never reach the logs."""
+
+    def test_userinfo_masked(self):
+        assert (
+            manager._mask_proxy_url("http://user:secret@proxy.local:1080")
+            == "http://***@proxy.local:1080"
+        )
+
+    def test_plain_url_untouched(self):
+        assert manager._mask_proxy_url("http://proxy.local:1080") == "http://proxy.local:1080"
+
+    def test_no_credentials_untouched(self):
+        assert manager._mask_proxy_url("system") == "system"
 
     def test_ssl_relaxation_requires_opt_in(self, monkeypatch, fake_torch, no_silero_pkg):
         install, calls = fake_torch
