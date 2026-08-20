@@ -12,12 +12,13 @@ from PyQt6.QtCore import (
     pyqtSignal,
     pyqtSlot,
 )
-from PyQt6.QtGui import QCursor, QFont
+from PyQt6.QtGui import QColor, QCursor, QFont
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
     QFileDialog,
+    QGraphicsDropShadowEffect,
     QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
@@ -85,6 +86,25 @@ class ChatMessage(QWidget):
         self._trans_label.setStyleSheet("background: transparent;")
         self._layout.addWidget(self._trans_label)
 
+        self._apply_outline(s)
+
+    def _apply_outline(self, s: dict) -> None:
+        """Outline compensation for translucent presets (CORE-9): when the
+        style declares outline_compensation >= 2 px, draw a dark halo around
+        the subtitle text so readability no longer depends on the desktop
+        behind the window (theme.validate_style_contrast enforces the field
+        for bg_opacity < 200)."""
+        outline = int(s.get("outline_compensation", 0))
+        for label in (self._header_label, self._trans_label):
+            if outline >= 2:
+                effect = QGraphicsDropShadowEffect(label)
+                effect.setBlurRadius(outline * 2)
+                effect.setOffset(0)
+                effect.setColor(QColor(0, 0, 0))
+                label.setGraphicsEffect(effect)
+            else:
+                label.setGraphicsEffect(None)
+
     def _build_header_html(self, s):
         if self._compact:
             return (
@@ -150,6 +170,7 @@ class ChatMessage(QWidget):
         self._header_label.setText(self._build_header_html(s))
         self._header_label.setFont(QFont(s["original_font_family"], s["original_font_size"]))
         self._trans_label.setFont(QFont(s["translation_font_family"], s["translation_font_size"]))
+        self._apply_outline(s)
         if self._translated:
             if self._compact:
                 self._trans_label.setText(
