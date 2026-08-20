@@ -29,7 +29,7 @@ LiveTranslate 采集系统声音（扬声器回环）→ 语音识别（VAD + AS
 
 ### 安装包（最终用户）
 
-- **Windows**：Release 页推荐 **web installer**（几 MB 的引导器，按你的硬件自动下载所需组件，含国内镜像加速）或完整安装器 `LiveTranslate-<版本>-setup.exe`（断网可用兜底）、便携 zip（解压即用，数据随包走，`start.cmd` 启动）。安装后全部数据保存在安装目录 `data\` 下，不写其他位置。
+- **Windows**：Release 页提供完整安装器 `LiveTranslate-<版本>-setup.exe`（断网可用）与便携 zip（解压即用，数据随包走，`start.cmd` 启动；web installer 引导器在计划中，当前未随 CI 发布）。安装后全部数据保存在安装目录 `data\` 下，不写其他位置。
 - **macOS**：DMG（签名/公证见 docs/release.md；CI 产物）
 - **Linux**：AppImage（增量更新）/ deb / rpm
 

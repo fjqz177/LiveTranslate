@@ -10,13 +10,15 @@
 ## 音频（PipeWire/PulseAudio）
 
 - [ ] monitor 源采集系统声音（pactl/parec）
+- [ ] **parec 退出自愈**：kill parec 进程 → 观察退避重启恢复采集（上限 5 次后悬浮窗横幅报"capture disabled"）——`AUD-3` 回归项
 - [ ] 无回环源时的「重新检测」引导（§3.6 err_linux_no_monitor）
-- [ ] 麦克风混入
+- [ ] 麦克风混入（**已知缺口 AUD-4：当前仅存设备 id，混音未实现**——验收时如实记录为不通过，待实现）
 - [ ] 设备热切换
 
 ## 热键
 
 - [ ] X11 XGrabKey 四组触发 + 冲突回退
+- [ ] **X11 热键稳定性专项（UI-9 回归）**：连续注册/注销热键 10 次不崩溃（XGrabKey 抓真实 root window，无 BadWindow 进程终止）
 - [ ] Wayland：明确降级提示（portal 待接入），托盘/悬浮窗兜底
 
 ## 桌面集成

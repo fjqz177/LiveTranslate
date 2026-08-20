@@ -8,7 +8,7 @@ LiveTranslate 是**实时音频翻译字幕工具**：采集系统音频回环 �
 
 - 仓库：`https://github.com/fjqz177/LiveTranslate`（origin）；上游 `TheDeathDragon/LiveTranslate`（upstream）
 - **uv workspace 双包**：`livetranslate`（GUI 应用，src/livetranslate）+ `livetranslate-server`（远程 GPU ASR 服务，src/livetranslate_server，FastAPI/faster-whisper）
-- 规模：`src/` + `tests/` 共 155 个 .py 文件、约 2 万行；pytest 约 453 项
+- 规模：`src/` + `tests/` 共 155 个 .py 文件、约 2 万行；pytest 全量 **673 passed + 1 skipped**（2026-08-20 REVIEW 整改后实测；server 包测试在无 fastapi 的 base 环境自跳过）
 - 目标平台：Windows 10/11、macOS 12+（Apple Silicon + Intel）、主流 Linux（X11 + Wayland）
 
 ## 2. 当前状态（接手基线，截至 commit fc24df4）
@@ -43,13 +43,14 @@ LiveTranslate 是**实时音频翻译字幕工具**：采集系统音频回环 �
 
 - **剩余工作全部是"环境外"的真人/真机/发布项**，按依赖顺序：
   1. G6 用户试跑（`docs/checklists/g6-user-test.md`，2–3 名真实用户，Phase 6 验收门）
-  2. **先补 macOS 音频采集（D13 spike），再做 G3/G4 真机验收**——Linux 后端代码完整仅欠真机验证；macOS 音频采集尚未接线（见下）
+  2. **先补 macOS 音频采集（D13 spike），再做 G3/G4 真机验收**——Linux 后端代码完整（回环采集 + 自愈重启）仅欠真机验证（mic 混音缺失，见下）；macOS 音频采集尚未接线（见下）
   3. G7 分发全链路冒烟（`docs/checklists/g7-release.md`）
   4. CI 首跑（ci.yml 由 push/PR 触发；release.yml 由 tag v* / 手动触发）与三平台产物验证
   5. winget manifest / Homebrew Cask 提交
   6. Phase 8：beta 发布 → 首批用户反馈 → 合并 main → v1.0.0
 - 已知代码级缺口（写文档/回复用户时要如实标注，不要假装完成）：
-  - **macOS 音频采集未完成**（比"真机验收待办"更靠前）：`audio/backends/coreaudio.py` 的 `_MiniaudioAdapter.open_capture` 抛 `NotImplementedError`（miniaudio 绑定 = 计划 D13 未执行，且 miniaudio 未进 pyproject 依赖）、ScreenCaptureKit 路径报"需 Phase 3 spike"、`tap_available` 硬编码 False——真机 macOS 目前无法启动采集；G3 之前必须先补 D13 spike
+  - **macOS 音频采集未完成**（比"真机验收待办"更靠前）：`audio/backends/coreaudio.py` 的 `_MiniaudioAdapter.open_capture` 抛 `NotImplementedError`（miniaudio 绑定 = 计划 D13 未执行，且 miniaudio 未进 pyproject 依赖）、ScreenCaptureKit 路径报"需 Phase 3 spike"、`tap_available` 硬编码 False——真机 macOS 无法采集；**启动不再崩溃**（miniaudio 懒加载 + 构造失败降级 null 后端，2026-08-20 修复），G3 可先验证降级提示；采集接线仍需 D13 spike
+  - **Linux mic 混音缺失**（AUD-4）：`pipewire.py` 的 `switch_mic` 仅记录设备 id，`read_chunk` 恒返回 `mic_rms=None`——回环采集完整，mic 混音/自动静音未实现且无降级提示（待实现或如实标注"仅回环完整"）
   - Wayland 全局热键（GlobalShortcuts portal）**未落地**，Wayland 下热键后端返回 Unavailable 并降级提示
   - macOS 更新运行时：Sparkle 2 接入待办，当前是"验签检查 + 手动安装"
   - ci.yml 的 macOS/Linux 腿目前只做 lockfile + lint，**不跑 pytest**（Windows 腿跑全门）
@@ -151,10 +152,10 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 - **`core/`**（纯核心）：
   - `paths.py` 运行时数据根解析（显式覆盖 > 冻结安装根 `data\` > 开发默认仓库根，`LIVETRANSLATE_PLATFORM_DIRS=1` 退回 platformdirs）；`settings.py` 原子写 + 旧 `user_settings.json`/platformdirs 设置单向迁移；`i18n.py` yaml 文案 + 语言表；`theme.py` 14 套样式预设 + 校验；`segment_text.py` pysbd 分句/回声去重/短句判定；`translator.py` LLM 客户端与请求装配；`pipeline.py` 实时流水线与增量 ASR 状态机；`transcript_writer.py` 会话转录三件套；`benchmark.py` 内置翻译基准；`diagnostics.py` 诊断收集与脱敏 zip；`systeminfo.py` 无 torch 加速器探测；`errors.py` 翻译错误分类（§3.6 文案键）；`updater.py` 更新清单验签/比对/下载校验。
 - **`modeling/`**：`registry.py`（模型注册表/纯规范化，无 I/O）、`cache.py`（缓存路径判定，models_dir 参数化）、`manager.py`（代理上下文 `_proxy_env`、`apply_cache_env()`、下载管理、向旧代码重导出）。
-- **`audio/`**：`backend.py`（`AudioBackend` Protocol：float32 16k mono、32ms 块、`read_chunk` 返回 (audio, mic_rms)）、`backends/`：wasapi（实测可用）、pipewire（parec 子进程，代码完整未真机验证）、**coreaudio（采集接线未完成，D13 待做）**、null；`resample.py`、`vad/{scorer,processor,segmenter}.py`（Silero VAD 经 onnxruntime，有状态 LSTM 支持 reset）。
+- **`audio/`**：`backend.py`（`AudioBackend` Protocol：float32 16k mono、32ms 块、`read_chunk` 返回 (audio, mic_rms)）、`backends/`：wasapi（实测可用）、pipewire（parec 子进程，回环完整、mic 混音缺失，未真机验证）、**coreaudio（采集接线未完成，D13 待做；懒加载降级已修复启动崩溃）**、null；`resample.py`、`vad/{scorer,processor,segmenter}.py`（Silero VAD 经 onnxruntime，有状态 LSTM 支持 reset）。
 - **`asr/`**：`protocol.py`（wire 协议 v1：transcribe/set_language/set_input_padding/ping/shutdown；`TranscriptionResult`/`EngineCapabilities`/`ASREngineBase`）、`worker.py`（子进程入口 + 引擎工厂表 `_ENGINE_FACTORIES`：whisper/funasr/anime-whisper/sensevoice-onnx）、`client.py`（主进程代理，spawn + Pipe + 超时）、`controller.py`（引擎切换/崩溃恢复/回收/探活状态机）、`remote.py`（远程服务器引擎，进程内 HTTP）、`registry.py`（`ENGINE_REGISTRY` + `recommend_engine`）、`availability.py`（extras 探针）、`engines/`（whisper/sensevoice/sensevoice_onnx/funasr/funasr_nano/anime_whisper）、`vendor/funasr_nano`（第三方 vendored 代码，ruff/mypy 排除，勿改）。
 - **`platform/`**：`hotkeys.py`（`HotkeyCombo` 跨平台表达式 + 映射）、`system.py`（`SystemIntegration`：打开路径/自启/单实例/`AcceleratorInfo`）、`permissions.py`（macOS 三权限）、`window.py`（Qt 优先的窗口函数，唯一可 import Qt）、`registry.py`（按 `sys.platform` 懒分发后端）+ `{hotkey,system,permission}_backends/`（win32/macos/x11/linux/unavailable）。
-- **`ui/`**：`app_shell.py`（托盘菜单/热键/跨窗口装配）、`overlay.py`（悬浮字幕窗，1191 行最复杂 UI）、`subtitle_window.py` + `subtitle_settings.py`（OBS 字幕窗与设置）、`panel/panel.py` + `panel/tabs/`（7 页：常规/翻译/识别/字幕/数据与存储/诊断/关于 + 独立基准工具窗；about 页渲染 i18n CHANGELOG 为 HTML）、`wizard.py`（首启向导）、`diagnostics.py`、`dialogs.py`、`log_window.py`、`icons.py`、`hotkeys.py`（Qt 信号适配）、`single_instance.py`（QLocalServer 唤醒）、`settings_bridge.py`（`SettingsStore`，Qt 信号包装纯持久层）、`platform_notes.py`。
+- **`ui/`**：`app_shell.py`（托盘菜单/热键/跨窗口装配）、`overlay.py`（悬浮字幕窗，1388 行最复杂 UI）、`subtitle_window.py` + `subtitle_settings.py`（OBS 字幕窗与设置）、`panel/panel.py` + `panel/tabs/`（7 页：常规/翻译/识别/字幕/数据与存储/诊断/关于 + 独立基准工具窗；about 页渲染 i18n CHANGELOG 为 HTML）、`wizard.py`（首启向导）、`diagnostics.py`、`dialogs.py`、`log_window.py`、`icons.py`、`hotkeys.py`（Qt 信号适配）、`single_instance.py`（QLocalServer 唤醒）、`settings_bridge.py`（`SettingsStore`，Qt 信号包装纯持久层）、`platform_notes.py`。
 - **`updater/`**：`swap.py`（sidecar：等待进程退出 → 目录改名换血 → detached 重启，失败回滚）+ `__main__.py`（冻结为 update_sidecar.exe）。
 - **`livetranslate_server/`**：`__main__.py`（FastAPI 服务，faster-whisper over HTTP）。
 
@@ -176,7 +177,7 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 
 - **`Translator._build_request_kwargs()` 是唯一的请求装配点**；改请求形状只动这里（`core/translator.py`）。
 - `no_think`：DeepSeek 端点/模型名 → `extra_body={"thinking":{"type":"disabled"}}`；其余（Qwen 等）→ `{"enable_thinking": False}`。
-- `json_response` → `response_format` json_schema `{"t": "翻译文本"}`。
+- `json_response` → `response_format`：默认兼容模式 `{"type": "json_object"}`（DeepSeek/Qwen 通用）；`json_schema_mode`（per-model 开关，旧模型自动保真迁移）才发 strict json_schema `{"t": "翻译文本"}`。
 - 系统提示词模板支持 `{source_lang}/{target_lang}/{context}` 占位符；预设 `PROMPT_PRESETS`：daily/esports/anime/webid。
 - 错误分类（`core/errors.py` → i18n 键）：401→`err_401`、429→`err_429`、代理→`err_proxy`、超时→`err_timeout`、连接拒绝→`err_conn_refused`；三面一致（行内/悬浮窗横幅/诊断卡）。输出重复回环抛 `RepetitionError`。
 - openai SDK 是 3.x 基线 + httpx 0.28 shim（`make_openai_client`）；升级 openai 4 前重验 httpx2 类型兼容性（pyproject 内有注释）。
@@ -185,7 +186,7 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 
 `asr/registry.py` 的 `ENGINE_REGISTRY`（8 项，GUI 按 tier 渲染）：faster-whisper、sensevoice-funasr（legacy torch 路径）、sensevoice-onnx（推荐，基础依赖即可跑）、whisper-cpp、mlx-whisper（仅 darwin）、funasr-nano（GGUF）、anime-whisper（日文特化）、remote（局域网 GPU 服务器）。`recommend_engine(platform, accelerator)`：Win CUDA→faster-whisper、Win CPU→sensevoice-onnx、macOS→sensevoice-onnx、Linux CUDA→faster-whisper、Linux CPU→sensevoice-onnx。
 
-- extras 映射（pyproject）：`engine-whisper`（faster-whisper）、`engine-funasr`（**funasr==1.4.2 精确 pin** + torch/torchaudio 2.11.0 + 大量传递依赖）、`engine-cuda`（torch，非 darwin）、`engine-sensevoice-onnx`（空列表占位，运行时用 base onnxruntime；fbank 前端为 `audio/fbank.py` 纯 numpy，SelfServe P0-A3 去 torchaudio）、`engine-mlx`/`engine-whispercpp`/`engine-nano`（空占位，绑定待 D13 spike 锁定）。
+- extras 映射（pyproject）：`engine-whisper`（faster-whisper）、`engine-funasr`（**funasr==1.4.2 精确 pin** + torch/torchaudio 2.11.0 + 大量传递依赖）、`engine-cuda`（torch，非 darwin）、`engine-sensevoice-onnx`（空列表占位，运行时用 base onnxruntime；fbank 前端为 `asr/fbank.py` 纯 numpy，SelfServe P0-A3 去 torchaudio）、`engine-mlx`/`engine-whispercpp`/`engine-nano`（空占位，绑定待 D13 spike 锁定）。
 - **funasr 升版本要走 `uv lock --upgrade-package funasr` + 引擎冒烟**，不得随手 bump（pyproject 注释有说明）。
 - worker 侧实际可加载：whisper/funasr/anime-whisper/sensevoice-onnx（子进程）+ remote-whisper（进程内 HTTP，不需要子进程隔离）。
 - 冻结产物（PyInstaller）无 pip：引擎依赖运行时由内嵌 uv 拉入安装目录 `data\engines` 引擎区（变体 cpu/cu126，ADR-007/SelfServe，**P1 运行时管理器未完成**）；GUI 里"识别"页显示引擎状态（可用/缺依赖/缺模型）并支持一键安装（开发版 = `uv sync --extra`）。
@@ -200,8 +201,8 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 
 ## 13. 平台差异与降级（detect → degrade → guide，禁止静默失败）
 
-- 音频：Windows WASAPI 回环（pyaudiowpatch，本机实测）；Linux PipeWire/PulseAudio monitor 源（pactl + parec 子进程，代码完整、未真机验证）；**macOS 三级链（tap → BlackHole → ScreenCaptureKit）仅决策逻辑与设备枚举已实现，采集流接线未完成（D13 spike 待做）**——处理 macOS 问题时不要假设它能采集。能力受限处给"平台提示"（设置→常规）与诊断面板说明。
-- 热键：Windows Win32 RegisterHotKey；macOS Carbon；Linux X11 XGrabKey。**Wayland 下无 XGrabKey**：`WAYLAND_DISPLAY` 存在时热键后端返回 Unavailable（GlobalShortcuts portal 未落地，属剩余工作），UI 给出降级说明。默认热键：Ctrl+Alt+P（暂停）/H（悬浮窗）/S（字幕窗）/C（清空），可重绑，被占用时提示回退。
+- 音频：Windows WASAPI 回环（pyaudiowpatch，本机实测）；Linux PipeWire/PulseAudio monitor 源（pactl + parec 子进程，回环完整、parec 退出自愈重启 + 超限上浮横幅，mic 混音缺失，未真机验证）；**macOS 三级链（tap → BlackHole → ScreenCaptureKit）仅决策逻辑与设备枚举已实现，采集流接线未完成（D13 spike 待做）；启动崩溃已修复（miniaudio 懒加载降级）**——处理 macOS 问题时不要假设它能采集。能力受限处给"平台提示"（设置→常规）与诊断面板说明。
+- 热键：Windows Win32 RegisterHotKey；macOS Carbon；Linux X11 XGrabKey（抓真实 root window）。**Wayland 下无 XGrabKey**：会话探测统一走 `platform/session.py::is_wayland_session()`（`WAYLAND_DISPLAY` 或 `XDG_SESSION_TYPE=wayland`），Wayland 下热键后端返回 Unavailable（GlobalShortcuts portal 未落地，属剩余工作），UI 给出降级说明。默认热键：Ctrl+Alt+P（暂停）/H（悬浮窗）/S（字幕窗）/C（清空），可重绑，被占用时提示回退。
 - 权限（仅 macOS 有意义）：microphone / screen_recording / accessibility 三态查询 + 跳系统设置（`platform/permission_backends/macos.py`）。
 - 加速器探测不依赖 torch：Win 查 nvcuda.dll + nvidia-smi；macOS arm64 → Metal；Linux 查 nvidia-smi/procfs。
 - 单实例：平台锁 + `QLocalServer` 唤醒（第二次启动唤醒已运行实例后退出）。
@@ -211,8 +212,8 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 ## 14. i18n / 主题 / 视觉规范
 
 - UI 文案全部进 `i18n/{zh,en}.yaml`，**zh/en 键奇偶一致**（`tests/core/test_i18n.py::test_zh_en_key_parity` 拦截）；§3.6 错误文案 28 条双列完整（另一测试拦截缺失翻译）。新增文案必须双写。
-- 主题：`core/theme.py` `STYLE_PRESETS`（default + 13 预设 = 14 套）；对比度校验（`tests/core/test_theme.py`）：字幕文本 ≥7:1，不达标必须 ≥2px 描边补偿；单一强调色。
-- 设计令牌（`docs/development/重做执行计划.md` §3.5，改视觉前先读）：背景 `#0E1116`、译文 `#F2F4F7`、原文 `#A9B2BF`、强调 `#4C8DFF`；动效 180ms OutCubic 进场/120ms 退场/紧凑 200ms，跟随 `reduce_motion`；状态设计：空态双分支、加载用真实进度、错误内联 + 关键错误横幅、降级态三角标识。
+- 主题：`core/theme.py` `STYLE_PRESETS`（default + 13 预设 = 14 套）；对比度守卫（`tests/core/test_theme.py` 参数化遍历全部预设）：字幕文本（original/translation）对背景 ≥7:1、时间戳等元信息 ≥3:1，半透明底（bg_opacity<200）强制声明 ≥2px 描边补偿（overlay 渲染光晕）；新增预设必须过守卫；overlay 元信息色统一走 `META_COLOR_*` 常量；单一强调色。
+- 设计令牌（`docs/development/重做执行计划.md` §3.5，改视觉前先读）：背景 `#0E1116`、译文 `#F2F4F7`、原文 `#A9B2BF`、强调 `#4C8DFF`；动效实测值：紧凑 200ms / 空态淡出 300ms / 字幕高度 150ms（命名常量，跟随 `reduce_motion`；原 180/120ms 规格已按实现校正）；状态设计：空态双分支、加载用真实进度、错误内联 + 关键错误横幅、降级态三角标识。
 - 错误文案纪律：无"Oops"、主动语态、每条给出"用户接下来该做什么"。
 
 ## 15. 打包 / 发布 / CI
@@ -242,7 +243,7 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 - `installer.iss` 必须 **UTF-8 带 BOM**（无 BOM 时 iscc 按 ANSI 读，非 ASCII 字节可能吞行导致 `[Code]` 段报 `'BEGIN' expected`）；`[Code]` 段是 PascalScript，`;` 不是注释（用 `//` 或 `{}`）；两级组件路径必须显式声明父组件。
 - 依赖 pin 的测试守护：base 出现 torch 字面量即红；torch/torchaudio 必须成对；pyaudiowpatch 必须带 win32 标记。
 - `src/livetranslate/asr/vendor/funasr_nano` 是 vendored 第三方代码：ruff/mypy 均排除，不要修改、不要给它写依赖。
-- `__init__.py` 保持空、仓库根无 .py、E402 仅 `__main__.py` 与 `modeling/manager.py` 两处带 noqa——都是测试守护的既有豁免，新增豁免要三思。
+- `__init__.py` 保持空、仓库根无 .py；E402 豁免经 `pyproject.toml` 的 `per-file-ignores` 仅放行 `__main__.py` 与 `modeling/manager.py`（src 无内联 `# noqa: E402`）——新增豁免要三思。
 - settings 写入必须走 `core/settings.py` 的原子写（tmp + replace）；新增设置键要考虑旧值兼容（读取处给默认值）。
 - 设置里 hub=ms（ModelScope）/hf（HuggingFace）双源下载；下载走 `modeling.manager._proxy_env` 代理上下文（system/none/URL 三态，经 *_PROXY 环境变量覆盖 torch.hub 与 httpx 版 hub_downloader）。
 - 队列满丢弃最旧段是刻意行为（实时性优先），日志会告警；改动吞吐相关逻辑先看 `pipeline.py` 的 `_enqueue_asr`。

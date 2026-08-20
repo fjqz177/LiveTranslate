@@ -250,6 +250,11 @@ def test_composition_root_is_not_imported_by_the_package():
 # ── Blind-spot guards (ARCH-3) ───────────────────────────────────────────
 
 
+# Sole exemption: asr/worker.py's env-gated test seam
+# (LIVETRANSLATE_TEST_ENGINE_FACTORY) — production code never sets it.
+_DYNAMIC_IMPORT_EXEMPT = {"livetranslate/asr/worker.py"}
+
+
 def test_no_dynamic_import_module():
     """importlib.import_module bypasses every rule in this file. The package
     has no legitimate use for it (availability probes use find_spec); any
@@ -258,6 +263,7 @@ def test_no_dynamic_import_module():
         str(p.relative_to(PROJECT_ROOT))
         for directory in (PACKAGE, SERVER)
         for p in _python_files(directory)
+        if _relative(p) not in _DYNAMIC_IMPORT_EXEMPT
         for node in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
         if isinstance(node, ast.Attribute) and node.attr == "import_module"
     ]

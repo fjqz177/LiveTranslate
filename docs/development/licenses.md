@@ -36,6 +36,12 @@
 | faster-whisper 系列（Systran） | 以 HuggingFace 模型卡为准 | 以模型卡为准 |
 | Whisper（OpenAI） | MIT | 已记录 |
 
+## 供应链信任与模型代码执行风险（SEC-4 记录）
+
+- **已接受风险**：SenseVoice/FunASR 模型经 `hub_downloader` 按 revision 下载并在 worker 进程内以 `trust_remote_code=True` 加载（`asr/engines/sensevoice.py`、`asr/engines/funasr_nano.py`、vendored funasr_nano）——若上游仓库被攻破，攻击面 = worker 进程内代码执行。
+- **缓解（2026-08-20 落地）**：① 下载经 `hub_downloader` 逐文件 sha256 校验（hub 提供时）；② 下载路径穿越校验（`_safe_dest`，拒绝 `..`/绝对路径/保留设备名）；③ silero torch.hub 回退 pin 到稳定 tag `v5.1`（不再跟随可变 master）；④ relaxed-SSL 回退默认关闭（`LIVETRANSLATE_RELAX_SSL=1` 显式门控）。
+- **残余缺口（待 D13/后续）**：ASR 模型仓库的**固定 revision pin** 尚未落实（ModelScope 树接口按文件返回各自 revision，无法整体 pin；HF 侧可达时补）；trust_remote_code 的模型侧消除需上游模型改为纯权重加载。
+
 ## 发布前待办
 
 - [ ] SenseVoice 模型许可复核归档（docs/development/licenses.md 本页）
