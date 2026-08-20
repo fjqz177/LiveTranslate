@@ -234,16 +234,34 @@ class AboutTab(TabBase):
     @pyqtSlot(str)
     def _on_apply_ready(self, staging_dir: str) -> None:
         import os
+        import secrets
         import subprocess
         import sys
         from pathlib import Path
 
+        from livetranslate.updater.swap import write_checksums
+
         root = Path(sys.executable).resolve().parent.parent
         app_dir = Path(sys.executable).resolve().parent
-        new_dir = Path(staging_dir) / app_dir.name
+        staging = Path(staging_dir)
+        new_dir = staging / app_dir.name
         sidecar = root / "tools" / "update_sidecar.exe"
+        # SEC-6: one-time token + full-tree checksum manifest written right
+        # after unpacking; the sidecar re-verifies before the swap (closes
+        # the verify→swap TOCTOU window against staged tampering).
+        token = secrets.token_hex(16)
+        checksums = staging / "checksums.json"
+        try:
+            write_checksums(new_dir, checksums)
+        except OSError as e:
+            self._on_apply_failed(f"failed to build checksum manifest: {e}")
+            return
         cmd = [
             str(sidecar),
+            "--protocol",
+            "2",
+            "--token",
+            token,
             "--app-dir",
             str(app_dir),
             "--new-dir",
@@ -252,6 +270,8 @@ class AboutTab(TabBase):
             str(os.getpid()),
             "--restart",
             str(app_dir / Path(sys.executable).name),
+            "--checksums",
+            str(checksums),
         ]
         creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) if os.name == "nt" else 0
         subprocess.Popen(cmd, cwd=str(root), creationflags=creationflags, close_fds=True)
