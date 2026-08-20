@@ -5,12 +5,21 @@ engine at it (Settings -> Recognition -> Remote ASR Server URL). The client
 (livetranslate.asr.remote) POSTs raw float32 PCM (16 kHz mono) to /transcribe
 and gets back the transcription as JSON.
 
-    uv run livetranslate-server --host 0.0.0.0 --port 8765 --model large-v3 --device cuda
+    uv run livetranslate-server --port 8765 --model large-v3 --device cuda
 
 Or from a plain pip environment:
 
     pip install faster-whisper fastapi uvicorn numpy
-    livetranslate-server --host 0.0.0.0 --port 8765 --model large-v3 --device cuda --compute-type float16
+    livetranslate-server --port 8765 --model large-v3 --device cuda --compute-type float16
+
+Security (SEC-5): the server binds 127.0.0.1 by default. To serve the LAN,
+bind 0.0.0.0 explicitly AND set a token so random LAN clients cannot inject
+audio (GPU DoS / plaintext speech):
+
+    livetranslate-server --host 0.0.0.0 --token <shared-secret> ...
+
+The client then needs the same token (Settings -> Recognition -> Remote ASR
+Server Token). Request bodies are capped at 25 MB (~6.5 minutes of audio).
 
 Notes:
 - For CUDA, faster-whisper/CTranslate2 needs the CUDA 12 cuBLAS and cuDNN 9
@@ -28,7 +37,7 @@ import time
 
 import numpy as np
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from faster_whisper import WhisperModel
@@ -40,6 +49,17 @@ app = FastAPI(title="Remote ASR Server")
 _model: WhisperModel = None
 # Serialize GPU access: the model can only run one transcription at a time.
 _gpu_lock = asyncio.Lock()
+
+# SEC-5: cap request bodies (~6.5 minutes of 16 kHz mono float32). A LAN
+# abuser must not be able to exhaust GPU memory with a multi-GB body.
+MAX_BODY_BYTES = 25 * 1024 * 1024
+
+
+def require_token(request: Request) -> None:
+    """FastAPI dependency: enforces the shared token when one is configured."""
+    expected = getattr(app.state, "token", None)
+    if expected and request.headers.get("x-asr-token", "") != expected:
+        raise HTTPException(status_code=401, detail="missing or invalid X-ASR-Token")
 
 
 @app.on_event("startup")
@@ -87,9 +107,18 @@ def _run_transcription(audio: np.ndarray, language):
 
 
 @app.post("/transcribe")
-async def transcribe(request: Request):
+async def transcribe(request: Request, _auth: None = Depends(require_token)):
     """Accept raw float32 PCM audio at 16kHz mono. Return transcription."""
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_BODY_BYTES:
+                return JSONResponse({"error": "request too large"}, status_code=413)
+        except ValueError:
+            return JSONResponse({"error": "invalid content-length"}, status_code=400)
     request_body = await request.body()
+    if len(request_body) > MAX_BODY_BYTES:
+        return JSONResponse({"error": "request too large"}, status_code=413)
     try:
         language, audio = _parse_request(request_body)
     except (ValueError, struct.error) as e:
@@ -117,21 +146,33 @@ async def transcribe(request: Request):
     }
 
 
-@app.get("/health")
+@app.get("/health", dependencies=[Depends(require_token)])
 async def health():
     return {"status": "ok", "model": app.state.args.model}
 
 
 def main():
     parser = argparse.ArgumentParser(description="Remote ASR Server")
-    parser.add_argument("--host", default="0.0.0.0", help="Bind address")
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Bind address (default 127.0.0.1; use 0.0.0.0 for LAN sharing, "
+        "and pair it with --token)",
+    )
     parser.add_argument("--port", type=int, default=8765, help="Bind port")
     parser.add_argument("--model", default="medium", help="Whisper model size")
     parser.add_argument("--device", default="cuda", help="Device: cuda or cpu")
     parser.add_argument("--compute-type", default="float16", help="Compute type")
+    parser.add_argument(
+        "--token",
+        default="",
+        help="Shared token (SEC-5): when set, every request must carry the "
+        "X-ASR-Token header with this value",
+    )
     args = parser.parse_args()
 
     app.state.args = args
+    app.state.token = args.token or None
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
 
 

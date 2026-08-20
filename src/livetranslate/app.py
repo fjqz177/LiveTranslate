@@ -438,6 +438,8 @@ class LiveTranslateApp:
             "remote_asr_url",
             self._config["asr"].get("remote_asr_url", "http://127.0.0.1:8765"),
         )
+        # SEC-5: optional shared token for the remote server (X-ASR-Token).
+        remote_asr_token = settings.get("remote_asr_token", "") or ""
 
         compute = self._config["asr"]["compute_type"]
         if engine_type == "whisper":
@@ -445,8 +447,9 @@ class LiveTranslateApp:
         elif engine_type == "funasr":
             signature_model = funasr_model
         elif engine_type == "remote-whisper":
-            # URL is part of the identity so editing it triggers a reconnect.
-            signature_model = remote_asr_url
+            # URL + token are part of the identity so editing either one
+            # triggers a reconnect.
+            signature_model = f"{remote_asr_url}|{remote_asr_token}"
         else:
             signature_model = engine_type
         signature = (engine_type, signature_model, device, hub, compute)
@@ -501,6 +504,7 @@ class LiveTranslateApp:
             "download_root": str((MODELS_DIR / "huggingface" / "hub").resolve()),
             "display_name": display_name,
             "remote_asr_url": remote_asr_url,
+            "remote_asr_token": remote_asr_token,
         }
         # Engine-venv paths (SelfServe P1-B3): engines that live outside the
         # frozen bundle (whisper/funasr/anime-whisper) load from the active

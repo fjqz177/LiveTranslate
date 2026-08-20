@@ -24,9 +24,13 @@ class RemoteASREngine:
     Implements the same interface as ASREngine for drop-in replacement.
     """
 
-    def __init__(self, server_url="http://127.0.0.1:8765", timeout=30.0):
+    def __init__(self, server_url="http://127.0.0.1:8765", timeout=30.0, token: str = ""):
         self._url = server_url.rstrip("/") + "/transcribe"
         self._health_url = server_url.rstrip("/") + "/health"
+        # SEC-5: the shared token rides the X-ASR-Token header on every
+        # request (health probe included — a token-gated server rejects
+        # anonymous health checks).
+        self._headers = {"X-ASR-Token": token} if token else {}
         # trust_env=False bypasses the system / HTTP(S)_PROXY: the URL points
         # straight at a LAN/localhost server, and routing localhost through a proxy
         # returns a non-JSON error page instead of connecting. Bound the connect
@@ -36,7 +40,7 @@ class RemoteASREngine:
 
         # Verify the server is reachable and speaks our protocol.
         try:
-            r = self._client.get(self._health_url)
+            r = self._client.get(self._health_url, headers=self._headers)
             r.raise_for_status()
             info = r.json()
         except Exception as e:
@@ -92,7 +96,7 @@ class RemoteASREngine:
         payload = header + audio.tobytes()
 
         try:
-            r = self._client.post(self._url, content=payload)
+            r = self._client.post(self._url, content=payload, headers=self._headers)
             r.raise_for_status()
             data = r.json()
         except Exception as e:

@@ -281,14 +281,25 @@ class VadTab(TabBase):
         self._on_engine_changed_whisper_vis(engine_idx)
         self._update_whisper_size_label()
 
-        # Remote ASR server URL — only visible when engine is Remote Whisper
-        self._remote_group = QGroupBox("Remote ASR Server")
-        remote_layout = QHBoxLayout(self._remote_group)
-        remote_layout.addWidget(QLabel("URL"))
+        # Remote ASR server URL + optional token — only visible when the
+        # engine is Remote Whisper. SEC-5: the token rides X-ASR-Token.
+        self._remote_group = QGroupBox(t("group_remote_asr"))
+        remote_layout = QVBoxLayout(self._remote_group)
+        remote_row = QHBoxLayout()
+        remote_row.addWidget(QLabel(t("label_remote_url")))
         self._remote_url_edit = QLineEdit(s.get("remote_asr_url", "http://127.0.0.1:8765"))
         self._remote_url_edit.setPlaceholderText("http://127.0.0.1:8765")
         self._remote_url_edit.editingFinished.connect(self.auto_save)
-        remote_layout.addWidget(self._remote_url_edit, 1)
+        remote_row.addWidget(self._remote_url_edit, 1)
+        remote_layout.addLayout(remote_row)
+        token_row = QHBoxLayout()
+        token_row.addWidget(QLabel(t("label_remote_token")))
+        self._remote_token_edit = QLineEdit(s.get("remote_asr_token", ""))
+        self._remote_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self._remote_token_edit.setToolTip(t("remote_token_hint"))
+        self._remote_token_edit.editingFinished.connect(self.auto_save)
+        token_row.addWidget(self._remote_token_edit, 1)
+        remote_layout.addLayout(token_row)
         layout.addWidget(self._remote_group)
         self._remote_group.setVisible(engine_idx == 3)
 
@@ -601,6 +612,7 @@ class VadTab(TabBase):
         url = self._remote_url_edit.text().strip()
         if url:
             self.settings["remote_asr_url"] = url
+        self.settings["remote_asr_token"] = self._remote_token_edit.text().strip()
         self.settings["whisper_model_size"] = self._selected_whisper_model()
         dev_text = self._asr_device.currentText()
         self.settings["asr_device"] = dev_text.split(" (")[0]

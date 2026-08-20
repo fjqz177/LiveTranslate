@@ -241,7 +241,8 @@ class AsrController:
             from livetranslate.asr.remote import RemoteASREngine
 
             url = config.get("remote_asr_url") or "http://127.0.0.1:8765"
-            engine = RemoteASREngine(server_url=url)
+            # SEC-5: shared token (X-ASR-Token) when the server requires one.
+            engine = RemoteASREngine(server_url=url, token=config.get("remote_asr_token") or "")
             language = config.get("language")
             if language:
                 engine.set_language(language)
