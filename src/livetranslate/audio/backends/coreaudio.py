@@ -24,7 +24,7 @@ import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from livetranslate.audio.backend import DeviceInfo
+from livetranslate.audio.backend import AudioBackendUnavailable, DeviceInfo
 
 if TYPE_CHECKING:
     import numpy as np
@@ -71,14 +71,27 @@ class _MiniaudioAdapter:
     locked here). All OS-specific stream handling lives in this class."""
 
     def __init__(self) -> None:
-        import miniaudio
+        # AUD-1: miniaudio is imported lazily on first use, not here. It is
+        # not a project dependency yet (capture wiring is D13); importing it
+        # eagerly crashed every macOS startup before any UI appeared.
+        self._ma: object | None = None
 
-        self._ma = miniaudio
+    def _module(self) -> object:
+        if self._ma is None:
+            try:
+                import miniaudio
+            except ImportError as e:
+                raise AudioBackendUnavailable(
+                    "miniaudio is not installed; macOS capture wiring is pending (D13)"
+                ) from e
+            self._ma = miniaudio
+        return self._ma
 
     def list_devices(self) -> tuple[list[DeviceInfo], list[DeviceInfo]]:
+        ma = self._module()
         outputs: list[DeviceInfo] = []
         inputs: list[DeviceInfo] = []
-        for dev in self._ma.Devices():
+        for dev in ma.Devices():
             is_input = dev.max_input_channels > 0
             info = DeviceInfo(
                 id=dev.name,
@@ -105,6 +118,7 @@ class _MiniaudioAdapter:
         name of the output pair (Tier 1) — the D13 spike pins the exact
         binding call shapes here.
         """
+        self._module()  # fail as AudioBackendUnavailable before the stub
         raise NotImplementedError("miniaudio stream wiring lands with D13")
 
 
@@ -149,12 +163,19 @@ class CoreAudioBackend:
         self._chunk_ms = chunk_ms
         self._device_id = device_id
         self._mic_id = mic_id
-        _, version_string, _ = platform.mac_ver()
-        tier = select_capture_tier(
-            parse_macos_version(version_string),
-            tap_available=False,  # D13 spike decides (macOS 15+ tap API)
-            devices=self.list_inputs() + self.list_outputs(),
-        )
+        # mac_ver() -> (release, versioninfo, machine); release is the
+        # "14.6.1"-style string (versioninfo is a tuple — do not unpack it).
+        version_string, _, _ = platform.mac_ver()
+        try:
+            tier = select_capture_tier(
+                parse_macos_version(version_string),
+                tap_available=False,  # D13 spike decides (macOS 15+ tap API)
+                devices=self.list_inputs() + self.list_outputs(),
+            )
+        except AudioBackendUnavailable as e:
+            self._last_error = str(e)
+            log.error(f"macOS capture unavailable: {e}")
+            return
         self._tier = tier
         log.info(f"macOS capture tier selected: {tier.name} ({tier.explanation})")
         if tier.name == "sck":
@@ -163,12 +184,17 @@ class CoreAudioBackend:
             )
             log.error(self._last_error)
             return
-        self._stream = self._ma.open_capture(
-            device_name=device_id,
-            sample_rate=sample_rate,
-            chunk_ms=chunk_ms,
-            on_chunk=self._on_chunk,
-        )
+        try:
+            self._stream = self._ma.open_capture(
+                device_name=device_id,
+                sample_rate=sample_rate,
+                chunk_ms=chunk_ms,
+                on_chunk=self._on_chunk,
+            )
+        except (AudioBackendUnavailable, NotImplementedError) as e:
+            self._last_error = str(e)
+            log.error(f"macOS capture start failed: {e}")
+            return
         self._running = True
 
     def _on_chunk(self, chunk: np.ndarray) -> None:

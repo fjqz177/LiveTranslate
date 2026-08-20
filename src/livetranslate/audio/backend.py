@@ -17,6 +17,13 @@ if TYPE_CHECKING:
 DeviceKind = Literal["loopback", "input"]
 
 
+class AudioBackendUnavailable(RuntimeError):
+    """A backend cannot be constructed or used on this machine (missing
+    binding/driver, unsupported platform variant). Construction layers must
+    degrade instead of crashing — the app stays usable and diagnostics tell
+    the truth (detect → degrade → guide)."""
+
+
 @dataclass(frozen=True)
 class DeviceInfo:
     id: str
