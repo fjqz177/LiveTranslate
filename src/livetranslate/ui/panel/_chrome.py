@@ -167,6 +167,11 @@ QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {
 QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus {
     border-color: #4C8DFF;
 }
+QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QLineEdit:disabled {
+    color: #57606A;
+    background: #10141B;
+    border-color: #1C232E;
+}
 QComboBox::drop-down {
     border: none;
     width: 18px;
@@ -465,6 +470,11 @@ QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {
 }
 QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus {
     border-color: #4C8DFF;
+}
+QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QLineEdit:disabled {
+    color: #8C959F;
+    background: #F0F3F6;
+    border-color: #D8DFE6;
 }
 QComboBox::drop-down {
     border: none;

@@ -125,6 +125,8 @@ incremental_asr_tooltip: "连续语音时每隔一段时间自动输出已完成
 label_interim_interval: "识别间隔:"
 silence_auto: "自动"
 silence_fixed: "固定"
+silence_dur_disabled_tooltip: "静音模式为「自动」时停顿时长由 VAD 自动判定，此值不生效；切换为「固定」后可手动调整"
+interim_interval_disabled_tooltip: "需先勾选「增量识别」，识别间隔才可调整"
 
 # 翻译标签页
 group_active_model: "当前模型 (用于翻译管线)"

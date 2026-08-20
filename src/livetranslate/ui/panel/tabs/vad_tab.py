@@ -376,6 +376,10 @@ class VadTab(TabBase):
         self._silence_duration.setValue(s.get("silence_duration", 0.8))
         self._silence_duration.setSuffix(" s")
         self._silence_duration.setEnabled(saved_smode != "auto")
+        # Disabled in Auto mode: explain why on hover (Qt hides tooltips on
+        # disabled widgets unless WA_AlwaysShowToolTips is set).
+        self._silence_duration.setToolTip(t("silence_dur_disabled_tooltip"))
+        self._silence_duration.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
         self._silence_duration.valueChanged.connect(self._on_timing_changed)
         self._silence_duration.valueChanged.connect(self.auto_save)
 
@@ -401,9 +405,12 @@ class VadTab(TabBase):
         self._interim_interval_spin.setValue(s.get("interim_interval", 2.0))
         self._interim_interval_spin.setSuffix(" s")
         self._interim_interval_spin.setEnabled(s.get("incremental_asr", False))
+        # Disabled until Incremental ASR is checked: explain why on hover.
+        self._interim_interval_spin.setToolTip(t("interim_interval_disabled_tooltip"))
+        self._interim_interval_spin.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
         self._interim_interval_spin.valueChanged.connect(self._on_timing_changed)
         self._interim_interval_spin.valueChanged.connect(self.auto_save)
-        self._incremental_asr_cb.toggled.connect(self._interim_interval_spin.setEnabled)
+        self._incremental_asr_cb.toggled.connect(self._on_incremental_toggled)
         timing_layout.addWidget(QLabel(t("label_interim_interval")), 5, 0)
         timing_layout.addWidget(self._interim_interval_spin, 5, 1)
 
@@ -767,6 +774,14 @@ class VadTab(TabBase):
 
     def _on_silence_mode_changed(self, index):
         self._silence_duration.setEnabled(index == 1)
+        # Auto mode: keep the "why disabled" tooltip; Fixed mode: clear it.
+        self._silence_duration.setToolTip("" if index == 1 else t("silence_dur_disabled_tooltip"))
+
+    def _on_incremental_toggled(self, checked):
+        self._interim_interval_spin.setEnabled(checked)
+        self._interim_interval_spin.setToolTip(
+            "" if checked else t("interim_interval_disabled_tooltip")
+        )
 
     def _on_vad_mode_changed(self, index):
         modes = ["silero", "energy", "disabled"]

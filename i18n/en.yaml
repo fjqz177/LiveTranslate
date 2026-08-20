@@ -125,6 +125,8 @@ incremental_asr_tooltip: "Auto-output completed sentences periodically during co
 label_interim_interval: "Interim interval:"
 silence_auto: "Auto"
 silence_fixed: "Fixed"
+silence_dur_disabled_tooltip: "In Auto mode the pause is judged by the VAD automatically and this value is ignored; switch to Fixed to adjust it manually"
+interim_interval_disabled_tooltip: "Enable Incremental ASR first to adjust the interim interval"
 
 # Translation tab
 group_active_model: "Active Model (used in pipeline)"
