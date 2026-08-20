@@ -153,6 +153,9 @@ class Pipeline:
         self._tl_executor: ThreadPoolExecutor = ThreadPoolExecutor(max_workers=8)
 
         self._target_language: str = config["translation"]["target_language"]
+        # CORE-11: snapshot of the expected ASR language; the ASR thread
+        # never touches the Qt panel (app pushes changes via set_asr_language).
+        self._asr_language: str = "auto"
 
         self._asr_count: int = 0
         self._translate_count: int = 0
@@ -235,6 +238,14 @@ class Pipeline:
         if self._translator:
             self._translator.set_target_language(lang)
 
+    def set_asr_language(self, lang: str) -> None:
+        """Expected ASR language for the language filter (CORE-11).
+
+        The value is a snapshot owned by the pipeline — the ASR thread must
+        never read the Qt panel's settings dict; the app layer pushes
+        changes here via the settings bridge."""
+        self._asr_language = lang or "auto"
+
     def set_incremental(self, enabled: bool) -> None:
         self._incremental_enabled = bool(enabled)
 
@@ -272,21 +283,44 @@ class Pipeline:
         if self._capture_thread:
             self._capture_thread.join(timeout=3)
             self._capture_thread = None
-        self._asr_queue.put(None)
+        # CORE-2: never block on the sentinel — evict one slot when the
+        # queue is full (or the ASR thread died); the ASR loop exits on
+        # `_running=False` anyway, so leftovers are simply discarded. The
+        # sentinel only accelerates the shutdown.
+        if self._asr_queue.full():
+            with contextlib.suppress(queue.Empty):
+                self._asr_queue.get_nowait()
+        try:
+            self._asr_queue.put_nowait(None)
+        except queue.Full:
+            log.warning("ASR queue refused sentinel; proceeding without it")
         if self._asr_thread:
             self._asr_thread.join(timeout=10)
             if self._asr_thread.is_alive():
                 log.warning("ASR thread still running after timeout, proceeding with cleanup")
             self._asr_thread = None
-        # Flush remaining VAD buffer after pipeline threads are done
-        if self._interim_active:
-            remaining = self._vad.force_flush()
-            if remaining is not None and self._asr_ctl.ready:
-                self._process_interim_final(remaining)
-        else:
-            remaining = self._vad.flush()
-            if remaining is not None and self._asr_ctl.ready:
-                self._process_segment(remaining)
+
+        # CORE-10: flush the remaining VAD buffer on a bounded helper thread.
+        # The old code transcribed on the calling (UI) thread — a hung worker
+        # froze the app for the full 60s transcribe timeout. Best effort, 3s.
+        def _flush_tail() -> None:
+            try:
+                if self._interim_active:
+                    remaining = self._vad.force_flush()
+                    if remaining is not None and self._asr_ctl.ready:
+                        self._process_interim_final(remaining)
+                else:
+                    remaining = self._vad.flush()
+                    if remaining is not None and self._asr_ctl.ready:
+                        self._process_segment(remaining)
+            except Exception:
+                log.exception("Failed to flush VAD tail on stop")
+
+        flush_thread = threading.Thread(target=_flush_tail, daemon=True)
+        flush_thread.start()
+        flush_thread.join(timeout=3)
+        if flush_thread.is_alive():
+            log.warning("VAD tail flush timed out; discarding remaining audio")
         self._interim_active = False
         self._interim_pending = ""
         self._last_interim_samples = 0
@@ -342,14 +376,13 @@ class Pipeline:
         alnum_chars = sum(1 for c in original_text if c.isalnum())
         if seg_len >= 2.0 and alnum_chars <= 3:
             log.debug(
-                f"Noise filter: {seg_len:.1f}s segment produced only '{original_text}', skipping"
+                f"Noise filter: {seg_len:.1f}s segment produced only "
+                f"{alnum_chars} alnum chars, skipping"
             )
             return
 
         source_lang = result.language
-        asr_lang_setting = (
-            self._panel.get_settings().get("asr_language", "auto") if self._panel else "auto"
-        )
+        asr_lang_setting = self._asr_language
         if asr_lang_setting != "auto" and source_lang != asr_lang_setting:
             log.info(
                 f"Language filter: expected '{asr_lang_setting}' but got '{source_lang}', "
@@ -527,9 +560,7 @@ class Pipeline:
         if not original_text or not any(c.isalnum() for c in original_text):
             return
 
-        asr_lang_setting = (
-            self._panel.get_settings().get("asr_language", "auto") if self._panel else "auto"
-        )
+        asr_lang_setting = self._asr_language
         if asr_lang_setting != "auto" and source_lang != asr_lang_setting:
             log.info(
                 f"Language filter: expected '{asr_lang_setting}' but got '{source_lang}', discarding: {original_text[:60]}"
@@ -603,11 +634,7 @@ class Pipeline:
             if self._interim_pending:
                 text = self._interim_pending
                 self._interim_pending = ""
-                lang = (
-                    self._panel.get_settings().get("asr_language", "auto")
-                    if self._panel
-                    else "auto"
-                )
+                lang = self._asr_language
                 if lang == "auto":
                     lang = "unknown"
                 self._process_segment_text(text, lang)
@@ -690,9 +717,12 @@ class Pipeline:
 
             self._enqueue_asr("vad_flush", speech_segment)
 
-    def _enqueue_asr(self, seg_type: str, segment: FloatArray | None) -> None:
+    def _put_asr_drop_oldest(self, item: tuple[str, FloatArray | None] | None) -> None:
+        """Enqueue with the drop-oldest policy (realtime-first discipline):
+        never block — if the queue is full, evict the oldest entry so the
+        most recent audio always gets a slot."""
         try:
-            self._asr_queue.put_nowait((seg_type, segment))
+            self._asr_queue.put_nowait(item)
         except queue.Full:
             try:
                 dropped = self._asr_queue.get_nowait()
@@ -701,9 +731,12 @@ class Pipeline:
             except queue.Empty:
                 pass
             try:
-                self._asr_queue.put_nowait((seg_type, segment))
+                self._asr_queue.put_nowait(item)
             except queue.Full:
                 log.warning("ASR queue still full after drop, skipping segment")
+
+    def _enqueue_asr(self, seg_type: str, segment: FloatArray | None) -> None:
+        self._put_asr_drop_oldest((seg_type, segment))
 
     def _asr_loop(self) -> None:
         while self._running:
@@ -748,7 +781,9 @@ class Pipeline:
             except queue.Empty:
                 break
             if item is None or item[0] != "interim":
-                self._asr_queue.put(item)
+                # Put the first non-interim item back under the same
+                # drop-oldest discipline — never a blocking put (CORE-2).
+                self._put_asr_drop_oldest(item)
                 break
 
     # --- Translation ---

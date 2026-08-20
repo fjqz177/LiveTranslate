@@ -1,6 +1,7 @@
 """Tests for pipeline.py orchestration with fake components (no Qt, no audio)."""
 
 import logging
+import queue
 import time
 
 import numpy as np
@@ -226,9 +227,26 @@ class TestSegmentText:
         p = _make(transcript=transcript)
         p.set_overlay(overlay)
         p.set_panel(FakePanel(asr_language="ja"))
+        # CORE-11: the filter reads the pipeline snapshot (pushed by the app
+        # layer), never the panel dict directly.
+        p.set_asr_language("ja")
         p._process_segment_text("english text here", "en")
         assert overlay.messages == []
         assert p.asr_count == 0
+
+    def test_language_filter_ignores_panel_until_snapshot_set(self):
+        overlay = FakeOverlay()
+        p = _make()
+        p.set_overlay(overlay)
+        p.set_panel(FakePanel(asr_language="ja"))
+        # Snapshot defaults to "auto": the panel's dict must not influence
+        # the ASR thread even though it was set.
+        p._process_segment_text("english text here", "en")
+        assert len(overlay.messages) == 1
+        assert p.asr_count == 1
+        p.set_asr_language("ja")
+        p._process_segment_text("more english", "en")
+        assert p.asr_count == 1  # discarded: count did not grow
 
     def test_empty_text_ignored(self):
         overlay = FakeOverlay()
@@ -273,8 +291,8 @@ class TestProcessSegment:
 class TestQueueHelpers:
     def test_enqueue_drops_oldest_when_full(self):
         p = _make()
-        for i in range(16):
-            p._enqueue_asr("interim", i)
+        for _i in range(16):
+            p._enqueue_asr("interim", _i)
         p._enqueue_asr("vad_flush", "newest")
         items = []
         while not p._asr_queue.empty():
@@ -426,3 +444,90 @@ class TestLogTranscriptGate:
             p._process_segment_text("top secret speech again", "en")
         for msg in self._records(caplog):
             assert "top secret speech again" not in msg
+
+
+class TestQueueDiscipline:
+    """CORE-2: the ASR queue must never block a producer — full means
+    drop-oldest, and drain/stop replays respect the same discipline."""
+
+    def test_enqueue_drops_oldest_when_full(self):
+        p = _make()
+        p._asr_queue = queue.Queue(maxsize=3)
+        for _i in range(3):
+            p._enqueue_asr("segment", np.zeros(16, dtype=np.float32))
+        # Now full; the 4th entry must evict the oldest.
+        p._enqueue_asr("vad_flush", np.zeros(16, dtype=np.float32))
+        items = [p._asr_queue.get_nowait() for _ in range(3)]
+        assert items[0][0] == "segment"  # first two segments survive...
+        assert items[1][0] == "segment"
+        assert items[2][0] == "vad_flush"  # ...oldest was dropped
+
+    def test_drain_replays_non_interim_without_blocking(self):
+        p = _make()
+        p._asr_queue = queue.Queue(maxsize=4)
+        p._enqueue_asr("interim", None)
+        p._enqueue_asr("interim", None)
+        p._enqueue_asr("vad_flush", np.zeros(16, dtype=np.float32))
+        p._drain_interim_duplicates()
+        remaining = [p._asr_queue.get_nowait() for _ in range(1)]
+        assert remaining[0][0] == "vad_flush"
+
+    def test_drain_empties_when_only_interim(self):
+        p = _make()
+        p._asr_queue = queue.Queue(maxsize=2)
+        p._enqueue_asr("interim", None)
+        p._enqueue_asr("interim", None)
+        p._drain_interim_duplicates()
+        assert p._asr_queue.empty()
+
+
+class TestStopBoundedness:
+    """CORE-2/CORE-10: stop() must return in bounded time even with a full
+    queue, a dead ASR thread or a hung worker."""
+
+    def test_stop_with_full_queue_returns_promptly(self):
+        p = _make()
+        p._asr_queue = queue.Queue(maxsize=16)
+        for _i in range(16):
+            p._asr_queue.put_nowait(("segment", np.zeros(16, dtype=np.float32)))
+        start = time.monotonic()
+        p.stop()
+        assert time.monotonic() - start < 5
+
+    def test_stop_with_dead_asr_thread_returns_promptly(self):
+        p = _make()
+        p._asr_queue = queue.Queue(maxsize=16)
+        # ASR thread "died" without consuming: queue stays full.
+        for _i in range(16):
+            p._asr_queue.put_nowait(("segment", np.zeros(16, dtype=np.float32)))
+        start = time.monotonic()
+        p.stop()
+        assert time.monotonic() - start < 5
+        # The sentinel made it in (evicting one backlog slot); leftovers
+        # stay queued but are harmless — the ASR loop exits on _running.
+        items = []
+        while not p._asr_queue.empty():
+            items.append(p._asr_queue.get_nowait())
+        assert items[-1] is None  # sentinel at the tail
+        assert len(items) == 16  # 15 leftover segments + sentinel
+
+    def test_stop_flush_tail_is_bounded(self):
+        """A hung worker must not freeze stop(): the VAD tail flush runs on
+        a bounded helper thread."""
+
+        class SlowCtl(FakeCtl):
+            ready = True
+
+            def transcribe(self, audio, kind, **kwargs):
+                time.sleep(30)  # simulate a hung worker
+                return None, 0.0
+
+        class FlushVAD(FakeVAD):
+            def force_flush(self):
+                return np.zeros(16000, dtype=np.float32)
+
+        p = _make(asr_ctl=SlowCtl(), vad=FlushVAD())
+        p._interim_active = True  # force the flush path
+        start = time.monotonic()
+        p.stop()
+        assert time.monotonic() - start < 10

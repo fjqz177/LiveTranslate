@@ -286,6 +286,9 @@ class LiveTranslateApp:
             self._overlay.apply_style(settings["style"])
         if "asr_language" in settings:
             self._asr_ctl.set_language(settings["asr_language"])
+            # CORE-11: push the snapshot so the ASR thread never reads the
+            # Qt panel's settings dict directly.
+            self._pipeline.set_asr_language(settings["asr_language"])
         if "sensevoice_pad_seconds" in settings:
             self._asr_ctl.set_padding("funasr", settings["sensevoice_pad_seconds"])
         if "whisper_pad_seconds" in settings:
