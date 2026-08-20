@@ -16,7 +16,7 @@ torch = pytest.importorskip("torch")
 torchaudio = pytest.importorskip("torchaudio")
 from torchaudio.compliance import kaldi  # noqa: E402
 
-from livetranslate.audio.fbank import fbank as np_fbank  # noqa: E402
+from livetranslate.asr.fbank import fbank as np_fbank  # noqa: E402
 
 SENSEVOICE_KW = {
     "num_mel_bins": 80,

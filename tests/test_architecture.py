@@ -192,19 +192,22 @@ def test_only_window_module_may_import_qt():
 
 
 def test_engines_stay_behind_the_contract():
-    """asr/engines may only depend on protocol/i18n/paths/modeling/vendor
-    (and the asr-internal fbank frontend)."""
-    forbidden = (
-        "PyQt6",
-        "livetranslate.ui",
-        "livetranslate.core.translator",
-        "livetranslate.core.pipeline",
+    """asr/engines may only depend on the ASR layer itself plus the shared
+    pure modules (i18n/paths/modeling/vendor) — a whitelist, so anything
+    new (e.g. a stray Qt or audio-capture import) fails loudly instead of
+    silently widening the contract (ARCH-2: audio.fbank was migrated into
+    asr.fbank to keep this rule honest)."""
+    allowed = (
+        "livetranslate.asr",
+        "livetranslate.core.i18n",
+        "livetranslate.core.paths",
+        "livetranslate.modeling",
     )
     offenders = [
-        f"{_relative(p)} -> {prefix}"
+        f"{_relative(p)} -> {name}"
         for p in _python_files(PACKAGE / "asr" / "engines")
-        for prefix in forbidden
-        if _has_import(p, prefix)
+        for name in _imports_of(p)
+        if name.startswith("livetranslate") and not name.startswith(allowed)
     ]
     assert not offenders, f"engine backends must stay behind the contract: {offenders}"
 

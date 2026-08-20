@@ -516,6 +516,7 @@ diag_no: "Unavailable"
 
 # Engine status & install (recognition page)
 engine_status_available: "Engine ready"
+engine_status_not_implemented: "On the roadmap but not wired into the ASR worker yet (binding lands with D13) — not selectable."
 engine_status_needs_extras: "This engine needs extra components (model ~{size} GB). Install to enable it."
 engine_status_needs_model: "Engine ready; the model downloads automatically on switch."
 engine_status_unsupported: "Not supported on this platform."

@@ -14,7 +14,13 @@ from typing import Literal
 
 from livetranslate.core.paths import models_dir
 
-EngineStatus = Literal["available", "needs-extras", "needs-model", "unsupported"]
+EngineStatus = Literal[
+    "available",
+    "needs-extras",
+    "needs-model",
+    "unsupported",
+    "not-implemented",  # ASR-1: declared in the registry, no worker factory yet
+]
 
 # extra -> importable module probe (shared with the panel install button).
 # sensevoice-onnx has no extra (fbank is the numpy port, inference is
@@ -48,6 +54,10 @@ def engine_status(engine_id: str, platform: str) -> EngineStatus:
         raise KeyError(f"unknown engine id: {engine_id}")
     if platform not in spec.platforms:
         return "unsupported"
+    if not spec.worker_ready:
+        # ASR-1: never masquerade "not wired up yet" as "deps missing" —
+        # installing extras can never make this engine work today.
+        return "not-implemented"
     for extra in spec.extras:
         if not extras_installed(EXTRAS_PROBE_MAP.get(extra, (extra,))):
             return "needs-extras"

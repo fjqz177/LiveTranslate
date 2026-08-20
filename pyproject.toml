@@ -83,7 +83,7 @@ engine-funasr = [
 # CUDA variant (Windows/Linux only — macOS has no CUDA wheels). VAD stays on
 # CPU onnxruntime (microsecond latency, GPU EPs arrive via engine packs).
 engine-cuda = ["torch==2.11.0; sys_platform != 'darwin'"]
-# Frontend (fbank/LFR) is the pure-numpy port in audio/fbank.py (SelfServe
+# Frontend (fbank/LFR) is the pure-numpy port in asr/fbank.py (SelfServe
 # P0-A3); the neural part runs in onnxruntime (base). No extra needed — the
 # group exists so asr/registry extras tables stay uniform. The ONNX model
 # itself is produced by scripts/export_sensevoice_onnx.py.

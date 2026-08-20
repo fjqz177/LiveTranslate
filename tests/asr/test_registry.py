@@ -20,13 +20,39 @@ class TestRegistry:
     def test_extras_only_declared_where_needed(self):
         assert ENGINE_REGISTRY["sensevoice-onnx"].extras == (
             "engine-sensevoice-onnx",
-        )  # torchaudio frontend
+        )  # numpy fbank frontend lives in base; the ONNX model gates status
         assert ENGINE_REGISTRY["faster-whisper"].extras == ("engine-whisper",)
         assert ENGINE_REGISTRY["mlx-whisper"].platforms == ("darwin",)
 
     def test_every_engine_supports_at_least_one_platform(self):
         for spec in ENGINE_REGISTRY.values():
             assert spec.platforms
+
+    def test_worker_ready_matches_worker_factories(self):
+        """ASR-1: worker_ready must mirror asr/worker._ENGINE_FACTORIES
+        (plus the in-process remote engine). A declared-but-unwired engine
+        (e.g. whisper-cpp before D13) must be flagged, never selectable
+        as if the extras were merely missing."""
+        from livetranslate.asr.worker import _ENGINE_FACTORIES
+
+        # Registry id -> worker-config engine_type alias (the settings layer
+        # stores the worker-side name; legacy funasr ids normalize to "funasr",
+        # and funasr-nano loads through the funasr factory with its model key).
+        id_to_worker = {
+            "faster-whisper": "whisper",
+            "sensevoice-funasr": "funasr",
+            "sensevoice-onnx": "sensevoice-onnx",
+            "funasr-nano": "funasr",
+            "anime-whisper": "anime-whisper",
+            "remote": "remote",  # in-process HTTP client, no worker process
+        }
+        worker_ids = set(_ENGINE_FACTORIES) | {"remote"}
+        for engine_id, spec in ENGINE_REGISTRY.items():
+            effective = id_to_worker.get(engine_id, engine_id)
+            if effective in worker_ids:
+                assert spec.worker_ready, f"{engine_id} has a factory but is not worker_ready"
+            else:
+                assert not spec.worker_ready, f"{engine_id} claims worker_ready but has none"
 
 
 class TestRecommend:

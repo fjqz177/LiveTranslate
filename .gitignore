@@ -43,3 +43,6 @@ release/
 packaging/.update_private.key
 packaging/latest.json
 packaging/latest.json.sig
+# DSH agent runtime state (local only)
+.omo/
+

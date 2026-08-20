@@ -1,7 +1,7 @@
 """SenseVoice via onnxruntime (torch-free inference, Phase 5).
 
 Frontend (fbank + LFR stacking) runs on the pure-numpy port in
-livetranslate.audio.fbank (SelfServe P0-A3, parity-tested against
+livetranslate.asr.fbank (SelfServe P0-A3, parity-tested against
 torchaudio at 1e-4) — the same math funasr uses — while the neural part
 runs in onnxruntime, so the engine needs no funasr/modelscope/torch. The
 ONNX model is produced by scripts/export_sensevoice_onnx.py and cached at
@@ -16,12 +16,12 @@ from pathlib import Path
 
 import numpy as np
 
+from livetranslate.asr.fbank import fbank
 from livetranslate.asr.protocol import (
     ASREngineBase,
     EngineCapabilities,
     TranscriptionResult,
 )
-from livetranslate.audio.fbank import fbank
 
 log = logging.getLogger("LiveTranslate.SenseVoiceOnnx")
 

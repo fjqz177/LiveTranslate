@@ -423,6 +423,8 @@ class VadTab(TabBase):
 
         if status == "available":
             text = t("engine_status_available")
+        elif status == "not-implemented":
+            text = t("engine_status_not_implemented")
         elif status == "needs-extras":
             text = t("engine_status_needs_extras").format(size=spec.download_gb)
         elif status == "needs-model":

@@ -515,6 +515,7 @@ diag_no: "不可用"
 
 # 引擎状态与安装（识别页）
 engine_status_available: "引擎可用"
+engine_status_not_implemented: "该引擎已列入路线图但尚未接入（worker 绑定待 D13），暂不可用。"
 engine_status_needs_extras: "该引擎需要额外组件（模型约 {size} GB），点击安装后自动启用。"
 engine_status_needs_model: "引擎已就绪，切换后将自动下载模型。"
 engine_status_unsupported: "当前平台不支持该引擎。"

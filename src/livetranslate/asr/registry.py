@@ -24,6 +24,11 @@ class EngineSpec:
     extras: tuple[str, ...] = ()  # engine-* groups required at runtime
     platforms: tuple[str, ...] = ()  # "win32" / "darwin" / "linux"
     download_gb: float = 0.0  # first-run model download estimate
+    # ASR-1: whether the ASR worker actually has a factory for this engine
+    # (asr/worker._ENGINE_FACTORIES). False = declared but not wired up yet
+    # (binding lands with D13) — the UI must say so instead of pretending
+    # the extras are missing.
+    worker_ready: bool = True
 
 
 ENGINE_REGISTRY: dict[str, EngineSpec] = {
@@ -58,6 +63,7 @@ ENGINE_REGISTRY: dict[str, EngineSpec] = {
         extras=("engine-whispercpp",),
         platforms=("darwin", "linux", "win32"),
         download_gb=1.5,
+        worker_ready=False,  # binding lands with D13
     ),
     "mlx-whisper": EngineSpec(
         id="mlx-whisper",
@@ -66,6 +72,7 @@ ENGINE_REGISTRY: dict[str, EngineSpec] = {
         extras=("engine-mlx",),
         platforms=("darwin",),
         download_gb=1.5,
+        worker_ready=False,  # binding lands with D13
     ),
     "funasr-nano": EngineSpec(
         id="funasr-nano",
