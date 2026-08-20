@@ -36,8 +36,20 @@ from PyQt6.QtWidgets import (
 from livetranslate.core.i18n import LANGUAGES, t
 
 # Theme data lives in theme.py (single source of truth). DEFAULT_STYLE is
-# re-exported here for backward compatibility with existing importers.
-from livetranslate.core.theme import DEFAULT_STYLE, hex_to_rgba, migrate_style
+# re-exported here for backward compatibility with existing importers; the
+# META_COLOR_* constants are the overlay's semantic accent palette (UI-4).
+from livetranslate.core.theme import (
+    DEFAULT_STYLE,
+    META_COLOR_ASR,
+    META_COLOR_MENU_BG,
+    META_COLOR_MENU_BORDER,
+    META_COLOR_MENU_FG,
+    META_COLOR_SEPARATOR,
+    META_COLOR_SOURCE_LANG,
+    META_COLOR_TL,
+    hex_to_rgba,
+    migrate_style,
+)
 from livetranslate.platform import window as winutil
 
 
@@ -108,14 +120,14 @@ class ChatMessage(QWidget):
     def _build_header_html(self, s):
         if self._compact:
             return (
-                f'<span style="color:#6cf;">[{self._source_lang}]</span> '
+                f'<span style="color:{META_COLOR_SOURCE_LANG};">[{self._source_lang}]</span> '
                 f'<span style="color:{s["original_color"]};">{_escape(self._original)}</span>'
             )
         return (
             f'<span style="color:{s["timestamp_color"]};">[{self._timestamp}]</span> '
-            f'<span style="color:#6cf;">[{self._source_lang}]</span> '
+            f'<span style="color:{META_COLOR_SOURCE_LANG};">[{self._source_lang}]</span> '
             f'<span style="color:{s["original_color"]};">{_escape(self._original)}</span> '
-            f'<span style="color:#8b8; font-size:9pt;">ASR {self._asr_ms:.0f}ms</span>'
+            f'<span style="color:{META_COLOR_ASR}; font-size:9pt;">ASR {self._asr_ms:.0f}ms</span>'
         )
 
     def update_streaming(self, partial_text: str):
@@ -158,7 +170,7 @@ class ChatMessage(QWidget):
             else:
                 self._trans_label.setText(
                     f'<span style="color:{s["translation_color"]};">&gt; {_escape(translated)}</span> '
-                    f'<span style="color:#db8; font-size:9pt;">TL {translate_ms:.0f}ms</span>'
+                    f'<span style="color:{META_COLOR_TL}; font-size:9pt;">TL {translate_ms:.0f}ms</span>'
                 )
         else:
             self._trans_label.setText(
@@ -179,7 +191,7 @@ class ChatMessage(QWidget):
             else:
                 self._trans_label.setText(
                     f'<span style="color:{s["translation_color"]};">&gt; {_escape(self._translated)}</span> '
-                    f'<span style="color:#db8; font-size:9pt;">TL {self._translate_ms:.0f}ms</span>'
+                    f'<span style="color:{META_COLOR_TL}; font-size:9pt;">TL {self._translate_ms:.0f}ms</span>'
                 )
 
     def set_compact(self, compact: bool):
@@ -188,11 +200,14 @@ class ChatMessage(QWidget):
 
     def contextMenuEvent(self, event):
         menu = QMenu(self)
-        menu.setStyleSheet("""
-            QMenu { background: #2a2a3a; color: #ddd; border: 1px solid #555; }
-            QMenu::item:selected { background: #444; }
-            QMenu::separator { height: 1px; background: #555; margin: 4px 0; }
-        """)
+        menu.setStyleSheet(
+            f"""
+            QMenu {{ background: {META_COLOR_MENU_BG}; color: {META_COLOR_MENU_FG};
+                     border: 1px solid {META_COLOR_MENU_BORDER}; }}
+            QMenu::item:selected {{ background: #444; }}
+            QMenu::separator {{ height: 1px; background: {META_COLOR_MENU_BORDER}; margin: 4px 0; }}
+            """
+        )
         copy_orig = menu.addAction(t("copy_original"))
         copy_trans = menu.addAction(t("copy_translation"))
         copy_all = menu.addAction(t("copy_all"))
@@ -446,12 +461,12 @@ class MonitorBar(QWidget):
             self._cost_label.setToolTip(f"{symbol}{self._cost:.6f}")
         stats_text = (
             f"{dev_str}"
-            f'<span style="color:#6cf;">CPU</span> {self._cpu}% '
-            f'<span style="color:#6cf;">RAM</span> {self._ram_mb:.0f}MB '
-            f'<span style="color:#6cf;">GPU</span> {self._gpu_text} '
-            f'<span style="color:#555;">|</span> '
-            f'<span style="color:#8b8;">ASR</span> {self._asr_count} '
-            f'<span style="color:#db8;">TL</span> {self._tl_count} '
+            f'<span style="color:{META_COLOR_SOURCE_LANG};">CPU</span> {self._cpu}% '
+            f'<span style="color:{META_COLOR_SOURCE_LANG};">RAM</span> {self._ram_mb:.0f}MB '
+            f'<span style="color:{META_COLOR_SOURCE_LANG};">GPU</span> {self._gpu_text} '
+            f'<span style="color:{META_COLOR_SEPARATOR};">|</span> '
+            f'<span style="color:{META_COLOR_ASR};">ASR</span> {self._asr_count} '
+            f'<span style="color:{META_COLOR_TL};">TL</span> {self._tl_count} '
             f'<span style="color:#c9c;">Tok</span> {tokens_str} '
             f'<span style="color:#666;">({self._fmt_count(self._prompt_tokens)}'
             f"\u2191{self._fmt_count(self._completion_tokens)}\u2193)</span>"

@@ -193,6 +193,18 @@ STYLE_PRESETS = {
 
 PRESET_NAMES = list(STYLE_PRESETS)
 
+# UI-4: overlay meta-chrome accent colors (source-language tag, ASR/TL
+# latency, monitor labels, context menu). Single source of truth — the
+# overlay used to hardcode a VS Code-ish palette in six places while the
+# design tokens (§3.5) lived only in the panel chrome.
+META_COLOR_SOURCE_LANG = "#6cf"
+META_COLOR_ASR = "#8b8"
+META_COLOR_TL = "#db8"
+META_COLOR_SEPARATOR = "#555"
+META_COLOR_MENU_BG = "#2a2a3a"
+META_COLOR_MENU_FG = "#ddd"
+META_COLOR_MENU_BORDER = "#555"
+
 
 def hex_to_rgba(hex_color: str, opacity: int) -> str:
     hex_color = hex_color.lstrip("#")
