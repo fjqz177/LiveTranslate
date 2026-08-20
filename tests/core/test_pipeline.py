@@ -1,5 +1,6 @@
 """Tests for pipeline.py orchestration with fake components (no Qt, no audio)."""
 
+import logging
 import time
 
 import numpy as np
@@ -371,3 +372,57 @@ def test_translate_error_classified_reported_and_inline():
     assert seen[0] == expected
     assert overlay.show_errors == [expected]
     assert any(tr[1] == f"[{expected}]" for tr in overlay.translations)
+
+
+class TestLogTranscriptGate:
+    """SEC-1: speech/translation content must not reach the logs by default;
+    the opt-in switch enables it explicitly. Gated at the call site because
+    the file handler logs at DEBUG level."""
+
+    def _records(self, caplog):
+        return [
+            r.getMessage()
+            for r in caplog.records
+            if r.name == "LiveTranslate.Pipeline" and r.levelno >= logging.INFO
+        ]
+
+    def test_info_logs_omit_content_by_default(self, caplog):
+        p = _make()
+        p.set_overlay(FakeOverlay())
+        p.set_panel(FakePanel())
+        with caplog.at_level(logging.INFO):
+            p._process_segment_text("top secret speech", "en")
+        for msg in self._records(caplog):
+            assert "top secret speech" not in msg
+
+    def test_translate_log_omits_content_by_default(self, caplog):
+        p = _make()
+        p.set_overlay(FakeOverlay())
+        p.set_panel(FakePanel())
+        with caplog.at_level(logging.INFO):
+            p._process_segment_text("hello world", "en")
+        for msg in self._records(caplog):
+            assert "译文-final" not in msg
+
+    def test_content_logged_when_opted_in(self, caplog):
+        p = _make(log_transcript=True)
+        p.set_overlay(FakeOverlay())
+        p.set_panel(FakePanel())
+        with caplog.at_level(logging.INFO):
+            p._process_segment_text("top secret speech", "en")
+        assert any("top secret speech" in m for m in self._records(caplog))
+
+    def test_setter_toggles_gate(self, caplog):
+        p = _make()
+        p.set_overlay(FakeOverlay())
+        p.set_panel(FakePanel())
+        p.set_log_transcript(True)
+        with caplog.at_level(logging.INFO):
+            p._process_segment_text("top secret speech", "en")
+        assert any("top secret speech" in m for m in self._records(caplog))
+        caplog.clear()
+        p.set_log_transcript(False)
+        with caplog.at_level(logging.INFO):
+            p._process_segment_text("top secret speech again", "en")
+        for msg in self._records(caplog):
+            assert "top secret speech again" not in msg

@@ -125,6 +125,7 @@ class Pipeline:
         transcript: TranscriptWriter,
         start_hook: Callable[[], None] | None = None,
         stop_hook: Callable[[], None] | None = None,
+        log_transcript: bool = False,
     ) -> None:
         self._config = config
         self._vad = vad
@@ -134,6 +135,10 @@ class Pipeline:
         self._transcript = transcript
         self._start_hook: Callable[[], None] = start_hook or (lambda: None)
         self._stop_hook: Callable[[], None] = stop_hook or (lambda: None)
+        # SEC-1: speech/translation content never reaches the logs unless the
+        # user explicitly opts in (the file handler is DEBUG-level, so this
+        # must be gated at the call site, not by log level).
+        self._log_transcript: bool = bool(log_transcript)
 
         self._overlay: _Overlay | None = None
         self._subwin: _SubtitleWindow | None = None
@@ -233,6 +238,12 @@ class Pipeline:
     def set_incremental(self, enabled: bool) -> None:
         self._incremental_enabled = bool(enabled)
 
+    def set_log_transcript(self, enabled: bool) -> None:
+        """Opt-in switch (settings key log_transcript): write full ASR and
+        translation text into the logs. Off by default — the privacy policy
+        promises transcript content stays out of logs and diagnostics."""
+        self._log_transcript = bool(enabled)
+
     def set_interim_interval(self, seconds: float) -> None:
         self._interim_interval = seconds
 
@@ -324,7 +335,7 @@ class Pipeline:
         original_text = result.text.strip()
         # Skip empty or punctuation-only ASR results
         if not original_text or not any(c.isalnum() for c in original_text):
-            log.debug(f"ASR returned empty/punctuation-only, skipping: '{result.text}'")
+            log.debug("ASR returned empty/punctuation-only, skipping")
             return
 
         # Skip suspiciously short text from long segments (likely noise)
@@ -342,15 +353,19 @@ class Pipeline:
         if asr_lang_setting != "auto" and source_lang != asr_lang_setting:
             log.info(
                 f"Language filter: expected '{asr_lang_setting}' but got '{source_lang}', "
-                f"discarding: {original_text[:60]}"
+                f"discarding {len(original_text)} chars"
             )
+            if self._log_transcript:
+                log.info(f"Discarded content: {original_text[:60]}")
             return
 
         self._asr_count += 1
         self._msg_id += 1
         msg_id = self._msg_id
         timestamp = datetime.now().strftime("%H:%M:%S")
-        log.info(f"ASR [{source_lang}] ({asr_ms:.0f}ms): {original_text}")
+        log.info(f"ASR [{source_lang}] ({asr_ms:.0f}ms): {len(original_text)} chars")
+        if self._log_transcript:
+            log.info(f"ASR content: {original_text}")
 
         if self._overlay:
             self._overlay.add_message(msg_id, timestamp, original_text, source_lang, asr_ms)
@@ -525,7 +540,9 @@ class Pipeline:
         self._msg_id += 1
         msg_id = self._msg_id
         timestamp = datetime.now().strftime("%H:%M:%S")
-        log.info(f"ASR [{source_lang}] ({asr_ms:.0f}ms, interim): {original_text}")
+        log.info(f"ASR [{source_lang}] ({asr_ms:.0f}ms, interim): {len(original_text)} chars")
+        if self._log_transcript:
+            log.info(f"ASR interim content: {original_text}")
 
         if self._overlay:
             self._overlay.add_message(msg_id, timestamp, original_text, source_lang, asr_ms)
@@ -761,7 +778,9 @@ class Pipeline:
             self._total_prompt_tokens += pt
             self._total_completion_tokens += ct
             cost = self._compute_cost()
-            log.info(f"Translate ({tl_ms:.0f}ms): {translated}")
+            log.info(f"Translate ({tl_ms:.0f}ms): {len(translated or '')} chars")
+            if self._log_transcript and translated:
+                log.info(f"Translate content: {translated}")
             if translated:
                 self._transcript.write_translation(msg_id, translated)
             else:
@@ -837,7 +856,9 @@ class Pipeline:
             try:
                 lang, result = future.result()
                 tl_dict[lang] = result
-                log.info(f"Extra translate [{lang}]: {result}")
+                log.info(f"Extra translate [{lang}]: {len(result)} chars")
+                if self._log_transcript:
+                    log.info(f"Extra translate content: {result}")
             except Exception as e:
                 import openai
 

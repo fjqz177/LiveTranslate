@@ -51,15 +51,25 @@ class CacheTab(TabBase):
 
         # Transcript auto-save group
         ts_group = QGroupBox(t("group_transcript"))
-        ts_layout = QHBoxLayout(ts_group)
+        ts_layout = QVBoxLayout(ts_group)
+        ts_row1 = QHBoxLayout()
         self._auto_save_transcript_cb = QCheckBox(t("label_auto_save_transcript"))
         self._auto_save_transcript_cb.setToolTip(t("auto_save_transcript_tooltip"))
         self._auto_save_transcript_cb.setChecked(s.get("auto_save_transcript", True))
         self._auto_save_transcript_cb.toggled.connect(self.auto_save)
-        ts_layout.addWidget(self._auto_save_transcript_cb, 1)
+        ts_row1.addWidget(self._auto_save_transcript_cb, 1)
         ts_open_btn = QPushButton(t("btn_open_transcripts"))
         ts_open_btn.clicked.connect(self._open_transcripts_folder)
-        ts_layout.addWidget(ts_open_btn)
+        ts_row1.addWidget(ts_open_btn)
+        ts_layout.addLayout(ts_row1)
+        # SEC-1: transcript content stays out of logs unless explicitly
+        # opted in (privacy promise); toggling records the setting, the app
+        # layer applies it to the pipeline at the next settings sync.
+        self._log_transcript_cb = QCheckBox(t("label_log_transcript"))
+        self._log_transcript_cb.setToolTip(t("log_transcript_tooltip"))
+        self._log_transcript_cb.setChecked(s.get("log_transcript", False))
+        self._log_transcript_cb.toggled.connect(self.auto_save)
+        ts_layout.addWidget(self._log_transcript_cb)
         layout.addWidget(ts_group)
 
         top_row = QHBoxLayout()
@@ -100,6 +110,7 @@ class CacheTab(TabBase):
 
     def collect(self):
         self.settings["auto_save_transcript"] = self._auto_save_transcript_cb.isChecked()
+        self.settings["log_transcript"] = self._log_transcript_cb.isChecked()
 
     def _open_models_folder(self):
         MODELS_DIR.mkdir(parents=True, exist_ok=True)

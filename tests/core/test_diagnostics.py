@@ -30,6 +30,47 @@ class TestRedactText:
         assert redact_text("pipeline started") == "pipeline started"
 
 
+class TestRedactTranscriptLines:
+    """SEC-1 defense in depth: legacy/opt-in log lines with speech or
+    translation content must be stripped inside diagnostics bundles even if
+    the pipeline call-site gate was bypassed (old logs, debug builds)."""
+
+    def test_legacy_asr_line_stripped(self):
+        out = redact_text("2026-08-20 10:00:00 [INFO] LiveTranslate: ASR [en] (123ms): hello world")
+        assert "hello world" not in out
+        assert "ASR [en] (123ms):" in out
+        assert "***" in out
+
+    def test_legacy_interim_line_stripped(self):
+        out = redact_text("ASR [ja] (45ms, interim): こんにちは世界")
+        assert "こんにちは世界" not in out
+
+    def test_legacy_translate_line_stripped(self):
+        out = redact_text("Translate (456ms): 你好世界")
+        assert "你好世界" not in out
+
+    def test_legacy_extra_translate_line_stripped(self):
+        out = redact_text("Extra translate [ja]: こんにちは")
+        assert "こんにちは" not in out
+
+    def test_opt_in_content_lines_stripped(self):
+        for line in (
+            "ASR content: secret speech",
+            "ASR interim content: partial speech",
+            "Translate content: secret translation",
+            "Extra translate content: more",
+        ):
+            out = redact_text(line)
+            assert "secret speech" not in out
+            assert out.endswith("***")
+
+    def test_metadata_lines_are_stripped_too(self):
+        # The regex cannot tell "12 chars" (metadata) from real content, so
+        # every transcript-shaped line is collapsed — conservative by design.
+        out = redact_text("ASR [en] (123ms): 12 chars")
+        assert out == "ASR [en] (123ms): ***"
+
+
 class TestRedactDict:
     def test_secret_keys_masked(self):
         out = redact_dict({"api_key": "sk-1234567890", "name": "deepseek"})

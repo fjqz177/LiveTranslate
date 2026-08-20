@@ -22,13 +22,24 @@ _SECRET_KEYS = ("api_key", "apikey", "key", "token", "password", "authorization"
 _SECRET_VALUE_RE = re.compile(r"sk-[A-Za-z0-9_-]{6,}|Bearer\s+[A-Za-z0-9._-]{6,}")
 _WIN_PATH_RE = re.compile(r'[A-Za-z]:\\(?:Users|Documents and Settings)\\[^"\'\s]*')
 _MAC_PATH_RE = re.compile(r"/Users/[^/\"'\s]*")
+# SEC-1 defense in depth: strip transcript content from log lines, both the
+# legacy full-content INFO format and the opt-in "… content:" lines. The
+# privacy promise ("transcript content excluded by default") is enforced at
+# the pipeline call site; this regex guarantees old/edge logs never leak
+# speech or translation text into a diagnostics bundle.
+_TRANSCRIPT_LINE_RE = re.compile(
+    r"(ASR \[[^\]]*\] \([^)]*(?:, interim)?\):|Translate \(\d+ms\):|"
+    r"Extra translate \[[^\]]*\]:|ASR content:|ASR interim content:|"
+    r"Translate content:|Extra translate content:) .*"
+)
 
 
 def redact_text(text: str) -> str:
     """Mask secrets and collapse user paths to placeholders."""
     masked = _SECRET_VALUE_RE.sub("***", text)
     masked = _WIN_PATH_RE.sub("<user>/...", masked)
-    return _MAC_PATH_RE.sub("<user>/...", masked)
+    masked = _MAC_PATH_RE.sub("<user>/...", masked)
+    return _TRANSCRIPT_LINE_RE.sub(lambda m: m.group(1) + " ***", masked)
 
 
 def redact_dict(data: dict[str, Any]) -> dict[str, Any]:

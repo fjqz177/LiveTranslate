@@ -327,6 +327,8 @@ class LiveTranslateApp:
             self._pipeline.translator.set_timeout(settings["timeout"])
         if "auto_save_transcript" in settings:
             self._transcript.set_enabled(settings["auto_save_transcript"])
+        if "log_transcript" in settings:
+            self._pipeline.set_log_transcript(bool(settings["log_transcript"]))
         if "reduce_motion" in settings:
             reduced = bool(settings["reduce_motion"])
             if self._overlay:
