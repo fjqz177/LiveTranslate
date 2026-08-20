@@ -195,6 +195,17 @@ def get_missing_models(engine, model_size, hub) -> list:
     return missing
 
 
+# SEC-4: torch.hub fallback for Silero VAD. Pinned to a stable release tag
+# instead of the mutable master branch; the silero-vad pip package (checked
+# first in download_silero) remains the primary source.
+SILERO_HUB_REF = "snakers4/silero-vad:v5.1"
+
+# SSL-inspecting proxies (Python 3.13 VERIFY_X509_STRICT) break strict
+# verification. Relaxing verification silently would gut the supply chain
+# trust model — it only happens when the user explicitly opts in.
+RELAX_SSL_ENV = "LIVETRANSLATE_RELAX_SSL"
+
+
 def download_silero(proxy: str = "system"):
     if _has_silero_pkg():
         log.info("Silero VAD bundled by silero-vad package, no download needed")
@@ -205,14 +216,21 @@ def download_silero(proxy: str = "system"):
     with _proxy_env(proxy):
         try:
             model, _ = torch.hub.load(
-                repo_or_dir="snakers4/silero-vad:master",
+                repo_or_dir=SILERO_HUB_REF,
                 model="silero_vad",
                 trust_repo=True,
             )
         except Exception as exc:
             if "CERTIFICATE_VERIFY" not in str(exc):
                 raise
-            log.warning("SSL strict verification failed, retrying with relaxed flags")
+            if os.environ.get(RELAX_SSL_ENV) != "1":
+                raise RuntimeError(
+                    "SSL certificate verification failed while downloading Silero VAD. "
+                    "Fix your system certificates/proxy — or explicitly allow the "
+                    "insecure fallback with " + RELAX_SSL_ENV + "=1 "
+                    "(only for SSL-inspecting corporate proxies)."
+                ) from exc
+            log.warning("SSL strict verification failed, retrying with relaxed flags (opt-in)")
             model, _ = _load_silero_relaxed_ssl()
     del model
     log.info("Silero VAD downloaded")
@@ -221,6 +239,7 @@ def download_silero(proxy: str = "system"):
 def _load_silero_relaxed_ssl():
     # Python 3.13 enables VERIFY_X509_STRICT by default, rejecting certificates
     # without an Authority Key Identifier (common behind SSL-inspecting proxies).
+    # Only reachable through the explicit LIVETRANSLATE_RELAX_SSL=1 opt-in.
     import ssl
 
     import torch
@@ -236,7 +255,7 @@ def _load_silero_relaxed_ssl():
     ssl._create_default_https_context = relaxed_context
     try:
         return torch.hub.load(
-            repo_or_dir="snakers4/silero-vad:master",
+            repo_or_dir=SILERO_HUB_REF,
             model="silero_vad",
             trust_repo=True,
             force_reload=True,
