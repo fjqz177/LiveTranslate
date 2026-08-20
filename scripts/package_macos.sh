@@ -8,6 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION#v}"  # align with the Windows leg (release.yml strips the tag's v prefix)
 
 uv run pyinstaller packaging/livetranslate.spec --noconfirm
 

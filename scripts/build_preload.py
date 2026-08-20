@@ -125,9 +125,12 @@ def main() -> int:
     write_meta(variants[0], variants)
 
     # zip each preload dir for the web installer channel (C5), with sha256.
+    # Zips live under dist/preload/ so release artifact globs (dist/*.zip)
+    # never pick up these multi-GB bundles — latest.json does not reference
+    # them; they are consumed by the offline/web-installer channels only.
     for variant in variants:
         src = DIST / "preload" / variant
-        out = DIST / f"LiveTranslate-preload-{variant}-{APP_VERSION}.zip"
+        out = DIST / "preload" / f"LiveTranslate-preload-{variant}-{APP_VERSION}.zip"
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
             _zip_dir(zf, src, variant)
         digest = hashlib.sha256(out.read_bytes()).hexdigest()
