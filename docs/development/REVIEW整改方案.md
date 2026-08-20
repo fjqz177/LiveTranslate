@@ -7,7 +7,7 @@
 
 ## 执行状态（2026-08-20 全部完成）
 
-- ✅ **P0–P4 全部落地**，20 个提交（579affd → 40c9cb4），质量门全绿（ruff / ruff-format / mypy 112 文件 / pytest 全量通过，修复后测试数较基线 555 净增 ~150）
+- ✅ **P0–P4 全部落地**，21 个提交（579affd → 84d95fc），质量门全绿（ruff / ruff-format / mypy 112 文件 / pytest **674 passed + 1 skipped**，较基线 555 净增 119 项测试）
 - 执行偏差（以代码为准）：
   1. **时间戳对比度门槛 4.5:1 → 3:1**（WCAG 大文本/次要信息档）：14 套预设中 10 套时间戳色原值低于 4.5，全部提亮到 3:1 会破坏主题身份；实现取 3:1 + 提亮 5 套（nord/solarized/tokyo_night/one_dark/kanagawa），字幕文本 7:1 严格执行
   2. **UI-4/5/6 只做 overlay 元信息色常量化（`META_COLOR_*`）+ 文档如实标注**：light 主题下日志视图深色问题（log_window/dialogs/benchmark_tab）属视觉迁移，需真机目检，列为已知限制写回 CLAUDE.md，未做无目检的大爆炸式重主题

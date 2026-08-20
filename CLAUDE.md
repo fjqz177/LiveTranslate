@@ -8,7 +8,7 @@ LiveTranslate 是**实时音频翻译字幕工具**：采集系统音频回环 �
 
 - 仓库：`https://github.com/fjqz177/LiveTranslate`（origin）；上游 `TheDeathDragon/LiveTranslate`（upstream）
 - **uv workspace 双包**：`livetranslate`（GUI 应用，src/livetranslate）+ `livetranslate-server`（远程 GPU ASR 服务，src/livetranslate_server，FastAPI/faster-whisper）
-- 规模：`src/` + `tests/` 共 155 个 .py 文件、约 2 万行；pytest 全量 **673 passed + 1 skipped**（2026-08-20 REVIEW 整改后实测；server 包测试在无 fastapi 的 base 环境自跳过）
+- 规模：`src/` + `tests/` 共 155 个 .py 文件、约 2 万行；pytest 全量 **674 passed + 1 skipped**（2026-08-20 REVIEW 整改后实测；server 包测试在无 fastapi 的 base 环境自跳过）
 - 目标平台：Windows 10/11、macOS 12+（Apple Silicon + Intel）、主流 Linux（X11 + Wayland）
 
 ## 2. 当前状态（接手基线，截至 commit fc24df4）
