@@ -4,7 +4,9 @@ silently rot.
 
 Rules are encoded as import-path allow/deny checks over an AST scan of
 every module in livetranslate/ (vendored code excluded) plus the root
-entry shim. Zero third-party dependencies.
+entry shim. Relative imports are resolved to dotted names so they cannot
+sneak past the layer rules, and the second package (livetranslate_server)
+is scanned for isolation. Zero third-party dependencies.
 """
 
 import ast
@@ -12,6 +14,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = PROJECT_ROOT / "src" / "livetranslate"
+SERVER = PROJECT_ROOT / "src" / "livetranslate_server"
 VENDOR = PACKAGE / "asr" / "vendor"
 
 
@@ -22,15 +25,46 @@ def _python_files(directory: Path):
         yield path
 
 
+def _module_of(path: Path) -> str:
+    """Dotted module name of a source file ('livetranslate.core.paths')."""
+    parts = list(path.relative_to(PACKAGE.parent).with_suffix("").parts)
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts)
+
+
+def _package_of(path: Path) -> str:
+    """Dotted package containing this module. For __init__.py files the
+    module *is* the package ('from . import x' targets it directly)."""
+    module = _module_of(path)
+    if path.name == "__init__.py":
+        return module
+    return module.rsplit(".", 1)[0]
+
+
+def _resolve_relative(path: Path, level: int, module: str | None) -> str:
+    """Resolve 'from ..pkg import x' to a dotted absolute name."""
+    parts = _package_of(path).split(".")
+    up = level - 1
+    if up > 0:
+        parts = parts[:-up] if up < len(parts) else []
+    base = ".".join(parts)
+    return f"{base}.{module}" if module else base
+
+
 def _imports_of(path: Path):
-    """Yield every imported module name (import x.y / from x.y import ...)."""
+    """Yield every imported module name as a dotted absolute name
+    (import x.y / from x.y import ... / relative imports resolved)."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 yield alias.name
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            yield node.module
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                yield _resolve_relative(path, node.level, node.module)
+            elif node.module:
+                yield node.module
 
 
 def _relative(path: Path) -> str:
@@ -66,6 +100,26 @@ def test_entry_shim_owns_the_import_order():
     assert not qt_imports, "the shim must not import Qt; livetranslate.app owns the Qt imports"
 
 
+def test_entry_shim_freeze_support_runs_first():
+    """freeze_support() must run before ANY livetranslate import (CLAUDE.md
+    §17): without it the frozen ASR worker child re-executes the whole app,
+    trips the single-instance gate and exits 0, leaving the client with a
+    bare ASRWorkerExited instead of the real engine error."""
+    shim = PACKAGE / "__main__.py"
+    lines = shim.read_text(encoding="utf-8").splitlines()
+    freeze_lines = [i for i, line in enumerate(lines) if "freeze_support()" in line]
+    assert freeze_lines, "the shim must call multiprocessing.freeze_support()"
+    app_import_lines = [
+        i
+        for i, line in enumerate(lines)
+        if line.startswith(("from livetranslate.", "import livetranslate."))
+    ]
+    assert app_import_lines, "sanity: the shim imports the app somewhere"
+    assert freeze_lines[0] < app_import_lines[0], (
+        "freeze_support() must run before the first livetranslate import"
+    )
+
+
 def test_package_init_files_are_empty():
     empty = [
         _relative(path)
@@ -96,11 +150,13 @@ def test_no_qt_below_the_ui_layer():
 
 
 def test_layers_do_not_reach_up():
+    # Dotted import prefixes (ARCH-1): _has_import compares dotted names,
+    # slash-separated values silently never matched and made this rule dead.
     rules = {
-        "livetranslate/core": ("livetranslate/ui", "livetranslate/audio", "livetranslate/asr"),
-        "livetranslate/modeling": ("livetranslate/ui", "livetranslate/audio", "livetranslate/asr"),
-        "livetranslate/audio": ("livetranslate/ui", "livetranslate/asr", "livetranslate/modeling"),
-        "livetranslate/asr": ("livetranslate/ui",),
+        "livetranslate/core": ("livetranslate.ui", "livetranslate.audio", "livetranslate.asr"),
+        "livetranslate/modeling": ("livetranslate.ui", "livetranslate.audio", "livetranslate.asr"),
+        "livetranslate/audio": ("livetranslate.ui", "livetranslate.asr", "livetranslate.modeling"),
+        "livetranslate/asr": ("livetranslate.ui",),
     }
     offenders = [
         f"{_relative(p)} -> {prefix}"
@@ -136,7 +192,8 @@ def test_only_window_module_may_import_qt():
 
 
 def test_engines_stay_behind_the_contract():
-    """asr/engines may only depend on protocol/i18n/paths/modeling/vendor."""
+    """asr/engines may only depend on protocol/i18n/paths/modeling/vendor
+    (and the asr-internal fbank frontend)."""
     forbidden = (
         "PyQt6",
         "livetranslate.ui",
@@ -185,3 +242,51 @@ def test_composition_root_is_not_imported_by_the_package():
         if p.name not in ("app.py", "__main__.py") and _has_import(p, "livetranslate.app")
     ]
     assert not offenders, f"livetranslate.app is the composition root: {offenders}"
+
+
+# ── Blind-spot guards (ARCH-3) ───────────────────────────────────────────
+
+
+def test_no_dynamic_import_module():
+    """importlib.import_module bypasses every rule in this file. The package
+    has no legitimate use for it (availability probes use find_spec); any
+    new occurrence needs a deliberate guard extension, not a silent pass."""
+    offenders = [
+        str(p.relative_to(PROJECT_ROOT))
+        for directory in (PACKAGE, SERVER)
+        for p in _python_files(directory)
+        for node in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Attribute) and node.attr == "import_module"
+    ]
+    assert not offenders, f"importlib.import_module is forbidden (AST blind spot): {offenders}"
+
+
+def test_server_package_is_isolated():
+    """The remote ASR server is a standalone wheel: it must never import
+    the GUI package (and the GUI never imports it)."""
+    server_offenders = [
+        f"{p.relative_to(PROJECT_ROOT)} -> {name}"
+        for p in _python_files(SERVER)
+        for name in _imports_of(p)
+        if name == "livetranslate" or name.startswith("livetranslate.")
+    ]
+    assert not server_offenders, f"livetranslate_server must stay standalone: {server_offenders}"
+    gui_offenders = [
+        _relative(p) for p in _python_files(PACKAGE) if _has_import(p, "livetranslate_server")
+    ]
+    assert not gui_offenders, f"the GUI must not import livetranslate_server: {gui_offenders}"
+
+
+def test_relative_import_resolution_is_sound():
+    """Meta-guard: the relative-import resolver must actually see through
+    'from ..x import y' (the historical AST blind spot), otherwise the
+    layer rules above silently pass again."""
+    assert _resolve_relative(PACKAGE / "asr" / "engines" / "whisper.py", 1, None) == (
+        "livetranslate.asr.engines"
+    )
+    assert _resolve_relative(PACKAGE / "asr" / "engines" / "whisper.py", 2, "protocol") == (
+        "livetranslate.asr.protocol"
+    )
+    assert _resolve_relative(PACKAGE / "asr" / "__init__.py", 1, "worker") == (
+        "livetranslate.asr.worker"
+    )
