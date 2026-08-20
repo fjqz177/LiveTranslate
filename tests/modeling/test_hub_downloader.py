@@ -14,7 +14,11 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
-from livetranslate.modeling.hub_downloader import DownloadError, download_repo
+from livetranslate.modeling.hub_downloader import (
+    DownloadError,
+    _safe_dest,
+    download_repo,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -246,3 +250,55 @@ def test_local_dir_mode_writes_flat(tmp_path: Path):
 def test_missing_both_destinations_raises():
     with pytest.raises(DownloadError, match="cache_dir or local_dir"):
         download_repo("iic/SenseVoiceSmall", "ms", transport=_router({}))
+
+
+class TestSafeDest:
+    """SEC-3: repo-tree entries must never resolve outside the download
+    root — a compromised or malicious model repo is an untrusted input."""
+
+    def test_normal_paths_resolve(self, tmp_path: Path):
+        root = tmp_path / "cache"
+        root.mkdir()
+        assert _safe_dest(root, "model.pt") == (root / "model.pt").resolve()
+        assert _safe_dest(root, "sub/model.pt") == (root / "sub/model.pt").resolve()
+
+    def test_traversal_rejected(self, tmp_path: Path):
+        root = tmp_path / "cache"
+        root.mkdir()
+        assert _safe_dest(root, "../escape") is None
+        assert _safe_dest(root, "a/../../escape") is None
+        assert _safe_dest(root, "..") is None
+
+    def test_absolute_paths_rejected(self, tmp_path: Path):
+        root = tmp_path / "cache"
+        root.mkdir()
+        assert _safe_dest(root, "/etc/passwd") is None
+        assert _safe_dest(root, "C:\\windows\\evil.txt") is None
+
+    def test_windows_reserved_names_rejected(self, tmp_path: Path):
+        root = tmp_path / "cache"
+        root.mkdir()
+        for name in ("CON", "nul", "com1", "sub/CON", "LPT2.txt"):
+            assert _safe_dest(root, name) is None, name
+
+
+def test_ms_skips_unsafe_tree_entries(tmp_path: Path):
+    """Integration: traversal entries are skipped with a warning, safe
+    entries still download, nothing lands outside the cache root."""
+    content = b"0123456789"
+    transport = _router(
+        {
+            ("GET", "/api/v1/models/evil/evil/repo/files"): lambda r: _ms_tree_response(
+                [("model.pt", len(content), None), ("../escape.txt", len(content), None)]
+            ),
+            ("GET", "/api/v1/models/evil/evil/repo"): lambda r: httpx.Response(
+                200, content=content
+            ),
+        }
+    )
+
+    dest = download_repo("evil/evil", "ms", cache_dir=tmp_path, transport=transport)
+
+    assert (dest / "model.pt").exists()
+    assert not (tmp_path / "escape.txt").exists()
+    assert not (dest / ".." / "escape.txt").exists()

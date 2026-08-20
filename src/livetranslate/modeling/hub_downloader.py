@@ -28,15 +28,16 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import logging
+import os
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 import httpx
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
 log = logging.getLogger("LiveTranslate.HubDownload")
 
@@ -45,6 +46,17 @@ Hub = Literal["ms", "hf"]
 _CHUNK = 1024 * 1024
 _HEADERS = {"User-Agent": "LiveTranslate/0.2 (model downloader)"}
 _PROGRESS_INTERVAL = 2.0  # seconds between log lines
+
+# Windows reserved device names (SEC-3): a repo entry like "CON/model.bin"
+# would otherwise be an alternate data stream / device write on Windows.
+_WINDOWS_RESERVED = {
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
 
 
 class DownloadError(RuntimeError):
@@ -125,6 +137,27 @@ def _file_url(repo_id: str, hub: Hub, revision: str, path: str) -> str:
 def _skip(path: str, ignore_patterns: tuple[str, ...]) -> bool:
     name = path.rsplit("/", 1)[-1]
     return any(fnmatch.fnmatch(name, p) or fnmatch.fnmatch(path, p) for p in ignore_patterns)
+
+
+def _safe_dest(dest_root: Path, rel: str) -> Path | None:
+    """Resolve a repo-tree relative path under dest_root, or None when the
+    path escapes it (SEC-3). A compromised or malicious model repo must
+    never write outside the cache root: absolute paths, '..' segments and
+    Windows reserved device names are rejected."""
+    p = Path(rel)
+    if p.is_absolute() or not p.parts or ".." in p.parts:
+        return None
+    if any(part.upper().split(".", 1)[0].rstrip(".") in _WINDOWS_RESERVED for part in p.parts):
+        return None
+    try:
+        dest = (dest_root / p).resolve()
+    except OSError:
+        return None
+    root_norm = os.path.normcase(str(dest_root.resolve()))
+    dest_norm = os.path.normcase(str(dest))
+    if dest_norm == root_norm or dest_norm.startswith(root_norm + os.sep):
+        return dest
+    return None
 
 
 def _fetch_file(
@@ -247,7 +280,15 @@ def download_repo(
         )
         dest_root.mkdir(parents=True, exist_ok=True)
         for entry in wanted:
-            dest = dest_root / entry.path
+            dest = _safe_dest(dest_root, entry.path)
+            if dest is None:
+                log.warning(
+                    "Skipping unsafe path in repo tree: %r (%s) — refusing to write "
+                    "outside the download root (SEC-3)",
+                    entry.path,
+                    repo_id,
+                )
+                continue
             dest.parent.mkdir(parents=True, exist_ok=True)
             _fetch_file(client, repo_id, hub, rev, entry, dest, progress_cb)
             downloaded += entry.size
