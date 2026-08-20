@@ -8,8 +8,9 @@ by the app entry point and dialogs.
 
 import json
 import logging
+import os
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from livetranslate.core.paths import APP_NAME, PROJECT_ROOT, SETTINGS_FILE
 from livetranslate.modeling.registry import migrate_funasr_settings
@@ -24,8 +25,18 @@ LEGACY_SETTINGS_FILE = PROJECT_ROOT / "user_settings.json"
 def load_settings_from(path: Path) -> dict[str, Any] | None:
     try:
         if path.exists():
-            # settings.json is a JSON object; cast documents that expectation.
-            return cast("dict[str, Any]", json.loads(path.read_text(encoding="utf-8")))
+            # CORE-5: settings.json must be a JSON object. Valid non-object
+            # JSON ([]/"x"/42/null) previously slipped past the cast and
+            # crashed callers with AttributeError — treat it like corruption.
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                log.warning(
+                    "Settings at %s is valid JSON but not an object (%s); using defaults",
+                    path,
+                    type(data).__name__,
+                )
+                return None
+            return data
     except Exception as e:
         log.warning(f"Failed to load settings from {path}: {e}")
     return None
@@ -34,8 +45,14 @@ def load_settings_from(path: Path) -> dict[str, Any] | None:
 def save_settings_to(path: Path, settings: dict[str, Any]) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
+        # SEC-2: pid-suffixed temp name — a fixed ".tmp" target is
+        # predictable (another local process could race the write), and the
+        # file contains plaintext API keys. POSIX gets 0600 before the
+        # replace so the final file is never world-readable.
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
+        if os.name == "posix":
+            os.chmod(tmp, 0o600)
         tmp.replace(path)
         log.info(f"Settings saved to {path}")
     except Exception as e:

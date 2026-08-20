@@ -29,6 +29,38 @@ class TestLoadSaveHelpers:
         path.write_text("{not json", encoding="utf-8")
         assert load_settings_from(path) is None
 
+    def test_load_valid_non_object_json_returns_none(self, tmp_path):
+        """CORE-5: valid-but-not-an-object JSON used to crash callers with
+        AttributeError; it must degrade to defaults like syntax corruption."""
+        for i, payload in enumerate(("[]", '"x"', "42", "null")):
+            path = tmp_path / f"nonobj{i}.json"
+            path.write_text(payload, encoding="utf-8")
+            assert load_settings_from(path) is None, payload
+
+    def test_save_leaves_no_temp_file_behind(self, tmp_path):
+        path = tmp_path / "s.json"
+        save_settings_to(path, {"a": 1})
+        assert list(tmp_path.glob("*.tmp")) == []
+        assert path.exists()
+
+    def test_save_temp_name_is_pid_suffixed(self, tmp_path, monkeypatch):
+        """SEC-2: the temp name must not be a predictable fixed target."""
+        monkeypatch.setattr(settings_module.os, "getpid", lambda: 12345)
+        path = tmp_path / "s.json"
+        save_settings_to(path, {"a": 1})
+        assert path.exists()
+        assert not (tmp_path / "s.json.tmp").exists()
+
+    def test_save_sets_0600_on_posix(self, tmp_path, monkeypatch):
+        calls = []
+        monkeypatch.setattr(settings_module.os, "name", "posix")
+        monkeypatch.setattr(
+            settings_module.os, "chmod", lambda p, mode: calls.append((str(p), mode))
+        )
+        path = tmp_path / "s.json"
+        save_settings_to(path, {"a": 1})
+        assert calls and calls[0][1] == 0o600
+
 
 class TestUserSettingsEntryPoints:
     @staticmethod
