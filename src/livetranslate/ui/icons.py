@@ -17,7 +17,12 @@ from PyQt6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
 _STATUSES = ("run", "pause", "error")
 
 
-def _asset_dirs() -> list[Path]:
+def asset_dirs() -> list[Path]:
+    """Candidate asset roots: frozen bundle first, repo checkout fallback.
+
+    Shared with ui/panel/_chrome.py (spinbox arrow images) so both resolve
+    assets the same way in dev and frozen builds.
+    """
     here = Path(__file__).resolve()
     dirs = [here.parents[3] / "assets" / "icons"]
     if getattr(sys, "frozen", False):  # PyInstaller bundle (Phase 7)
@@ -44,7 +49,7 @@ def _drawn_icon() -> QIcon:
 def create_app_icon(status: str | None = None) -> QIcon:
     """App icon; status selects a tray variant (run/pause/error)."""
     filename = f"tray_{status}_64.png" if status in _STATUSES else "app.png"
-    for directory in _asset_dirs():
+    for directory in asset_dirs():
         path = directory / filename
         if path.exists():
             return QIcon(str(path))

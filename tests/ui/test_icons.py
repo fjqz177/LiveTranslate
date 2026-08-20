@@ -14,6 +14,12 @@ def test_icon_assets_committed():
         assert (ASSET_DIR / f"tray_{status}_64.png").exists()
 
 
+def test_spin_arrow_assets_committed():
+    for theme in ("dark", "light"):
+        assert (ASSET_DIR / f"spin_up_{theme}.png").exists()
+        assert (ASSET_DIR / f"spin_down_{theme}.png").exists()
+
+
 def test_create_app_icon_loads_assets(qapp):
     assert qapp is not None
     assert not create_app_icon().isNull()
@@ -28,5 +34,5 @@ def test_unknown_status_falls_back_to_app_icon(qapp):
 
 def test_fallback_icon_drawn_when_assets_missing(qapp, monkeypatch):
     assert qapp is not None
-    monkeypatch.setattr("livetranslate.ui.icons._asset_dirs", lambda: [])
+    monkeypatch.setattr("livetranslate.ui.icons.asset_dirs", lambda: [])
     assert not create_app_icon().isNull()

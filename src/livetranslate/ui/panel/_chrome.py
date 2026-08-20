@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtWidgets import QApplication
 
+from livetranslate.ui.icons import asset_dirs
+
 DARK = "dark"
 LIGHT = "light"
 THEME_MODES = (DARK, LIGHT)
@@ -27,6 +29,14 @@ _DISABLED_TEXT_ROLES = (
     QPalette.ColorRole.Text,
     QPalette.ColorRole.ButtonText,
 )
+
+# Spinbox arrows ship as PNG assets: Qt stylesheets cannot draw CSS border
+# triangles (a `width:0;height:0` + border trick renders as a solid block),
+# and once up-button/down-button backgrounds are styled Qt stops drawing its
+# default arrows, so an explicit image is required. Placeholders are resolved
+# to absolute file URLs at apply time (see _spin_arrow_url).
+_SPIN_UP_IMAGE = "{{SPIN_UP_IMAGE}}"
+_SPIN_DOWN_IMAGE = "{{SPIN_DOWN_IMAGE}}"
 
 # ---------------------------------------------------------------- dark ----
 
@@ -186,20 +196,14 @@ QSpinBox::down-button:disabled, QDoubleSpinBox::down-button:disabled {
     background: #10141B;
 }
 QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
-    image: none;
-    width: 0;
-    height: 0;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-bottom: 5px solid #9AA3B2;
+    image: {{SPIN_UP_IMAGE}};
+    width: 8px;
+    height: 6px;
 }
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
-    image: none;
-    width: 0;
-    height: 0;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-top: 5px solid #9AA3B2;
+    image: {{SPIN_DOWN_IMAGE}};
+    width: 8px;
+    height: 6px;
 }
 QCheckBox, QRadioButton {
     spacing: 8px;
@@ -491,20 +495,14 @@ QSpinBox::down-button:disabled, QDoubleSpinBox::down-button:disabled {
     background: #F0F3F6;
 }
 QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
-    image: none;
-    width: 0;
-    height: 0;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-bottom: 5px solid #57606A;
+    image: {{SPIN_UP_IMAGE}};
+    width: 8px;
+    height: 6px;
 }
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
-    image: none;
-    width: 0;
-    height: 0;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-top: 5px solid #57606A;
+    image: {{SPIN_DOWN_IMAGE}};
+    width: 8px;
+    height: 6px;
 }
 QCheckBox, QRadioButton {
     spacing: 8px;
@@ -680,6 +678,24 @@ def build_palette(ch: Chrome) -> QPalette:
     return palette
 
 
+def _spin_arrow_url(mode: str, up: bool) -> str:
+    """Absolute file URL for a spinbox arrow asset.
+
+    Assets live under assets/icons/spin_{up,down}_{theme}.png in the repo
+    checkout and in the frozen _MEIPASS bundle (packaging/livetranslate.spec
+    ships the whole icons dir). The URL must be absolute — QSS resolves
+    relative urls against the current working directory, which is not stable
+    in a frozen build. Falls back to an empty image (arrows simply hidden)
+    if the asset is missing, which is strictly better than a broken square.
+    """
+    filename = f"spin_{'up' if up else 'down'}_{mode}.png"
+    for directory in asset_dirs():
+        path = directory / filename
+        if path.exists():
+            return f'url("{path.as_posix()}")'
+    return 'url("")'
+
+
 def apply_app_theme(mode: str) -> None:
     """Apply a chrome at the application level.
 
@@ -693,4 +709,7 @@ def apply_app_theme(mode: str) -> None:
     if app is None:
         return
     app.setPalette(build_palette(ch))
-    app.setStyleSheet(ch.qss)
+    qss = ch.qss.replace(_SPIN_UP_IMAGE, _spin_arrow_url(mode, up=True)).replace(
+        _SPIN_DOWN_IMAGE, _spin_arrow_url(mode, up=False)
+    )
+    app.setStyleSheet(qss)

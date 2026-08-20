@@ -5,6 +5,10 @@ white speech-bubble outline and a single accent (blue) waveform inside.
 No gradients, no glossy "AI" clichés. Tray variants add a small status
 dot (run/pause/error) in the §3.5.2 semantic colours.
 
+Also generates the small spinbox up/down arrow images used by the panel
+chrome QSS (Qt stylesheets cannot draw CSS border triangles, so the
+arrows ship as PNG assets; see ui/panel/_chrome.py).
+
 Run from the repository root:  uv run scripts/generate_icons.py
 Output: assets/icons/ (committed; installers pick them up in Phase 7).
 """
@@ -23,6 +27,11 @@ STATUS = {
     "run": (63, 185, 80, 255),  # #3FB950
     "pause": (210, 153, 34, 255),  # #D29922
     "error": (248, 81, 73, 255),  # #F85149
+}
+# Spinbox arrow colours per chrome theme (must match _chrome.py).
+SPIN_ARROW = {
+    "dark": (154, 163, 178, 255),  # #9AA3B2
+    "light": (87, 96, 106, 255),  # #57606A
 }
 OUT_DIR = Path(__file__).resolve().parent.parent / "assets" / "icons"
 
@@ -79,6 +88,25 @@ def render(size: int, status: str | None) -> Image.Image:
     return canvas.resize((size, size), Image.LANCZOS)
 
 
+def render_spin_arrow(up: bool, color: tuple[int, int, int, int]) -> Image.Image:
+    """Small solid triangle for spinbox up/down buttons.
+
+    Rendered at 2x (16x12 canvas, 8x5 triangle centred) so HiDPI screens
+    stay crisp; the panel chrome QSS draws it at 8x6 logical pixels.
+    """
+    w, h = 16, 12  # 2x logical 8x6
+    t_h = 10  # 2x triangle height 5, vertically centred
+    top = (h - t_h) // 2
+    canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+    if up:
+        points = [(w / 2, top), (0, top + t_h - 1), (w - 1, top + t_h - 1)]
+    else:
+        points = [(0, top), (w - 1, top), (w / 2, top + t_h - 1)]
+    draw.polygon(points, fill=color)
+    return canvas
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     png_sizes = [16, 24, 32, 48, 64, 128, 256, 512]
@@ -87,6 +115,10 @@ def main() -> None:
         for status in STATUS:
             render(size, status).save(OUT_DIR / f"tray_{status}_{size}.png")
     render(512, None).save(OUT_DIR / "app.png")
+    # Spinbox arrows per theme (Qt cannot render CSS border triangles).
+    for theme, color in SPIN_ARROW.items():
+        render_spin_arrow(True, color).save(OUT_DIR / f"spin_up_{theme}.png")
+        render_spin_arrow(False, color).save(OUT_DIR / f"spin_down_{theme}.png")
     # Windows: multi-size .ico; macOS: .icns (Pillow supports both)
     render(256, None).save(
         OUT_DIR / "app.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)]
