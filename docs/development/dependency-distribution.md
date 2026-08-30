@@ -6,6 +6,30 @@
 > 结论导向：本文先给结论，再给证据；所有"现状"描述均标注代码出处，与代码不一致的文档以代码为准。
 >
 > 历史状态说明：2026-08-30 起项目只支持 Windows 10/11，本文为 Windows-only 决策之前的跨平台设想/历史分析报告，文中"现状/三平台/待真机验收"等描述未随该决策回写，仅作历史存档。
+>
+> 现状校准（2026-08-30 M-VENV）：报告 §5.2③ 的"内嵌 uv 运行时 venv"（ADR-007/SelfServe）已落地并成为唯一引擎分发形态。本文 §1 以下属历史分析；引擎路由与边界以 `scripts/build_runtime_variants.py`、`core/uv_runner.py` 与下方边界段为准。
+
+---
+
+## 引擎 venv 依赖边界（2026-08-30 M-VENV，现状权威段）
+
+引擎 venv（端用户机由内嵌 uv 装入安装目录 `data\engines`）的内容由
+`runtime/requirements/{cpu,cu126}.txt` 全权决定，两个文件均由
+`scripts/build_runtime_variants.py` 用 `uv export --no-dev` 从项目导出：
+
+- **边界 = 引擎 extras + 传递闭包**：`--extra engine-funasr --extra engine-whisper`
+  选中两组引擎依赖，`--no-dev` 确保 `[dependency-groups] dev`（mypy/ruff/pytest/
+  pre-commit/pyinstaller/pillow/silero-vad/onnx 等）被剔除——内嵌 uv 在用户机上
+  直接 `uv pip install -r`，绝不能把开发工具链装进引擎 venv。
+- **base 闭包保留冗余、并非移除**：`[project.dependencies]` 的闭包（numpy/
+  onnxruntime/httpx/PyQt6…）结构上仍被 `uv export` 携带进这些文件；这是无害冗余
+  ——worker 子进程本就继承冻结 base 环境，引擎 venv 不会再装一份。**不要声称
+  base 闭包被移除**。
+- **唯一真相源**：变体文件的精确内容 = `uv export` 输出（`[tool.uv.sources]`
+  torch 索引、`[project.optional-dependencies]` 为本源），生成与校验共用同一脚本；
+  校验咒语是 `tests/test_runtime_requirements.py`（DEV_DENY / hash / 变体名集合），
+  发布侧 drift 门在 `.github/workflows/release.yml`（重新 export 后
+  `git diff --exit-code -- runtime/requirements`）。
 
 ---
 
