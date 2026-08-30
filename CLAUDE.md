@@ -69,23 +69,28 @@ uv run pre-commit install         # 提交前自动跑 hooks（首次接手时�
 
 ## 4. 质量门（提交前必须全绿）
 
+**人、agent、CI 共用唯一的权威入口**：
+
 ```bash
-uv run ruff check . && uv run ruff format --check .
-uv run pytest tests/
-uv run mypy src
+uv run livetranslate-pr               # lock --check → ruff → format → mypy → pytest 全量
+uv run livetranslate-pr --smoke       # + 打包冒烟（改到启动/打包路径时）
+uv run livetranslate-pr --git-audit   # + .gitignore 自检（防提交运行时数据）
 ```
+
+它通过 == 真绿；任何一步红停下修，不要绿着你的部分留红。格式不符先 `uv run ruff format .` 再跑门。
 
 - mypy 全局 `strict = true`，但分层推进：**core/ 与 platform/ 全严格**；modeling/audio/asr/ui/app/server 通过 `[tool.mypy.overrides]` 关闭旧代码错误族，随阶段门逐步收严（见 `docs/development/重做执行计划.md` Phase 门）。
 - pytest 标记：`engine`（真实模型对拍测试，缺模型时用 skipif 自跳过）；`platform` 已声明但当前无测试使用。
-- 打包冒烟（Phase 7+）：`uv run pyinstaller packaging/livetranslate.spec && dist/LiveTranslate/LiveTranslate.exe --smoke`（exit 0 且日志出现 `Smoke OK`）。
-- pre-commit hooks：ruff --fix、ruff-format、mypy（PyQt6-stubs）、gitleaks、trailing-whitespace、end-of-file-fixer、check-added-large-files（1MB）、check-merge-conflict。
+- pre-commit hooks（快反馈+自动修，非全量）：ruff --fix、ruff-format、mypy（PyQt6-stubs）、gitleaks、trailing-whitespace、end-of-file-fixer、check-added-large-files（1MB）、check-merge-conflict。全量 pytest/mypy 由 `livetranslate-pr` 承担（pre-commit 不放，避免每次提交 ~90s）。
 - 每次里程碑提交后同步 `docs/development/重做执行计划.md` §0 执行记录表（`docs:` 前缀提交）。
 
 ## 5. 提交规范
 
 - Conventional Commits：`feat|fix|refactor|chore|docs|test|ci(scope): 英文摘要`，允许附中文说明（本仓库惯例：如 `phase7a(更新器·打包): 更新清单核心（Ed25519 验签）+ …`），**无 Co-Authored-By**。
 - 已存在 scope：ui, core, modeling, audio, asr, platform, deps, ci, tests, docs, packaging。
-- 单人开发：`rewrite` 上直接提交或自审 squash 短分支；涉及评审的改动从 rewrite 开 `feat/xxx`、`fix/xxx`。
+- 分支纪律：`rewrite` 唯一开发线，小改直提；跨模块/探索改走 `feat/xxx` → PR → CI 绿 → squash；`main` 冻结仅 critical 热修。**禁 force push 到 rewrite/main**（分支保护会挡）。
+- 提交前 `uv run pre-commit` + `uv run livetranslate-pr`；勿提交运行时数据（settings/models/data/engines/dist/coverage），用 `--git-audit` 自检。
+- 涉及评审的改动从 rewrite 开 `feat/xxx`、`fix/xxx`。
 
 ## 6. 架构：分层与依赖方向
 
