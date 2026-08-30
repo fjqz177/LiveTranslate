@@ -195,7 +195,7 @@ class DiagnosticsView(QWidget):
 
         engine_id = _display_name(engine_type) if engine_type else t("diag_engine_unset")
         try:
-            recommended = _display_name(recommend_engine(sys.platform, accel))
+            recommended = _display_name(recommend_engine(accel))
         except Exception:
             recommended = ""
         rows = [

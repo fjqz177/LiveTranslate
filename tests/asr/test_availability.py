@@ -19,7 +19,8 @@ class TestEngineStatus:
             availability.engine_status("no-such", "win32")
 
     def test_unsupported_platform(self):
-        assert availability.engine_status("mlx-whisper", "win32") == "unsupported"
+        # All registry engines are Windows-only; a non-win32 platform is unsupported.
+        assert availability.engine_status("faster-whisper", "linux") == "unsupported"
 
     def test_missing_extras(self):
         # faster_whisper is not importable without the engine-whisper extra

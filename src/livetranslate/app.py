@@ -949,7 +949,7 @@ def main():
     from livetranslate.core.systeminfo import detect_accelerator
 
     accel = detect_accelerator()
-    rec_engine = recommend_engine(sys.platform, accel)
+    rec_engine = recommend_engine(accel)
     _UI_ENGINE_ALIAS = {
         "faster-whisper": "whisper",
         "sensevoice-funasr": "funasr",

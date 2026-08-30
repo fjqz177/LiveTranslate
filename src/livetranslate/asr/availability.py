@@ -29,7 +29,6 @@ EngineStatus = Literal[
 EXTRAS_PROBE_MAP: dict[str, tuple[str, ...]] = {
     "engine-whisper": ("faster_whisper",),
     "engine-funasr": ("funasr",),
-    "engine-mlx": ("mlx_whisper",),
     "engine-nano": ("llama_cpp",),
     "engine-sensevoice-onnx": ("numpy",),
 }

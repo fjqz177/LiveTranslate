@@ -22,7 +22,7 @@ class EngineSpec:
     display_name: str
     tier: EngineTier
     extras: tuple[str, ...] = ()  # engine-* groups required at runtime
-    platforms: tuple[str, ...] = ()  # "win32" / "darwin" / "linux"
+    platforms: tuple[str, ...] = ()  # Windows-only -> ("win32",)
     download_gb: float = 0.0  # first-run model download estimate
     # ASR-1: whether the ASR worker actually has a factory for this engine
     # (asr/worker._ENGINE_FACTORIES). False = declared but not wired up yet
@@ -37,7 +37,7 @@ ENGINE_REGISTRY: dict[str, EngineSpec] = {
         display_name="Whisper (faster-whisper)",
         tier="normal",
         extras=("engine-whisper",),
-        platforms=("win32", "linux"),
+        platforms=("win32",),
         download_gb=1.5,  # medium; tiny ~0.08, large-v3 ~3
     ),
     "sensevoice-funasr": EngineSpec(
@@ -45,7 +45,7 @@ ENGINE_REGISTRY: dict[str, EngineSpec] = {
         display_name="FunASR (SenseVoice, legacy torch path)",
         tier="legacy",
         extras=("engine-funasr",),
-        platforms=("win32", "linux", "darwin"),
+        platforms=("win32",),
         download_gb=1.0,
     ),
     "sensevoice-onnx": EngineSpec(
@@ -53,33 +53,15 @@ ENGINE_REGISTRY: dict[str, EngineSpec] = {
         display_name="SenseVoice (ONNX)",
         tier="recommended",
         extras=("engine-sensevoice-onnx",),
-        platforms=("win32", "linux", "darwin"),
+        platforms=("win32",),
         download_gb=0.9,  # onnx export of SenseVoiceSmall
-    ),
-    "whisper-cpp": EngineSpec(
-        id="whisper-cpp",
-        display_name="Whisper (whisper.cpp)",
-        tier="recommended",
-        extras=("engine-whispercpp",),
-        platforms=("darwin", "linux", "win32"),
-        download_gb=1.5,
-        worker_ready=False,  # binding lands with D13
-    ),
-    "mlx-whisper": EngineSpec(
-        id="mlx-whisper",
-        display_name="Whisper (MLX)",
-        tier="recommended",
-        extras=("engine-mlx",),
-        platforms=("darwin",),
-        download_gb=1.5,
-        worker_ready=False,  # binding lands with D13
     ),
     "funasr-nano": EngineSpec(
         id="funasr-nano",
         display_name="Fun-ASR-Nano (GGUF)",
         tier="advanced",
         extras=("engine-nano",),
-        platforms=("win32", "linux", "darwin"),
+        platforms=("win32",),
         download_gb=0.4,
     ),
     "anime-whisper": EngineSpec(
@@ -87,26 +69,19 @@ ENGINE_REGISTRY: dict[str, EngineSpec] = {
         display_name="Anime-Whisper (ja)",
         tier="normal",
         extras=("engine-whisper",),
-        platforms=("win32", "linux"),
+        platforms=("win32",),
         download_gb=3.0,
     ),
     "remote": EngineSpec(
         id="remote",
         display_name="Remote Whisper (LAN GPU server)",
         tier="normal",
-        platforms=("win32", "linux", "darwin"),
+        platforms=("win32",),
         download_gb=0.0,
     ),
 }
 
 
-def recommend_engine(platform: str, accel: AcceleratorInfo) -> str:
-    """First-run default per platform + accelerator (调研结论, §4.5)."""
-    if platform == "win32":
-        return "faster-whisper" if accel.kind == "cuda" else "sensevoice-onnx"
-    if platform == "darwin":
-        # D13 spike picks whisper-cpp vs mlx-whisper as the default;
-        # SenseVoice-onnx (CoreML/CPU) is the safe common denominator.
-        return "sensevoice-onnx"
-    # Linux
+def recommend_engine(accel: AcceleratorInfo) -> str:
+    """First-run default (Windows-only): CUDA → faster-whisper, else sensevoice-onnx."""
     return "faster-whisper" if accel.kind == "cuda" else "sensevoice-onnx"
