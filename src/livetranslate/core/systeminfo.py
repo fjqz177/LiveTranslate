@@ -57,7 +57,6 @@ def nvidia_smi_available() -> bool:
 # recalibrate on real hardware during P1 acceptance and keep the source in
 # the comment.
 _DRIVER_FLOORS: tuple[tuple[str, tuple[int, ...]], ...] = (
-    ("cu128", (570,)),
     ("cu126", (560,)),
 )
 

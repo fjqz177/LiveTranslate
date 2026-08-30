@@ -439,6 +439,14 @@ class VadTab(TabBase):
         variant = active or detect_variant()
         hardware = accel.device_name or t("runtime_hardware_cpu")
 
+        # P4: engine_status() probes the GUI import spec, which never sees
+        # the engine venv (site-packages are injected only into the ASR
+        # worker). A venv-backed engine with an active variant is installed —
+        # don't keep reporting needs-extras (which re-fires the install
+        # button and loops on "variant already installed").
+        if status == "needs-extras" and active:
+            status = "available"
+
         if status == "available":
             text = t("engine_status_available")
         elif status == "not-implemented":
@@ -512,7 +520,7 @@ class VadTab(TabBase):
         for other in EXTRAS_PROBE_MAP:
             if other not in extras and extras_installed(EXTRAS_PROBE_MAP[other]):
                 extras.append(other)
-        cmd = ["uv", "sync"] + [f"--extra {e}" for e in extras]
+        cmd = ["uv", "sync"] + [f"--extra={e}" for e in extras]
         self._install_ok = False
         self._engine_install_btn.setEnabled(False)
         self._engine_install_btn.setText(t("engine_installing"))

@@ -11,8 +11,9 @@ Invariants:
 - All mutations are atomic (tmp + os.replace for meta; rename for venvs).
 - At most one install in flight; a crash mid-install leaves
   state="installing" and a .staging-* dir, which recover() cleans up.
-- A variant becomes active only after its venv passes the completeness
-  probe (the .complete marker written by the uv installer).
+- A variant becomes active only after its venv is complete (the meta
+  `variants[<name>].complete` boolean, set in complete_install — there is
+  no filesystem .complete marker; do not probe for one).
 
 Pure filesystem logic: no Qt, no network, no uv subprocess here — the uv
 execution lives in engine_runtime's UvRunner (separate module in this file's

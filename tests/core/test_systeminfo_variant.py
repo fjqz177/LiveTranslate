@@ -27,7 +27,7 @@ def test_parse_driver_version(raw: str, expected: tuple[int, ...]):
 @pytest.mark.parametrize(
     "driver,expected",
     [
-        ((570, 86), "cu128"),
+        ((570, 86), "cu126"),
         ((566, 14), "cu126"),
         ((555, 42), "cpu"),
         ((560, 0), "cu126"),

@@ -39,7 +39,7 @@ PYPI_MIRRORS = {
 # verified 2026-08-17 with a dry-run install. Mirror selection therefore
 # applies to PyPI only.
 PYTORCH_INDEX = "https://download.pytorch.org/whl/{cu}"
-VARIANTS = ("cpu", "cu126", "cu128")
+VARIANTS = ("cpu", "cu126")
 DEFAULT_MIRROR = "official"
 
 
@@ -228,6 +228,8 @@ def install_variant(
     # launches children with CWD=C:\Windows\system32).
     interpreter = bundled_python() or _managed_python(python_version)
     if getattr(sys, "frozen", False) and interpreter is None:
+        er.abort_install(variant)  # roll back the staging area (P6: close the
+        # raise-without-abort asymmetry that stranded state=installing)
         raise UvRunnerError(
             "bundled python missing: frozen builds ship tools\\python\\python.exe "
             "(scripts/package_windows.ps1 copies the uv-managed CPython 3.12)"
