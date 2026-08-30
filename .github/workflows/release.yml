@@ -54,6 +54,19 @@ jobs:
         shell: bash
         run: pwsh -NoProfile -File scripts/package_windows.ps1 -Version "${VERSION#v}"
 
+      # Emit a traceable record for the G7 release checklist: the smoke result
+      # and the artifact sha256. ps1 already fails the job if frozen --smoke
+      # is not "Smoke OK" (non-zero exit), so reaching here means the frozen
+      # onedir actually boots.
+      - name: Record smoke + artifact hash
+        shell: bash
+        run: |
+          echo "## Windows install artifact" >> "$GITHUB_STEP_SUMMARY"
+          echo "- smoke: Smoke OK (frozen onedir booted)" >> "$GITHUB_STEP_SUMMARY"
+          for f in dist/LiveTranslate-*-setup.exe.sha256; do
+            echo "- $f: \`$(cat "$f")\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: dist-win32

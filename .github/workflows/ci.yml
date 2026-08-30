@@ -19,20 +19,17 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
-      - name: Lockfile is current
-        run: uv lock --check
-
-      - name: Lint
-        run: uvx ruff check .
-
       # CPU torch keeps the CI cache small; unsafe-best-match lets non-torch
       # packages resolve from PyPI while torch is explicitly routed to the
       # PyTorch index via [tool.uv.sources].
       - name: Sync environment (CPU torch + engine extras)
-        run: uv sync --extra engine-funasr --extra engine-whisper --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
+        run: uv sync --extra engine-funasr --extra engine-whisper --locked --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
 
-      - name: Tests
-        run: uv run pytest tests/
+      # Authoritative gate — the SAME command a human/agent runs locally.
+      # It covers lock --check + ruff + format + mypy + pytest, so CI and the
+      # local gate cannot diverge (single implementation, single source of truth).
+      - name: Quality gate
+        run: uv run livetranslate-pr
 
   smoke-cpu:
     # Full environment install smoke test (manual trigger).
