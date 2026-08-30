@@ -16,35 +16,10 @@ if TYPE_CHECKING:
 
 
 def create_hotkey_backend() -> HotkeyBackend:
-    if sys.platform == "win32":
-        from livetranslate.platform.hotkey_backends.win32 import Win32HotkeyBackend
+    """Windows-only: return the Win32 backend directly."""
+    from livetranslate.platform.hotkey_backends.win32 import Win32HotkeyBackend
 
-        return Win32HotkeyBackend()
-    if sys.platform == "darwin":
-        from livetranslate.platform.hotkey_backends.macos import MacHotkeyBackend
-
-        return MacHotkeyBackend()
-    if sys.platform.startswith("linux"):
-        from livetranslate.platform.session import is_wayland_session
-
-        # Wayland has no XGrabKey; the GlobalShortcuts portal backend is not
-        # implemented yet (remaining work). Report the precise limitation.
-        if is_wayland_session():
-            from livetranslate.platform.hotkey_backends.unavailable import (
-                UnavailableHotkeyBackend,
-            )
-
-            return UnavailableHotkeyBackend(
-                "linux/wayland (GlobalShortcuts portal lands in Phase 4)"
-            )
-        from livetranslate.platform.hotkey_backends.x11 import X11HotkeyBackend
-
-        return X11HotkeyBackend()
-    from livetranslate.platform.hotkey_backends.unavailable import (
-        UnavailableHotkeyBackend,
-    )
-
-    return UnavailableHotkeyBackend(sys.platform)
+    return Win32HotkeyBackend()
 
 
 def create_system_integration() -> SystemIntegration:

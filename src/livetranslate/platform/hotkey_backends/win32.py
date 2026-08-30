@@ -2,8 +2,7 @@
 
 Qt-free by design: a dedicated message-loop thread owns the registration
 and delivers WM_HOTKEY to the registered callbacks (the Qt layer marshals
-them onto the UI thread). Importable on any platform — capability() reports
-unavailable off Windows so callers never need a platform check themselves.
+them onto the UI thread). Windows-only.
 """
 
 from __future__ import annotations
@@ -42,12 +41,7 @@ _VK_KEYS = {
     "BACKSPACE": 0x08,
 }
 
-try:
-    _user32: Any = ctypes.windll.user32
-    _WINDOWS = True
-except AttributeError:  # non-Windows import (CI, macOS/Linux builds)
-    _user32 = None
-    _WINDOWS = False
+_user32: Any = ctypes.windll.user32
 
 
 def _mods_to_flags(mods: frozenset[str]) -> int:
@@ -75,13 +69,9 @@ class Win32HotkeyBackend:
     # -- HotkeyBackend ------------------------------------------------------
 
     def capability(self) -> HotkeyStatus:
-        if not _WINDOWS:
-            return HotkeyStatus(ok=False, reason="Windows-only backend")
         return HotkeyStatus(ok=True)
 
     def register(self, name: str, combo: HotkeyCombo, callback: Callable[[], None]) -> HotkeyStatus:
-        if not _WINDOWS:
-            return HotkeyStatus(ok=False, reason="Windows-only backend")
         if combo.key not in _VK_KEYS:
             return HotkeyStatus(ok=False, reason=f"unsupported key: {combo.key}")
         self.unregister(name)
