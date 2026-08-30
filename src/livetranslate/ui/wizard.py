@@ -1,9 +1,15 @@
-"""First-launch business wizard (plan §3.3): languages + translation API.
+"""First-launch wizard (plan §5.1): languages + translation API (+ advanced).
 
-Replaces the old hub-selection-first flow: technical questions (download
-source / proxy) stay on the download stage that follows; this dialog only
-asks what the user actually knows — recognition language, target language
-and their translation service. Skippable at both steps.
+Merges the old business (languages + translation service) and setup
+(hub/proxy) dialogs into one `FirstRunWizard`: two pages the user actually
+knows about — recognition language, target language and translation service —
+plus a collapsed "advanced" group holding download source / proxy defaults.
+Skippable at both steps.
+
+Model download is NOT this dialog's job: it writes the chosen hub/proxy into
+settings, and the unified missing-model check that follows feeds them to
+`ModelDownloadDialog`. The wizard only persists configuration — exactly one
+write path (`save_first_run`).
 """
 
 from __future__ import annotations
@@ -16,6 +22,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -26,6 +33,7 @@ from PyQt6.QtWidgets import (
 )
 
 from livetranslate.core.i18n import LANGUAGES, get_lang, t
+from livetranslate.core.settings import save_user_settings
 
 log = logging.getLogger("LiveTranslate.Wizard")
 
@@ -39,8 +47,8 @@ _PROVIDERS = (
 )
 
 
-class BusinessWizardDialog(QDialog):
-    """Two-page onboarding: languages, then translation service."""
+class FirstRunWizard(QDialog):
+    """Single first-launch dialog: languages, translation, advanced defaults."""
 
     test_finished = pyqtSignal(bool, str)  # (ok, detail) from the probe thread
 
@@ -48,7 +56,7 @@ class BusinessWizardDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(t("window_setup"))
         self.setMinimumWidth(560)
-        self.setMinimumHeight(380)
+        self.setMinimumHeight(420)
 
         layout = QVBoxLayout(self)
         self._stack = QStackedWidget()
@@ -56,6 +64,10 @@ class BusinessWizardDialog(QDialog):
         self._stack.addWidget(self._build_language_page())
         self._stack.addWidget(self._build_translation_page())
         self._stack.setCurrentIndex(0)
+
+        # Advanced (collapsible) download source / proxy defaults: ordinary
+        # users never touch these, so they ship closed with sane values.
+        layout.addWidget(self._build_advanced_group())
 
         nav = QHBoxLayout()
         self._back_btn = QPushButton(t("wizard_back"))
@@ -139,6 +151,49 @@ class BusinessWizardDialog(QDialog):
         self._on_provider_changed(0)
         return page
 
+    def _build_advanced_group(self) -> QWidget:
+        """Download source / proxy, collapsed by default with sane values."""
+        group = QGroupBox(t("wizard_advanced"))
+        group.setCheckable(True)
+        group.setChecked(False)  # collapsed: ordinary users never need these
+        group.toggled.connect(self._on_advanced_toggled)
+        self._advanced_group = group
+
+        outer = QVBoxLayout(group)
+        form = QFormLayout()
+        self._hub_combo = QComboBox()
+        self._hub_combo.addItems([t("hub_modelscope_full"), t("hub_huggingface_full")])
+        _sys_lang = get_lang()
+        self._hub_combo.setCurrentIndex(0 if _sys_lang == "zh" else 1)
+        form.addRow(t("group_download_source"), self._hub_combo)
+
+        self._proxy_mode = QComboBox()
+        self._proxy_mode.addItems([t("proxy_none"), t("proxy_system"), t("proxy_custom")])
+        self._proxy_mode.setCurrentIndex(1)  # follow the system proxy by default
+        self._proxy_mode.currentIndexChanged.connect(self._on_proxy_mode_changed)
+        self._proxy_url = QLineEdit()
+        self._proxy_url.setPlaceholderText("http://127.0.0.1:7890")
+        self._proxy_url.setEnabled(False)
+        form.addRow(t("label_proxy"), self._proxy_mode)
+        form.addRow(t("label_proxy_url"), self._proxy_url)
+        outer.addLayout(form)
+
+        # Show the fields the instant the collapsed group is expanded.
+        group.setVisible(True)
+        return group
+
+    def _on_advanced_toggled(self, checked: bool) -> None:
+        # The group itself is the container; its body is always present but the
+        # checkbox labeled accordingly. Fields stay editable regardless.
+        self._proxy_url.setEnabled(checked and self._proxy_mode.currentIndex() == 2)
+        log.info("Advanced download defaults %s", "expanded" if checked else "collapsed")
+
+    def _on_proxy_mode_changed(self, index: int) -> None:
+        self._proxy_url.setEnabled(self._advanced_group_checked() and index == 2)
+
+    def _advanced_group_checked(self) -> bool:
+        return bool(self._advanced_group.isChecked())
+
     # -- flow --------------------------------------------------------------------
 
     def _on_provider_changed(self, index: int) -> None:
@@ -171,10 +226,8 @@ class BusinessWizardDialog(QDialog):
         self._test_btn.setEnabled(False)
         self._test_result.setStyleSheet("color: #9AA3B2;")
         self._test_result.setText(t("wizard_testing"))
-        # UI-1: the network probe used to run on the main thread, freezing
-        # the wizard for the full 8s timeout. It now runs on a daemon worker
-        # and reports back over a queued signal (never touch widgets from
-        # the worker).
+        # The network probe runs on a daemon worker and reports back over a
+        # queued signal (never touch widgets from the worker).
         self.test_finished.connect(self._on_test_finished)
 
         def _probe() -> None:
@@ -182,9 +235,7 @@ class BusinessWizardDialog(QDialog):
                 client = make_openai_client(base, key or "test", timeout=8)
                 resp = client.chat.completions.create(
                     model=model,
-                    messages=[
-                        {"role": "user", "content": "Say OK"},
-                    ],
+                    messages=[{"role": "user", "content": "Say OK"}],
                     max_tokens=8,
                 )
                 text = resp.choices[0].message.content or ""
@@ -234,4 +285,48 @@ class BusinessWizardDialog(QDialog):
             "target_language": self._target_lang.currentData(),
             "translation": self._translation,
             "skipped": self._skipped,
+            "hub": "ms" if self._hub_combo.currentIndex() == 0 else "hf",
+            "download_proxy": self._download_proxy(),
         }
+
+    def _download_proxy(self) -> str:
+        index = self._proxy_mode.currentIndex()
+        if index == 1:
+            return "system"
+        if index == 2:
+            return self._proxy_url.text().strip() or "system"
+        return "none"
+
+    def save_first_run(self) -> dict:
+        """The single settings write path for first launch (§5.1).
+
+        Persists language/translation plus the engine + VAD defaults the later
+        missing-model check needs. Called once by the wizard; `main()` must not
+        merge/write again.
+        """
+        answers = self.data()
+        settings = {
+            "hub": answers["hub"],
+            "download_proxy": answers["download_proxy"],
+            "asr_engine": "funasr",
+            "funasr_model": "sensevoice-small",
+            "vad_mode": "silero",
+            "vad_threshold": 0.3,
+            "energy_threshold": 0.02,
+            "min_speech_duration": 1.0,
+            "max_speech_duration": 8.0,
+            "silence_mode": "auto",
+            "silence_duration": 0.8,
+            "asr_language": answers["source_language"],
+            "target_language": answers["target_language"],
+        }
+        if answers["translation"]:
+            settings["models"] = [answers["translation"]]
+            settings["active_model"] = 0
+        save_user_settings(settings)
+        log.info(
+            "First-run settings saved (engine=funasr, hub=%s): %s",
+            answers["hub"],
+            answers["translation"]["name"] if answers["translation"] else "skipped",
+        )
+        return settings

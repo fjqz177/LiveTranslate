@@ -37,11 +37,7 @@ from livetranslate.audio.vad.processor import VADProcessor
 from livetranslate.core.i18n import resolve_ui_lang, set_lang, t
 from livetranslate.core.paths import LOG_DIR, PROJECT_ROOT, transcripts_dir
 from livetranslate.core.pipeline import Pipeline
-from livetranslate.core.settings import (
-    SETTINGS_FILE,
-    load_user_settings,
-    save_user_settings,
-)
+from livetranslate.core.settings import SETTINGS_FILE, load_user_settings
 from livetranslate.core.transcript_writer import TranscriptWriter
 from livetranslate.core.translator import Translator
 from livetranslate.modeling.manager import (
@@ -59,11 +55,7 @@ from livetranslate.modeling.manager import (
 )
 from livetranslate.platform.registry import create_system_integration
 from livetranslate.ui.app_shell import build_tray_shell
-from livetranslate.ui.dialogs import (
-    ModelDownloadDialog,
-    SetupWizardDialog,
-    _ModelLoadDialog,
-)
+from livetranslate.ui.dialogs import ModelDownloadDialog, _ModelLoadDialog
 from livetranslate.ui.icons import create_app_icon
 from livetranslate.ui.log_window import LogWindow
 from livetranslate.ui.overlay import SubtitleOverlay
@@ -873,52 +865,43 @@ def main():
             )
         sys.exit(0)
 
-    # First launch: business wizard (languages + translation) -> download
-    # stage (hub/proxy are technical defaults, advanced collapsible).
-    # Smoke mode (CI) skips every interactive dialog.
+    # First launch: one config wizard (languages + translation API + advanced
+    # hub/proxy defaults). It persists settings via a single `save_first_run()`
+    # write; model download is NOT its job — the unified missing-model check
+    # below handles first launch and re-launch alike. Smoke skips interactive
+    # dialogs.
     if not SETTINGS_FILE.exists() and not _SMOKE:
-        from livetranslate.ui.wizard import BusinessWizardDialog
+        from livetranslate.ui.wizard import FirstRunWizard
 
-        business = BusinessWizardDialog()
-        if business.exec() != QDialog.DialogCode.Accepted:
-            sys.exit(0)
-        answers = business.data()
-
-        wizard = SetupWizardDialog()
+        wizard = FirstRunWizard()
         if wizard.exec() != QDialog.DialogCode.Accepted:
             sys.exit(0)
-        saved = load_user_settings() or {}
-        saved["asr_language"] = answers["source_language"]
-        saved["target_language"] = answers["target_language"]
-        if answers["translation"]:
-            saved["models"] = [answers["translation"]]
-            saved["active_model"] = 0
-            log.info(f"Translation API configured: {answers['translation']['name']}")
-        save_user_settings(saved)
-        log.info("Setup wizard completed")
+        wizard.save_first_run()
+        saved = load_user_settings()
+        log.info("First-run wizard completed")
 
-    # Non-first launch but models missing → download dialog
-    else:
-        saved = saved or {}
-        current_engine = saved.get("asr_engine", config["asr"].get("asr_engine", "funasr"))
-        missing = get_missing_models(
-            current_engine,
-            (
-                saved.get("funasr_model", config["asr"].get("funasr_model"))
-                if current_engine == "funasr"
-                else saved.get("whisper_model_size", config["asr"]["model_size"])
-            ),
-            saved.get("hub", "ms"),
+    # Missing models → download dialog (first launch and re-launch both take
+    # this path; the config wizard no longer downloads).
+    saved = saved or {}
+    current_engine = saved.get("asr_engine", config["asr"].get("asr_engine", "funasr"))
+    missing = get_missing_models(
+        current_engine,
+        (
+            saved.get("funasr_model", config["asr"].get("funasr_model"))
+            if current_engine == "funasr"
+            else saved.get("whisper_model_size", config["asr"]["model_size"])
+        ),
+        saved.get("hub", "ms"),
+    )
+    if missing and not _SMOKE:
+        log.info(f"Missing models: {[m['name'] for m in missing]}")
+        dlg = ModelDownloadDialog(
+            missing,
+            hub=saved.get("hub", "ms"),
+            proxy=saved.get("download_proxy", "system"),
         )
-        if missing and not _SMOKE:
-            log.info(f"Missing models: {[m['name'] for m in missing]}")
-            dlg = ModelDownloadDialog(
-                missing,
-                hub=saved.get("hub", "ms"),
-                proxy=saved.get("download_proxy", "system"),
-            )
-            if dlg.exec() != QDialog.DialogCode.Accepted:
-                sys.exit(0)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            sys.exit(0)
 
     # Dependency integrity gate (SelfServe P1-B6, KISS): a venv-backed
     # engine requires an installed runtime variant before the main UI opens.
