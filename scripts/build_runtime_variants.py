@@ -6,6 +6,17 @@ install engines on any hardware without re-resolving:
     runtime/requirements/cpu.txt    PyTorch CPU wheels
     runtime/requirements/cu126.txt  PyTorch cu126 wheels (the pyproject default)
 
+Boundary: each file is `uv export --no-dev` output for the engine extras
+(engine-funasr + engine-whisper) — the engine venv gets those extras and
+their transitive closure, and nothing else. The dev toolchain
+([dependency-groups] dev: mypy/ruff/pytest/pre-commit/pyinstaller/pillow/
+silero-vad/onnx) is excluded via --no-dev so the embedded uv never installs
+build tooling into an end-user engine venv (M-VENV). The base closure from
+[project.dependencies] is still structurally carried by uv export — that is
+harmless redundancy (the worker subprocess inherits the frozen base env), not
+a removed set: engines never re-install it and the export is NOT claimed to
+drop it.
+
 Each file is `uv export` output: every package pinned with hashes, plus
 per-package `--index-url` lines where uv resolved from the pytorch index.
 The engine manager installs with
@@ -51,6 +62,11 @@ def build_variant(name: str, index_url: str | None) -> bool:
         # C:\Windows\system32 for Explorer-launched apps ("...does not
         # appear to be a Python project", measured on a user machine).
         "--no-emit-project",
+        # [tool.uv] default-groups=["dev"] would otherwise leak the whole dev
+        # toolchain (mypy/ruff/pytest/pre-commit/pyinstaller/pillow/
+        # silero-vad/onnx) into the shipped engine-venv requirements. The
+        # engine venv gets its extras + transitive closure ONLY (M-VENV).
+        "--no-dev",
         "-o",
         str(out),
     ]

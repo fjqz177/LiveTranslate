@@ -52,6 +52,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# The shipped engine-venv variant requirements (runtime/requirements/*.txt,
+# installed by the embedded uv on end-user machines) are exported from this
+# extras table with `uv export --no-dev` (scripts/build_runtime_variants.py):
+# ONLY the engine extras + their transitive closure — the dev toolchain is
+# excluded. This table is therefore the single source of truth for what an
+# engine venv can contain (M-VENV, guarded by tests/test_runtime_requirements.py).
 # ASR engine groups: only the worker process loads these backends
 # (tests/test_architecture.py forbids GUI-side imports).
 engine-whisper = ["faster-whisper>=1.0,<2"]
