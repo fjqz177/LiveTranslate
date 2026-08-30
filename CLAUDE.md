@@ -8,7 +8,7 @@ LiveTranslate 是**实时音频翻译字幕工具**：采集系统音频回环 �
 
 - 仓库：`https://github.com/fjqz177/LiveTranslate`（origin）；上游 `TheDeathDragon/LiveTranslate`（upstream）
 - **uv workspace 双包**：`livetranslate`（GUI 应用，src/livetranslate）+ `livetranslate-server`（远程 GPU ASR 服务，src/livetranslate_server，FastAPI/faster-whisper）
-- 规模：`src/` + `tests/` 共 155 个 .py 文件、约 2 万行；pytest 全量 **674 passed + 1 skipped**（2026-08-20 REVIEW 整改后实测；server 包测试在无 fastapi 的 base 环境自跳过）
+- 规模：`src/` + `tests/` 共 187 个 .py 文件（src 117 + tests 70，排除 vendored funasr_nano 5 文件后约 182）、约 3 万行；pytest 全量 **675 collected = 674 passed + 1 skipped**（REVIEW 整改后实测，2026-08-30 collect 复核；server 包测试在无 fastapi 的 base 环境自跳过）
 - 目标平台：Windows 10/11、macOS 12+（Apple Silicon + Intel）、主流 Linux（X11 + Wayland）
 
 ## 2. 当前状态（接手基线，截至 commit fc24df4）
@@ -155,7 +155,7 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 - **`audio/`**：`backend.py`（`AudioBackend` Protocol：float32 16k mono、32ms 块、`read_chunk` 返回 (audio, mic_rms)）、`backends/`：wasapi（实测可用）、pipewire（parec 子进程，回环完整、mic 混音缺失，未真机验证）、**coreaudio（采集接线未完成，D13 待做；懒加载降级已修复启动崩溃）**、null；`resample.py`、`vad/{scorer,processor,segmenter}.py`（Silero VAD 经 onnxruntime，有状态 LSTM 支持 reset）。
 - **`asr/`**：`protocol.py`（wire 协议 v1：transcribe/set_language/set_input_padding/ping/shutdown；`TranscriptionResult`/`EngineCapabilities`/`ASREngineBase`）、`worker.py`（子进程入口 + 引擎工厂表 `_ENGINE_FACTORIES`：whisper/funasr/anime-whisper/sensevoice-onnx）、`client.py`（主进程代理，spawn + Pipe + 超时）、`controller.py`（引擎切换/崩溃恢复/回收/探活状态机）、`remote.py`（远程服务器引擎，进程内 HTTP）、`registry.py`（`ENGINE_REGISTRY` + `recommend_engine`）、`availability.py`（extras 探针）、`engines/`（whisper/sensevoice/sensevoice_onnx/funasr/funasr_nano/anime_whisper）、`vendor/funasr_nano`（第三方 vendored 代码，ruff/mypy 排除，勿改）。
 - **`platform/`**：`hotkeys.py`（`HotkeyCombo` 跨平台表达式 + 映射）、`system.py`（`SystemIntegration`：打开路径/自启/单实例/`AcceleratorInfo`）、`permissions.py`（macOS 三权限）、`window.py`（Qt 优先的窗口函数，唯一可 import Qt）、`registry.py`（按 `sys.platform` 懒分发后端）+ `{hotkey,system,permission}_backends/`（win32/macos/x11/linux/unavailable）。
-- **`ui/`**：`app_shell.py`（托盘菜单/热键/跨窗口装配）、`overlay.py`（悬浮字幕窗，1388 行最复杂 UI）、`subtitle_window.py` + `subtitle_settings.py`（OBS 字幕窗与设置）、`panel/panel.py` + `panel/tabs/`（7 页：常规/翻译/识别/字幕/数据与存储/诊断/关于 + 独立基准工具窗；about 页渲染 i18n CHANGELOG 为 HTML）、`wizard.py`（首启向导）、`diagnostics.py`、`dialogs.py`、`log_window.py`、`icons.py`、`hotkeys.py`（Qt 信号适配）、`single_instance.py`（QLocalServer 唤醒）、`settings_bridge.py`（`SettingsStore`，Qt 信号包装纯持久层）、`platform_notes.py`。
+- **`ui/`**：`app_shell.py`（托盘菜单/热键/跨窗口装配）、`overlay.py`（悬浮字幕窗，1441 行最复杂 UI）、`subtitle_window.py` + `subtitle_settings.py`（OBS 字幕窗与设置）、`panel/panel.py` + `panel/tabs/`（7 页：常规/翻译/识别/字幕/数据与存储/诊断/关于 + 独立基准工具窗；about 页渲染 i18n CHANGELOG 为 HTML）、`wizard.py`（首启向导）、`diagnostics.py`、`dialogs.py`、`log_window.py`、`icons.py`、`hotkeys.py`（Qt 信号适配）、`single_instance.py`（QLocalServer 唤醒）、`settings_bridge.py`（`SettingsStore`，Qt 信号包装纯持久层）、`platform_notes.py`。
 - **`updater/`**：`swap.py`（sidecar：等待进程退出 → 目录改名换血 → detached 重启，失败回滚）+ `__main__.py`（冻结为 update_sidecar.exe）。
 - **`livetranslate_server/`**：`__main__.py`（FastAPI 服务，faster-whisper over HTTP）。
 
@@ -235,6 +235,8 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 
 ## 17. 常见陷阱与关键约定（hard-won facts）
 
+- **Qt 样式表（QSS）不支持 CSS `border` 三角形技巧**（`width:0` + 透明边框 + 实色边会渲染为实心矩形），箭头类图标必须预生成 PNG 资产（2x 渲染保证 HiDPI），经 `apply_app_theme` 以绝对路径注入 QSS `image`（见 `generate_icons.py::render_spin_arrow`）——不要试图用 QSS 画箭头。
+- **QSS 缺 `:disabled` 规则时禁用控件"看起来仍可用"**：QComboBox/QSpinBox/QLineEdit 等禁用态默认背景边框几乎不变灰（仅文字微调），需为 dark/light 两套主题显式补齐 `:disabled`；且禁用控件默认不弹 tooltip——需 `WA_AlwaysShowToolTips` 让不可调参数（如识别页静音时长/识别间隔）能悬浮提示原因，模式切换/勾选时动态清除。
 - **Windows 上 torch 必须在 PyQt6 之前 import**（c10.dll 冲突，pytorch#166628），且该约束只在 `__main__.py` 里做、按 `sys.platform` 门控；torch 在 GUI 层永远按可选处理（base 安装没有它）。
 - 引擎 extras 在运行时可能缺失：**GUI 永不硬 import** torch/funasr/faster_whisper；worker 加载失败给用户可见"安装引擎"消息。
 - multiprocessing 用 **spawn** 上下文（`ASRClient`）+ 打包入口 `freeze_support()`（**必须在 `__main__.py` 顶部、任何应用导入之前**——否则冻结版 worker 子进程重跑整个应用，撞单实例门 exit 0，客户端只见 ASRWorkerExited 而非真实引擎错误；实测证据：冒烟日志出现两次 `LiveTranslate starting`）；worker 是唯一允许加载引擎的进程。
