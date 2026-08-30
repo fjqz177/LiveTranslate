@@ -82,8 +82,8 @@ def test_check_update_reports_failure(panel, qapp, monkeypatch):
     assert "boom" in str(warned[0])
 
 
-def test_portable_update_requires_frozen_bundle():
-    """The in-place install button only appears in the frozen portable zip."""
-    from livetranslate.ui.panel.tabs.about_tab import _portable_update_available
+def test_install_update_requires_frozen_bundle():
+    """The silent-reinstall update button only appears in a frozen build."""
+    from livetranslate.ui.panel.tabs.about_tab import _frozen_install_update_available
 
-    assert _portable_update_available() is False  # dev runs have no sidecar
+    assert _frozen_install_update_available() is False  # dev runs are unpackaged

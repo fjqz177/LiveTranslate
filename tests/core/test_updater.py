@@ -211,10 +211,7 @@ class TestReleaseKey:
         assert len(key) == 64  # 32-byte Ed25519 public key as hex
 
     def test_platform_tag_shape(self):
-        tag = platform_tag()
-        assert tag in ("win32", "darwin-arm64", "darwin-x86_64", "linux-x86_64") or tag.startswith(
-            "linux-"
-        )
+        assert platform_tag() == "win32"
 
 
 class TestDownloadAndUnpack:

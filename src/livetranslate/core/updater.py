@@ -1,20 +1,17 @@
-"""Update manifest handling (plan §4.9) — the cross-platform core.
+"""Update manifest handling (plan §4.9) — the Windows core.
 
-Every platform's update bridge (Sparkle appcast mirror / Inno silent
-reinstall / portable sidecar / AppImageUpdate) shares this logic:
-fetch latest.json -> verify its Ed25519 signature -> compare versions ->
-pick this platform's asset. Pure core: no Qt, no side effects beyond
-an injected HTTP fetch.
+The update bridge is the Inno silent reinstall; this logic fetches
+latest.json -> verifies its Ed25519 signature -> compares versions ->
+picks the win32 asset. Pure core: no Qt, no side effects beyond an
+injected HTTP fetch.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import platform as _platform
 import re
 import shutil
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -76,14 +73,7 @@ class UpdateCheckResult:
 
 def platform_tag() -> str:
     """The manifest asset key for this machine (§4.9 assets table)."""
-    if sys.platform == "win32":
-        return "win32"
-    machine = _platform.machine().lower()
-    if sys.platform == "darwin":
-        return "darwin-arm64" if machine in ("arm64", "aarch64") else "darwin-x86_64"
-    if sys.platform.startswith("linux"):
-        return "linux-x86_64" if machine in ("x86_64", "amd64") else f"linux-{machine}"
-    return sys.platform
+    return "win32"
 
 
 def verify_manifest(data: bytes, signature_hex: str, public_key_hex: str) -> dict[str, Any]:

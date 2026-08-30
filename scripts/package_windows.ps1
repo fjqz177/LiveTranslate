@@ -1,24 +1,23 @@
 # LiveTranslate Windows one-command packaging (SelfServe P0-A1).
 #
 # Runs the full release chain on a clean machine:
-#   1. sync dev tools           6. bundle tools\python
-#   2. variant requirements    7. locate Inno Setup (ISCC)
-#   3. main app spec           8. compile setup.exe
-#   4. sidecar spec            9. portable zip
-#   5. bundle tools\uv.exe    10. frozen --smoke
-#                            11. artifact list + sha256
+#   1. sync dev tools           6. locate Inno Setup (ISCC)
+#   2. variant requirements    7. compile setup.exe
+#   3. main app spec           8. frozen --smoke
+#   4. bundle tools\uv.exe     9. artifact list + sha256
+#   5. bundle tools\python
 #
 # Usage:  pwsh -File scripts/package_windows.ps1 [-Version 0.1.0] [-SkipSmoke] [-SetupOnly]
 # The same script runs in CI (release.yml) — no divergence between local and CI.
 #
-# Engines ship on-demand — the one-command package is a single form: the
-# installer bundles the app + embedded toolchain ONLY (base deps, tools\uv.exe,
-# tools\python). The user installs, opens the app, and the runtime engine
-# install (core/uv_runner.install_variant) pulls the pinned variant
-# requirements (runtime/requirements/*.txt, regenerated in step 2) into
-# data\engines on their hardware/network. No offline/preload engine component.
+# Engines ship on-demand — the single installer bundles the app + embedded
+# toolchain ONLY (base deps, tools\uv.exe, tools\python). The user installs,
+# opens the app, and the runtime engine install (core/uv_runner.install_variant)
+# pulls the pinned variant requirements (runtime/requirements/*.txt, generated
+# in step 2) into data\engines on their hardware/network. No offline/preload
+# component, no portable zip / sidecar.
 # -SetupOnly builds ONLY the installer: sync → requirements → main spec →
-#   uv.exe → iscc (skips sidecar/portable zip/smoke).
+#   uv.exe → iscc (skips smoke).
 
 param(
     [string]$Version = "",
@@ -66,7 +65,7 @@ trap {
 }
 
 # --- 1. dev tools -----------------------------------------------------------
-Write-Host "[1/11] uv sync (dev group)" -ForegroundColor Cyan
+Write-Host "[1/9] uv sync (dev group)" -ForegroundColor Cyan
 uv sync --locked --group dev
 if ($LASTEXITCODE -ne 0) { throw "uv sync failed" }
 
@@ -77,38 +76,20 @@ if ($LASTEXITCODE -ne 0) { throw "uv sync failed" }
 # (core/uv_runner.install_variant) reads these on the user machine and never
 # re-resolves. Per-variant failures are soft (skipped), not fatal — the
 # manager only offers variants whose requirements file exists.
-Write-Host "[2/11] generate variant requirements (cpu, cu126, cu128)" -ForegroundColor Cyan
+Write-Host "[2/9] generate variant requirements (cpu, cu126, cu128)" -ForegroundColor Cyan
 uv run python scripts/build_runtime_variants.py
 if ($LASTEXITCODE -ne 0) { throw "build_runtime_variants failed" }
 
 # --- 3. PyInstaller main onedir ---------------------------------------------
-Write-Host "[3/11] build main app onedir" -ForegroundColor Cyan
+Write-Host "[3/9] build main app onedir" -ForegroundColor Cyan
 uv run pyinstaller packaging/livetranslate.spec --noconfirm
 if ($LASTEXITCODE -ne 0) { throw "main spec failed" }
 
-# --- 4. update sidecar ------------------------------------------------------
-if (-not $SetupOnly) {
-    Write-Host "[4/11] build update sidecar" -ForegroundColor Cyan
-    uv run pyinstaller packaging/sidecar.spec --noconfirm
-    if ($LASTEXITCODE -ne 0) { throw "sidecar spec failed" }
-
-    # build_portable.py expects the onefile sidecar at dist/update_sidecar.exe;
-    # older PyInstaller layouts may nest it — normalize before proceeding.
-    if (-not (Test-Path "dist/update_sidecar.exe")) {
-        $nested = Get-ChildItem "dist" -Recurse -Filter "update_sidecar.exe" -ErrorAction SilentlyContinue |
-            Select-Object -First 1
-        if ($nested) { Copy-Item $nested.FullName "dist/update_sidecar.exe" }
-        else { throw "update_sidecar.exe not found under dist/" }
-    }
-} else {
-    Write-Host "[4/11] sidecar skipped (-SetupOnly)" -ForegroundColor Yellow
-}
-
-# --- 5. bundled uv (engine runtime installer, SelfServe P1-B2) --------------
+# --- 4. bundled uv (engine runtime installer, SelfServe P1-B2) --------------
 # Frozen builds install engine variants with the embedded uv; it must ship as
-# <install root>\tools\uv.exe (portable zip, Inno install and the raw onedir
-# all resolve it there via core/uv_runner.uv_binary()).
-Write-Host "[5/11] bundle tools\uv.exe" -ForegroundColor Cyan
+# <install root>\tools\uv.exe (the onedir and Inno install both resolve it
+# there via core/uv_runner.uv_binary()).
+Write-Host "[4/9] bundle tools\uv.exe" -ForegroundColor Cyan
 $toolsDir = Join-Path $Root "dist\tools"
 $null = New-Item -ItemType Directory -Force $toolsDir
 $uvExe = Join-Path $toolsDir "uv.exe"
@@ -135,14 +116,14 @@ if (-not (Test-Path $uvExe)) {
 }
 & $uvExe --version
 
-# --- 6. bundled CPython (uv's declared interpreter, SelfServe P1-B2) ---------
+# --- 5. bundled CPython (uv's declared interpreter, SelfServe P1-B2) ---------
 # The frozen app ships tools\python\python.exe and uv venv always uses this
 # concrete path — the runtime never discovers/downloads a Python on the user
 # machine (eliminates managed-install discovery, version-alias junction trust
 # / os error 448 and no-local-python failures). Source: the uv-managed
 # CPython 3.12 that `uv sync` (step 1) just ensured exists; copy the REAL
 # versioned dir, never the alias junction.
-Write-Host "[6/11] bundle tools\python (uv-managed CPython 3.12)" -ForegroundColor Cyan
+Write-Host "[5/9] bundle tools\python (uv-managed CPython 3.12)" -ForegroundColor Cyan
 $pyRoot = Join-Path $env:APPDATA "uv\python"
 $pyDir = Get-ChildItem $pyRoot -Directory -Filter "cpython-3.12.*-windows-x86_64-none" -ErrorAction SilentlyContinue |
     Sort-Object Name -Descending | Select-Object -First 1
@@ -153,8 +134,8 @@ Copy-Item $pyDir.FullName $pyTarget -Recurse
 if (-not (Test-Path (Join-Path $pyTarget "python.exe"))) { throw "bundled python.exe missing after copy" }
 & (Join-Path $pyTarget "python.exe") --version
 
-# --- 7. Inno Setup compiler -------------------------------------------------
-Write-Host "[7/11] locate Inno Setup (ISCC)" -ForegroundColor Cyan
+# --- 6. Inno Setup compiler -------------------------------------------------
+Write-Host "[6/9] locate Inno Setup (ISCC)" -ForegroundColor Cyan
 # Keep one canonical string path: Get-Command yields ApplicationInfo(.Source)
 # while the candidate scan yields plain strings/FileInfo — mixing them broke
 # .Source access (empty on FileInfo).
@@ -219,31 +200,22 @@ if (-not (Test-Path $islPath)) {
     if (-not $ok) { throw "ChineseSimplified.isl download failed — fetch it manually or drop the chinesesimplified language from installer.iss" }
 }
 
-# --- 8. Inno installer ------------------------------------------------------
-Write-Host "[8/11] compile setup.exe" -ForegroundColor Cyan
+# --- 7. Inno installer ------------------------------------------------------
+Write-Host "[7/9] compile setup.exe" -ForegroundColor Cyan
 & $isccExe "/DMyAppVersion=$Version" "packaging/installer.iss"
 if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
 
-# --- 9. portable zip ---------------------------------------------------------
-if (-not $SetupOnly) {
-    Write-Host "[9/11] assemble portable zip" -ForegroundColor Cyan
-    uv run python scripts/build_portable.py --version $Version
-    if ($LASTEXITCODE -ne 0) { throw "build_portable failed" }
-} else {
-    Write-Host "[9/11] portable zip skipped (-SetupOnly)" -ForegroundColor Yellow
-}
-
-# --- 10. frozen smoke ---------------------------------------------------------
+# --- 8. frozen smoke ---------------------------------------------------------
 if (-not $SkipSmoke -and -not $SetupOnly) {
-    Write-Host "[10/11] frozen smoke (offscreen, auto-quit)" -ForegroundColor Cyan
+    Write-Host "[8/9] frozen smoke (offscreen, auto-quit)" -ForegroundColor Cyan
     & "dist\LiveTranslate\LiveTranslate.exe" --smoke
     if ($LASTEXITCODE -ne 0) { throw "--smoke failed (exit $LASTEXITCODE)" }
 } else {
-    Write-Host "[10/11] smoke skipped" -ForegroundColor Yellow
+    Write-Host "[8/9] smoke skipped" -ForegroundColor Yellow
 }
 
-# --- 11. artifact list + sha256 -------------------------------------------------
-Write-Host "[11/11] artifacts" -ForegroundColor Cyan
+# --- 9. artifact list + sha256 -------------------------------------------------
+Write-Host "[9/9] artifacts" -ForegroundColor Cyan
 Get-ChildItem "dist" -File |
     Where-Object { $_.Name -notmatch "\.sha256$" } |
     ForEach-Object {

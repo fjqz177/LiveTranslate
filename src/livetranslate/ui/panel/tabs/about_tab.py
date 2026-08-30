@@ -29,21 +29,16 @@ PROJECT_URL = "https://github.com/fjqz177/LiveTranslate"
 ISSUES_URL = f"{PROJECT_URL}/issues"
 
 
-def _portable_update_available() -> bool:
-    """The sidecar-based in-place update exists only in the portable zip."""
+def _frozen_install_update_available() -> bool:
+    """The Inno silent-reinstall update needs a packaged (frozen) build."""
     import sys
-    from pathlib import Path
 
-    if not getattr(sys, "frozen", False):
-        return False
-    root = Path(sys.executable).resolve().parent.parent
-    return (root / "tools" / "update_sidecar.exe").exists()
+    return getattr(sys, "frozen", False)
 
 
 class AboutTab(TabBase):
     # kind, payload (UpdateInfo for "new", detail str otherwise)
     update_result = pyqtSignal(str, object)
-    apply_ready = pyqtSignal(str)  # staging dir, verified + unpacked
     apply_failed = pyqtSignal(str)
 
     def __init__(self, panel):
@@ -73,7 +68,6 @@ class AboutTab(TabBase):
         self._check_btn = QPushButton(t("btn_check_update"))
         self._check_btn.clicked.connect(self._check_update)
         self.update_result.connect(self._on_update_result)
-        self.apply_ready.connect(self._on_apply_ready)
         self.apply_failed.connect(self._on_apply_failed)
         update_layout.addWidget(self._check_btn)
         layout.addWidget(update_group)
@@ -136,18 +130,10 @@ class AboutTab(TabBase):
         self._check_btn.setText(t("checking_update"))
 
         def _run() -> None:
-            import sys
-
-            from livetranslate.core.paths import is_portable
             from livetranslate.core.updater import platform_tag
 
-            # Only packaged builds may self-tag the portable channel: it drives
-            # the sidecar swap, which dev runs lack. (The install-vs-portable
-            # channel split itself is pending the C4 updater regression.)
-            portable = is_portable() and getattr(sys, "frozen", False)
-            tag = platform_tag() + ("-portable" if portable else "")
             result = fetch_and_check(
-                UPDATE_MANIFEST_URL, public_key, app_version(), channel, tag=tag
+                UPDATE_MANIFEST_URL, public_key, app_version(), channel, tag=platform_tag()
             )
             payload: object = result.info if result.kind == "new" and result.info else result.detail
             self.update_result.emit(result.kind, payload)
@@ -179,7 +165,7 @@ class AboutTab(TabBase):
                 )
             )
             install_btn = None
-            if _portable_update_available():
+            if _frozen_install_update_available():
                 install_btn = box.addButton(
                     t("update_download_install"), QMessageBox.ButtonRole.AcceptRole
                 )
@@ -188,7 +174,7 @@ class AboutTab(TabBase):
             box.exec()
             clicked = box.clickedButton()
             if install_btn is not None and clicked is install_btn:
-                self._download_and_apply(info)
+                self._download_and_install(info)
             elif clicked is open_btn:
                 QDesktopServices.openUrl(QUrl(info.url))
         elif kind == "uptodate":
@@ -210,13 +196,17 @@ class AboutTab(TabBase):
                 t("update_check_failed").format(detail=str(payload)),
             )
 
-    def _download_and_apply(self, info) -> None:
-        """Portable channel: stream -> verify -> unpack in the background,
-        then hand the swap over to the sidecar."""
+    def _download_and_install(self, info) -> None:
+        """Inno silent-reinstall update: stream the setup.exe -> verify sha256
+        -> launch /VERYSILENT -> quit (Inno replaces the app and restarts)."""
+        import os
+        import subprocess
         import sys
         from pathlib import Path
 
-        from livetranslate.core.updater import download_and_unpack
+        import httpx
+
+        from livetranslate.core.updater import verify_sha256
 
         root = Path(sys.executable).resolve().parent.parent
         self._check_btn.setEnabled(False)
@@ -224,58 +214,29 @@ class AboutTab(TabBase):
 
         def _run() -> None:
             try:
-                staging = download_and_unpack(info, root)
-                self.apply_ready.emit(str(staging))
+                exe = root / f".update-{info.version}.exe"
+                with httpx.stream("GET", info.url, follow_redirects=True, timeout=600.0) as resp:
+                    resp.raise_for_status()
+                    with exe.open("wb") as f:
+                        for chunk in resp.iter_bytes(1024 * 1024):
+                            f.write(chunk)
+                if not verify_sha256(exe, info.sha256):
+                    raise RuntimeError("downloaded installer sha256 mismatch")
+                # Inno /VERYSILENT reinstall: Inno closes the running app
+                # first (CloseApplications=yes), replaces {app}, restarts.
+                creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) if os.name == "nt" else 0
+                subprocess.Popen(
+                    [str(exe), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+                    cwd=str(root),
+                    creationflags=creationflags,
+                    close_fds=True,
+                )
             except Exception as e:
                 self.apply_failed.emit(str(e))
+                return
+            QApplication.quit()
 
         threading.Thread(target=_run, daemon=True).start()
-
-    @pyqtSlot(str)
-    def _on_apply_ready(self, staging_dir: str) -> None:
-        import os
-        import secrets
-        import subprocess
-        import sys
-        from pathlib import Path
-
-        from livetranslate.updater.swap import write_checksums
-
-        root = Path(sys.executable).resolve().parent.parent
-        app_dir = Path(sys.executable).resolve().parent
-        staging = Path(staging_dir)
-        new_dir = staging / app_dir.name
-        sidecar = root / "tools" / "update_sidecar.exe"
-        # SEC-6: one-time token + full-tree checksum manifest written right
-        # after unpacking; the sidecar re-verifies before the swap (closes
-        # the verify→swap TOCTOU window against staged tampering).
-        token = secrets.token_hex(16)
-        checksums = staging / "checksums.json"
-        try:
-            write_checksums(new_dir, checksums)
-        except OSError as e:
-            self._on_apply_failed(f"failed to build checksum manifest: {e}")
-            return
-        cmd = [
-            str(sidecar),
-            "--protocol",
-            "2",
-            "--token",
-            token,
-            "--app-dir",
-            str(app_dir),
-            "--new-dir",
-            str(new_dir),
-            "--wait-pid",
-            str(os.getpid()),
-            "--restart",
-            str(app_dir / Path(sys.executable).name),
-            "--checksums",
-            str(checksums),
-        ]
-        creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) if os.name == "nt" else 0
-        subprocess.Popen(cmd, cwd=str(root), creationflags=creationflags, close_fds=True)
-        QApplication.quit()
 
     @pyqtSlot(str)
     def _on_apply_failed(self, detail: str) -> None:
