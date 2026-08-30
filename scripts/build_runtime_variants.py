@@ -67,8 +67,25 @@ def build_variant(name: str, index_url: str | None) -> bool:
         # silero-vad/onnx) into the shipped engine-venv requirements. The
         # engine venv gets its extras + transitive closure ONLY (M-VENV).
         "--no-dev",
+        # Relative output path: the `uv export` header comment echoes the -o
+        # value verbatim, and an absolute path would bake the generator's
+        # machine-local location into the committed requirements (releases are
+        # diffed by raw `git diff --exit-code`, so D:\... style paths break the
+        # CI drift gate for zero real drift). cwd is ROOT, so a relative path
+        # writes to the same file.
         "-o",
-        str(out),
+        str(out.relative_to(ROOT)),
+        # --frozen: without it, `uv export` re-resolves and rewrites the lock in
+        # place, silently bumping to whatever newer version the index now offers
+        # (measured: a clean committed lock with cuda-pathfinder 1.6.0 was
+        # rewritten to 1.8.0 by a non-locked export, drifting the shipped
+        # requirements). --locked would forbid mutation but FAILS for the cpu
+        # variant, whose `--index pytorch=.../cpu` override has no resolution
+        # in the lock. --frozen exports the committed lock exactly as-is for
+        # every variant without touching it — pins must equal the committed
+        # lock, and a stale lock surfaces as a drift-gate diff, not a silent
+        # bump.
+        "--frozen",
     ]
     if index_url:
         cmd += ["--index", f"pytorch={index_url}"]
