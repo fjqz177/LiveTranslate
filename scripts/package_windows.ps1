@@ -76,7 +76,7 @@ if ($LASTEXITCODE -ne 0) { throw "uv sync failed" }
 # (core/uv_runner.install_variant) reads these on the user machine and never
 # re-resolves. Per-variant failures are soft (skipped), not fatal — the
 # manager only offers variants whose requirements file exists.
-Write-Host "[2/9] generate variant requirements (cpu, cu126, cu128)" -ForegroundColor Cyan
+Write-Host "[2/9] generate variant requirements (cpu, cu126)" -ForegroundColor Cyan
 uv run python scripts/build_runtime_variants.py
 if ($LASTEXITCODE -ne 0) { throw "build_runtime_variants failed" }
 

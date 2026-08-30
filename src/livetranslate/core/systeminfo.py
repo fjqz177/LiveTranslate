@@ -85,7 +85,7 @@ def _driver_version() -> tuple[int, ...]:
 
 
 def detect_variant() -> str:
-    """Recommended engine variant: cu128 / cu126 / cpu.
+    """Recommended engine variant: cu126 / cpu.
 
     Never raises; CUDA-less machines resolve to cpu.
     """

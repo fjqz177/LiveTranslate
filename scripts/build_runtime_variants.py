@@ -5,7 +5,6 @@ install engines on any hardware without re-resolving:
 
     runtime/requirements/cpu.txt    PyTorch CPU wheels
     runtime/requirements/cu126.txt  PyTorch cu126 wheels (the pyproject default)
-    runtime/requirements/cu128.txt  PyTorch cu128 wheels (if torch publishes them)
 
 Each file is `uv export` output: every package pinned with hashes, plus
 per-package `--index-url` lines where uv resolved from the pytorch index.
@@ -32,7 +31,6 @@ VARIANTS = [
     # (name, pytorch index override; None = pyproject default, cu126)
     ("cpu", "https://download.pytorch.org/whl/cpu"),
     ("cu126", None),
-    ("cu128", "https://download.pytorch.org/whl/cu128"),
 ]
 
 

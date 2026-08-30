@@ -46,3 +46,22 @@ packaging/latest.json.sig
 # DSH agent runtime state (local only)
 .omo/
 
+# Frozen/unified data root: a frozen build (or --smoke run from the repo root)
+# writes ALL runtime data (settings / models / transcripts / logs / engines) to
+# <repo>/data, same as the in-app <install>/data. Anchored to the repo root to
+# avoid shadowing any source `data/` (none today, but be explicit).
+/data/
+
+# Test coverage artifacts
+.coverage
+coverage.xml
+htmlcov/
+
+# Linux packaging residue (Linux scope removed 2026-08-30)
+/debian/
+
+# runtime/ pins only the variant requirements that ship with the frozen app;
+# anything else dropped here is runtime noise and must not be committed.
+/runtime/*.txt
+!/runtime/requirements/*.txt
+
