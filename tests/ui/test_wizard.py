@@ -19,9 +19,7 @@ def test_wizard_flow_and_skip(qapp, monkeypatch):
 
     # skip path (capture the settings write, do not touch disk)
     saved = {}
-    monkeypatch.setattr(
-        "livetranslate.ui.wizard.save_user_settings", lambda s: saved.update(s)
-    )
+    monkeypatch.setattr("livetranslate.ui.wizard.save_user_settings", lambda s: saved.update(s))
     dlg._accept_skipped()
     data = dlg.data()
     assert data["skipped"] is True
@@ -34,9 +32,9 @@ def test_wizard_flow_and_skip(qapp, monkeypatch):
     assert saved["asr_language"] == data["source_language"]
     assert saved["target_language"] == data["target_language"]
     assert saved["hub"] in ("ms", "hf")
-    assert saved["download_proxy"] == "system"   # default follows system proxy
+    assert saved["download_proxy"] == "system"  # default follows system proxy
     assert saved["asr_engine"] == "funasr"
-    assert "models" not in saved                 # skipped translation
+    assert "models" not in saved  # skipped translation
 
 
 def test_wizard_collects_translation(qapp, monkeypatch):
@@ -47,9 +45,7 @@ def test_wizard_collects_translation(qapp, monkeypatch):
     dlg._on_provider_changed(0)
     dlg._api_key.setText("sk-test")
     saved = {}
-    monkeypatch.setattr(
-        "livetranslate.ui.wizard.save_user_settings", lambda s: saved.update(s)
-    )
+    monkeypatch.setattr("livetranslate.ui.wizard.save_user_settings", lambda s: saved.update(s))
     dlg._accept_configured()
     data = dlg.data()
     assert data["translation"]["api_base"] == "https://api.deepseek.com/v1"

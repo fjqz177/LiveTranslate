@@ -94,6 +94,7 @@ engine-nano = []
 [project.scripts]
 livetranslate = "livetranslate.__main__:main"
 # uv-only developer entry points (no justfile / no extra tools)
+livetranslate-pr = "livetranslate.devtools:gate_main"
 livetranslate-check = "livetranslate.devtools:check_main"
 livetranslate-package = "livetranslate.devtools:package_main"
 

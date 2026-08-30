@@ -118,8 +118,6 @@ class _ModelLoadDialog(QDialog):
         super().done(result)
 
 
-
-
 class ModelDownloadDialog(QDialog):
     """Download missing models (non-first-launch) with live log."""
 

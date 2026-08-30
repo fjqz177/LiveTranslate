@@ -56,9 +56,7 @@ def nvidia_smi_available() -> bool:
 # follow the PyTorch compatibility table (cu126 ~ R560, cu128 ~ R570);
 # recalibrate on real hardware during P1 acceptance and keep the source in
 # the comment.
-_DRIVER_FLOORS: tuple[tuple[str, tuple[int, ...]], ...] = (
-    ("cu126", (560,)),
-)
+_DRIVER_FLOORS: tuple[tuple[str, tuple[int, ...]], ...] = (("cu126", (560,)),)
 
 
 def _parse_driver_version(raw: str) -> tuple[int, ...]:
