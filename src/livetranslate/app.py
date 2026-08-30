@@ -903,15 +903,16 @@ def main():
         if dlg.exec() != QDialog.DialogCode.Accepted:
             sys.exit(0)
 
-    # Dependency integrity gate (SelfServe P1-B6, KISS): a venv-backed
-    # engine requires an installed runtime variant before the main UI opens.
-    # Frozen builds only; dev builds manage extras via uv sync.
+    # Engine bootstrap gate (§5.2): a venv-backed engine requires an installed
+    # runtime variant before the main UI opens. "Install, then continue" is
+    # the only path in — a declined dialog exits cleanly. Frozen builds only;
+    # dev builds manage extras via uv sync.
     required_variant = _runtime_gate_variant(saved or {})
     if required_variant and not _SMOKE:
-        from livetranslate.ui.dependency_dialog import RuntimeInstallDialog
+        from livetranslate.ui.dependency_dialog import EngineBootstrapDialog
 
-        log.info(f"Runtime gate: installing {required_variant}")
-        gate = RuntimeInstallDialog(
+        log.info(f"Engine bootstrap: installing {required_variant}")
+        gate = EngineBootstrapDialog(
             required_variant,
             mirror=(saved or {}).get("engine_runtime", {}).get("mirror", "auto"),
         )

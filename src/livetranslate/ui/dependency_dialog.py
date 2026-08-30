@@ -1,9 +1,12 @@
-"""Forced engine-runtime install dialog (SelfServe P1-B6, KISS gate).
+"""Engine bootstrap dialog (plan §5.2): engine runtime + variant install.
 
-The integrity gate refuses to open the main UI while a venv-backed engine
-has no runtime variant installed. This dialog runs the embedded-uv install
-with live progress, auto-selects the recommended variant (switchable),
-offers retry on failure and never silently skips.
+Replaces the old two-stage "download-in-wizard + separate RuntimeInstallDialog"
+flow. The integrity gate refuses to open the main UI while a venv-backed engine
+has no runtime variant installed; this dialog runs the embedded-uv install with
+live progress, auto-selects the recommended variant (switchable), offers retry
+on failure and never silently skips — "install, then continue" is the only path
+in. Model download stays on the unified missing-model check (ModelDownloadDialog),
+which covers every engine; this dialog owns the venv-backed runtime variant.
 """
 
 from __future__ import annotations
@@ -24,13 +27,24 @@ from PyQt6.QtWidgets import (
 
 from livetranslate.core.i18n import t
 
-log = logging.getLogger("LiveTranslate.RuntimeGate")
+log = logging.getLogger("LiveTranslate.EngineBootstrap")
 
 # Rough installed sizes per variant (uncompressed); shown as a hint only.
 _VARIANT_SIZE_HINT = {"cpu": "1.5 GB", "cu126": "4.5 GB"}
 
+# Indirection for tests: real path installs the variant; a test swaps this to
+# a fake to drive __done__/__failed__ without touching the network or disk.
+_install_variant = None  # resolved lazily in _start_install (avoids uv_runner import here)
 
-class RuntimeInstallDialog(QDialog):
+
+def _resolve_install_variant():
+    """Real install path: uv_runner.install_variant, imported on demand."""
+    from livetranslate.core.uv_runner import install_variant
+
+    return install_variant
+
+
+class EngineBootstrapDialog(QDialog):
     """Blocking install dialog: auto-detected (switchable) variant + progress."""
 
     _progress_signal = pyqtSignal(str)
@@ -100,11 +114,12 @@ class RuntimeInstallDialog(QDialog):
         self._variant_combo.setEnabled(False)
 
         def _run() -> None:
-            from livetranslate.core.uv_runner import install_variant
             from livetranslate.core.version import app_version
 
+            # Real install resolves lazily; tests inject a fake via _install_variant.
+            installer = _install_variant or _resolve_install_variant()
             try:
-                install_variant(
+                installer(
                     variant,
                     app_version=app_version(),
                     pypi_mirror=self._mirror,
