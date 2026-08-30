@@ -57,8 +57,7 @@ class Win32SystemIntegration:
 
     name = "win32"
 
-    def __init__(self, lock_path: Path) -> None:
-        # lock_path is kept for the cross-platform constructor contract;
+    def __init__(self) -> None:
         # Windows gates single-instance with a named mutex instead of a
         # lock file (see try_acquire_single_instance).
         self._mutex_handle: int = 0

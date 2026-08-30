@@ -24,7 +24,6 @@ from PyQt6.QtWidgets import (
 )
 
 from livetranslate.core.i18n import t
-from livetranslate.platform.window import wayland_positioning_supported
 from livetranslate.ui.hotkeys import DEFAULT_HOTKEYS, HotkeyManager
 from livetranslate.ui.icons import create_app_icon
 
@@ -143,8 +142,6 @@ def build_tray_shell(
     quit_action = QAction(t("quit"), menu)
 
     def _save_overlay_pos():
-        if not wayland_positioning_supported():
-            return  # §3.7: Wayland ignores move(); nothing to persist
         pos = overlay.pos()
         size = overlay.size()
         panel.update_settings(
@@ -161,10 +158,9 @@ def build_tray_shell(
     def _save_subwin_state():
         sm = dict(panel.get_settings().get("subtitle_mode") or {})
         sm["enabled"] = subwin.isVisible()
-        if wayland_positioning_supported():
-            pos = subwin.pos()
-            sm["window_x"] = pos.x()
-            sm["window_y"] = pos.y()
+        pos = subwin.pos()
+        sm["window_x"] = pos.x()
+        sm["window_y"] = pos.y()
         panel.update_settings({"subtitle_mode": sm})
 
     def on_toggle_subwin():

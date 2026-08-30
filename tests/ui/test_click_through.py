@@ -6,19 +6,10 @@ the mouse could never get back in — the helpers must keep the window
 visible and stable across the polling the overlay/subtitle windows run.
 """
 
-import sys
-
-import pytest
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QWidget
 
 import livetranslate.platform.window as winutil
-
-
-@pytest.fixture(autouse=True)
-def _non_win32(monkeypatch):
-    """Force the Qt-flag code path (CI runs the same helpers)."""
-    monkeypatch.setattr(sys, "platform", "linux")
 
 
 def _tool_window() -> QWidget:
@@ -36,7 +27,6 @@ def test_set_click_through_keeps_window_visible(qapp):
     winutil.set_click_through(w, "all")
     qapp.processEvents()
     assert w.isVisible(), "set_click_through must not hide the window"
-    assert w.windowFlags() & Qt.WindowType.WindowTransparentForInput
     assert winutil.is_click_through(w)
 
 
@@ -49,7 +39,6 @@ def test_clear_click_through_keeps_window_visible(qapp):
     winutil.clear_click_through(w)
     qapp.processEvents()
     assert w.isVisible(), "clear_click_through must not hide the window"
-    assert not (w.windowFlags() & Qt.WindowType.WindowTransparentForInput)
     assert not winutil.is_click_through(w)
 
 
