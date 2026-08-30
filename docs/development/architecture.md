@@ -11,9 +11,8 @@ src/livetranslate/__main__.py    唯一入口：cache 环境 → torch（win32�
   |-- modeling/                 模型注册表/缓存/下载（models_dir 参数化）
   |-- audio/                    采集后端 + resample + VAD（onnxruntime）
   |-- asr/                      ASR 协议/worker 子进程/客户端/引擎
-  |-- platform/                 平台抽象：热键/系统集成/窗口/权限（每 OS 一后端）
+  |-- platform/                 平台抽象：热键/系统集成/窗口/权限（Windows 后端）
   |-- ui/                       全部 Qt：悬浮窗/面板/向导/诊断/图标
-  |-- updater/                  sidecar 换血（无 Qt，独立冻结）
 ```
 
 硬规则（架构测试守护）：core 不 import Qt；modeling/audio/asr 不 import Qt/ui；ui 不 import asr/engines（只有 worker 进程加载引擎）；app 是组合根，包内无人 import 它（除 __main__）；仓库根无 .py 模块。
@@ -27,7 +26,6 @@ src/livetranslate/__main__.py    唯一入口：cache 环境 → torch（win32�
 | ASR 队列线程 | 段排队 + AsrController.transcribe |
 | ASR worker 进程 | 引擎后端与模型推理（multiprocessing.Pipe）；崩溃自动重启 |
 | 翻译线程池 | LLM 请求（8 workers）；额外语言并行 |
-| sidecar 进程 | 便携更新换血（独立冻结 exe） |
 
 跨线程 UI 更新一律 Qt 信号；ASR 就绪状态由 AsrController.ready 跟踪。
 
@@ -43,7 +41,7 @@ src/livetranslate/__main__.py    唯一入口：cache 环境 → torch（win32�
 
 - **引擎矩阵**：asr/registry ENGINE_REGISTRY + recommend_engine（按平台/加速器推荐）；引擎 extras 缺依赖时 worker 优雅降级（用户可见提示）
 - **错误分类**：core/errors.classify_translate_error → §3.6 文案，三面一致（行内/横幅/诊断卡）
-- **更新体系**：core/updater（清单验签/比对/下载校验）+ updater/swap（sidecar）——详见 development/updater.md
-- **减少动效**：platform/window.prefers_reduced_motion（Windows SPI/macOS defaults），设置键 reduce_motion 双向应用
+- **更新体系**：core/updater（清单验签/比对/下载校验）——安装版 = 下载 setup.exe → 验 sha256 → Inno 静默重装；详见 development/updater.md
+- **减少动效**：platform/window.prefers_reduced_motion（Windows SPI），设置键 reduce_motion 双向应用
 - **单实例**：平台锁 + QLocalServer 唤醒通道（ui/single_instance.py）
 

@@ -31,22 +31,13 @@ A: OBS 窗口采集勾选「透明背景」；字幕窗背景色不透明度调 
 **Q: Windows 采集不到系统声音？**
 A: 设置 → 隐私 → 麦克风 → 打开「允许桌面应用访问麦克风」（回环采集受此开关控制）。诊断卡会提示并给指引。
 
-**Q: macOS 需要哪些权限？**
-A: 系统声音需「屏幕录制」权限；麦克风混入需麦克风权限；详见 platform/macos.md 与 checklists/g3-macos.md。
-
-**Q: Linux/Wayland 热键没反应？**
-A: Wayland 无全局热键（portal 待接入），用托盘/悬浮窗按钮；见 platform/linux.md 降级矩阵。
-
-**Q: GNOME 看不到托盘图标？**
-A: 安装 AppIndicator 扩展；悬浮窗与热键始终可用。
-
 ## 数据与更新
 
 **Q: 我的数据存在哪？**
-A: 安装版与便携版全部数据都在应用目录 `data\` 下（设置/模型/转录/日志/引擎/uv 缓存），不写 %APPDATA% 等外部位置；开发版默认在仓库根（`LIVETRANSLATE_PLATFORM_DIRS=1` 可退回平台目录）；详见 privacy.md。
+A: 安装版全部数据都在应用目录 `data\` 下（设置/模型/转录/日志/引擎/uv 缓存），不写 %APPDATA% 等外部位置；开发版默认在仓库根（`LIVETRANSLATE_PLATFORM_DIRS=1` 可退回平台目录）；详见 privacy.md。
 
 **Q: 更新失败会怎样？**
-A: 便携版 sidecar 换血失败自动回滚旧目录；安装版 /VERYSILENT 由 Inno 保证覆盖原子性；清单验签失败直接拒绝（不会装上篡改包）。
+A: 安装版下载 setup.exe → 验 sha256 → `Inno /VERYSILENT` 由安装器保证覆盖原子性；清单验签失败直接拒绝（不会装上篡改包）。
 
 **Q: 内存占用越来越高？**
 A: 引擎侧缓存累积所致，方便时重启即可；诊断卡会显示「内存告警」行，不再弹窗打断。

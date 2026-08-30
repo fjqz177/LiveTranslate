@@ -8,32 +8,26 @@ LiveTranslate 采集系统声音（扬声器回环）→ 语音识别（VAD + AS
 
 ## 特性
 
-- **系统声音采集**：Windows WASAPI 回环、macOS 三级链（ScreenCaptureKit → BlackHole 引导）、Linux PipeWire/PulseAudio——不依赖麦克风对录，后台播放也能识别
+- **系统声音采集**：Windows WASAPI 回环采集——不依赖麦克风对录，后台播放也能识别
 - **实时双字幕**：悬浮窗双语对照（原文+译文）、独立字幕窗（OBS 直接采集）、流式输出、上下文记忆
 - **多引擎**：SenseVoice（中/日/韩/粤/英，默认推荐）、Whisper（faster-whisper，多语种）、SenseVoice-ONNX（torch-free 推理）、Anime-Whisper、远程 GPU 服务
 - **任意 OpenAI 兼容 API**：DeepSeek、通义千问、OpenAI、Ollama 本地、自定义端点；预设提示词（日常/电竞/动漫/WebID）、流式、JSON 模式、思考模型禁用、按模型计费
 - **为观看设计**：全局热键、鼠标穿透、始终置顶、紧凑模式、14 套终端主题、减少动效（跟随系统偏好）、内存/GPU 监控、诊断面板（八卡，一键脱敏打包）
 - **数据全本地**：设置/模型/转录/日志都在本机；诊断包自动脱敏（不含密钥/路径/字幕内容）
 
-## 平台支持状态（如实标注）
+## 平台支持
 
-| 平台 | 音频采集 | 热键 | 状态 |
-|---|---|---|---|
-| Windows 10/11 | WASAPI 回环 ✅ 本机实测 | Win32 注册 ✅ 本机实测 | **完整可用**（开发与验收主平台） |
-| macOS 12+（Apple Silicon/Intel） | 三级链决策逻辑 ✅（tap→BlackHole→SCK）；**采集接线未完成**（D13 spike 待做） | Carbon ✅（未真机验证） | 后端骨架 + CI 构建；**采集接线 + 真机验收待办**（docs/checklists/g3-macos.md） |
-| Linux（X11/Wayland） | PipeWire/PulseAudio monitor 源 | X11 XGrabKey ✅；Wayland 降级提示 | 代码完整 + CI 构建；**真机验收待办**（docs/checklists/g4-linux.md） |
+- **目标平台：Windows 10/11**（开发与验收主平台，WASAPI 回环 + Win32 热键均本机实测）。macOS/Linux 已不作目标（2026-08-30 起不再考虑跨平台）。
 
-所有平台能力受限处都有「检测 → 降级 → 引导」提示（设置 → 常规「平台提示」、诊断面板），不会静默失败。
+能力受限处都有「检测 → 降级 → 引导」提示（设置 → 常规「平台提示」、诊断面板），不会静默失败。
 
 ## 安装
 
 ### 安装包（最终用户）
 
-- **Windows**：Release 页提供完整安装器 `LiveTranslate-<版本>-setup.exe`（断网可用）与便携 zip（解压即用，数据随包走，`start.cmd` 启动；web installer 引导器在计划中，当前未随 CI 发布）。安装后全部数据保存在安装目录 `data\` 下，不写其他位置。
-- **macOS**：DMG（签名/公证见 docs/release.md；CI 产物）
-- **Linux**：AppImage（增量更新）/ deb / rpm
+- **Windows**：Release 页提供完整安装器 `LiveTranslate-<版本>-setup.exe`。安装后全部数据保存在安装目录 `data\` 下，不写其他位置。首次打开按硬件/网络**联网下载引擎运行时**（cpu/cu126 变体，on-demand）进 `data\engines`，无预装离线引擎。
 
-关于页「检查更新」：清单 latest.json 经 Ed25519 验签后比对版本，便携版支持一键下载并后台换血更新（回滚保障）。
+关于页「检查更新」：清单 latest.json 经 Ed25519 验签后比对版本，安装版下载 setup.exe → 验 sha256 → Inno 静默重装。
 
 ### 开发版（二次开发）
 
@@ -57,7 +51,7 @@ uv run livetranslate-package -SetupOnly   # 打包 Windows 安装包（dist\Live
 
 ## 快速上手（5 分钟）
 
-1. 首次启动走**向导**：界面语言 → 识别语言（默认自动检测）→ 翻译目标语言 → 选择翻译服务模板并填入 API 信息（可「稍后配置」）→ 自动下载模型
+1. 首次启动走**向导**：识别语言（默认自动检测）→ 翻译目标语言 → 选择翻译服务模板并填入 API 信息（可「稍后配置」）→ 按需下载模型与引擎运行时（装完才进主界面）
 2. 播放外语视频，悬浮窗 30 秒内出现双语字幕
 3. 用热键控制：
 
@@ -105,12 +99,12 @@ uv run livetranslate-package -SetupOnly   # 打包 Windows 安装包（dist\Live
 | [docs/guide/translation.md](docs/guide/translation.md) | 翻译服务配置全解 |
 | [docs/guide/subtitles-obs.md](docs/guide/subtitles-obs.md) | 字幕、主题与 OBS |
 | [docs/guide/hotkeys-and-tray.md](docs/guide/hotkeys-and-tray.md) | 热键、托盘、更新 |
-| [docs/platform/windows.md](docs/platform/windows.md) · [macos.md](docs/platform/macos.md) · [linux.md](docs/platform/linux.md) | 平台权限与降级说明 |
+| [docs/platform/windows.md](docs/platform/windows.md) | 平台权限与降级说明 |
 | [docs/faq.md](docs/faq.md) | 常见问题 |
 | [docs/privacy.md](docs/privacy.md) | 隐私与数据 |
 | [docs/development/architecture.md](docs/development/architecture.md) | 架构与线程模型 |
 | [docs/release.md](docs/release.md) | 发布流程与检查单 |
-| [docs/checklists/](docs/checklists/) | G3/G4/G6/G7 验收清单 |
+| [docs/checklists/](docs/checklists/) | G6/G7 验收清单 |
 
 English README: [README_en.md](README_en.md)
 
@@ -127,4 +121,4 @@ English README: [README_en.md](README_en.md)
 
 ---
 
-**English**: LiveTranslate is a real-time subtitle translation overlay for Windows, macOS and Linux — system audio → speech recognition → LLM translation → floating bilingual subtitles. Quick start: install [uv](https://docs.astral.sh/uv/), then `uv sync --extra engine-funasr --extra engine-whisper` and `uv run livetranslate`. Full English documentation: [README_en.md](README_en.md).
+**English**: LiveTranslate is a real-time subtitle translation overlay for Windows — system audio → speech recognition → LLM translation → floating bilingual subtitles. Quick start: install [uv](https://docs.astral.sh/uv/), then `uv sync --extra engine-funasr --extra engine-whisper` and `uv run livetranslate`. Full English documentation: [README_en.md](README_en.md).

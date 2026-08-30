@@ -7,6 +7,8 @@
 
 > **修订声明（2026-08-30）**：本计划的 **P2 离线完整版组件（`preload` + `[Components]`）** 与 **web installer 的 IDP 组件化（Tier 0 块 + `preload/cpu` + `preload/cuda` 边下边装）** 已**取消**——用户拍板：安装版只保留**单一形态**，引擎一律运行时 on-demand（装完打开由内嵌 uv 按硬件/联网下载进 `data\engines`，不预装）。**保留**且正是本计划目标形态的核心：onedir Tier 0 + 内嵌 `tools/uv` + 变体 lockfile + 引擎运行时拉取 + 数据不出安装目录。已删 `scripts/build_preload.py`；`installer.iss` 无 `[Components]` 段；`package_windows.ps1`/`release.yml` 的变体 requirements 改为 onedir 前共享生成。
 
+> **历史记录声明（2026-08-30）**：自 2026-08-30 起，本仓库项目**只支持 Windows 10/11**（用户决策：无其他平台设备可测，不再跨平台）。本文件是 **Windows-only 决策之前的跨平台/安装形态设定（历史方案，未回写）**——文中"当前支持/跨平台扩展性不丢/三平台同理/G3/G4 排期"等表述均为该历史方案的语气，不代表当前支持范围。随该决策已删除：`docs/checklists/{g3-macos,g4-linux}.md`、`docs/platform/{macos,linux}.md`、src 各平台后端、便携版/sidecar（`updater/swap.py`、`scripts/build_portable.py`、`packaging/sidecar.spec`）。文中 macOS/Linux 的架构讨论、数据根机制（`LIVETRANSLATE_PLATFORM_DIRS`/platformdirs）等仅存为历史记录（platformdirs 仍是真实机制，保留）。
+
 ---
 
 ## 0. 形态决策记录（为什么是这个形状）
@@ -25,7 +27,7 @@
 
 - **Q6 强制完整性门（KISS）**：首启或任何一次启动检查到依赖不完整 → 触发下载器把推荐配置的全部依赖（引擎变体 + 模型）**完整做好，不做好不进入主界面**。依赖种类按硬件自动检测推荐（cpu / cu126 / cu128…），用户可切换种类，切换后同样强制完整。主界面不可进，但下载器/诊断可用；网络故障给重试与诊断，不静默卡死。
 - **数据不出安装目录**：安装后产生的**所有**数据（settings、模型、引擎区、托管 Python、日志、转录）一律在安装目录的 `data\` 下，不写 `%APPDATA%` 等任何外部位置（见 §2.8）。开发版默认同为仓库根（2026-08-18 统一，`LIVETRANSLATE_PLATFORM_DIRS=1` 才退回平台目录）。
-- **平台**：Windows 主线；跨平台扩展性不丢——完整性门/引擎管理器/数据策略在 core 层平台无关，darwin 无 cu 种类、linux cpu/cu126，真机验收仍按 G3/G4 排期。
+- **平台**（以下为本计划在 Windows-only 决策前的历史设想）：Windows 主线；跨平台扩展性不丢——完整性门/引擎管理器/数据策略在 core 层平台无关，darwin 无 cu 种类、linux cpu/cu126，真机验收原按 G3/G4 排期（该两清单已随 2026-08-30 Windows-only 决策删除）。
 - **国内默认**：界面语言为中文时默认 ModelScope + 国内镜像；英文界面默认 HF + 官方源；设置内可改（§2.2 镜像体系不变）。
 - **其余按推荐**：无用户（不做迁移）、GitHub Release、不买签名（产物未签名 + 文档明示 SmartScreen）、卸载默认保留数据、依赖页简化 + 高级折叠、验收门 = 原有 ruff/mypy/pytest 全绿 + 对拍 1e-4、直接在 rewrite 小步提交、首个分发版 = 0.2.0 beta 通道。
 
@@ -395,7 +397,7 @@ engine-pack:  # 本地生成三个变体 lockfile
 | P2 | 3–5 天 | 双组件安装器 + CI 装配 + G7 引擎相关项打勾 |
 | 之后 | — | 与既有 G 门汇合：G6 用户试跑（引擎卡反馈）→ G7 全链路 → G8 beta |
 
-**本计划完成后，Windows 交付 = 三通道（§1.3）：web installer stub 5–10 MB（默认推荐，组件全网络拉取、按硬件预选）＋完整安装器 ≈ 105 MB（断网兜底，可选预装引擎 venv）＋便携 zip。三平台同理（macOS 变体仅 cpu+Metal 引擎路线，Linux cpu/cu126）。**
+**本计划（Windows-only 决策前的历史方案）完成后，Windows 交付 = 三通道（§1.3）：web installer stub 5–10 MB（默认推荐，组件全网络拉取、按硬件预选）＋完整安装器 ≈ 105 MB（断网兜底，可选预装引擎 venv）＋便携 zip。当时设想"三平台同理"（macOS 变体仅 cpu+Metal 引擎路线，Linux cpu/cu126），该设想为历史方案、未回写；2026-08-30 起实测交付只覆盖 Windows 10/11。**
 
 ---
 

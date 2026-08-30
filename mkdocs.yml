@@ -14,8 +14,6 @@ nav:
       - 热键、托盘与更新: guide/hotkeys-and-tray.md
   - 平台指南:
       - Windows: platform/windows.md
-      - macOS: platform/macos.md
-      - Linux: platform/linux.md
   - 常见问题: faq.md
   - 隐私与数据: privacy.md
   - 开发者:
@@ -25,7 +23,5 @@ nav:
       - 更新体系: development/updater.md
   - 发布流程: release.md
   - 验收清单:
-      - G3 macOS: checklists/g3-macos.md
-      - G4 Linux: checklists/g4-linux.md
       - G6 用户试跑: checklists/g6-user-test.md
       - G7 分发全链路: checklists/g7-release.md

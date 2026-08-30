@@ -2,7 +2,7 @@
 
 ## 数据位置（全部本机，统一数据根）
 
-安装版与便携版数据全部在应用目录 `data\` 下；开发版默认在仓库根；设 `LIVETRANSLATE_PLATFORM_DIRS=1` 时开发版退回平台目录（Windows `%LOCALAPPDATA%\LiveTranslate`、macOS `~/Library/Application Support/LiveTranslate`、Linux `~/.config/LiveTranslate`，由 platformdirs 决定）。
+安装版全部数据在应用目录 `data\` 下；开发版默认在仓库根；设 `LIVETRANSLATE_PLATFORM_DIRS=1` 时开发版退回平台目录（Windows `%LOCALAPPDATA%\LiveTranslate`，由 platformdirs 决定）。
 
 | 数据 | 路径（相对数据根） |
 |---|---|
@@ -13,7 +13,7 @@
 | 转录 | `transcripts\` |
 | 日志 | `logs\` |
 
-白名单例外（仅这些会写到数据根之外）：开机自启登录项（Windows 注册表 HKCU Run / macOS LaunchAgents / Linux XDG autostart）、系统临时目录的瞬时文件（funasr-nano 临时 wav、`--smoke` 冒烟目录、Linux/macOS 单实例唤醒 socket，均即用即删）、你手动导出的字幕/设置/诊断 zip（自选位置）。
+白名单例外（仅这些会写到数据根之外）：开机自启登录项（Windows 注册表 HKCU Run）、系统临时目录的瞬时文件（funasr-nano 临时 wav、`--smoke` 冒烟目录、单实例唤醒 socket，均即用即删）、你手动导出的字幕/设置/诊断 zip（自选位置）。
 
 ## 网络请求
 
@@ -36,7 +36,7 @@
 
 ## 单实例与登录项
 
-- 开机自启写入当前用户的登录项（Windows HKCU Run / macOS 登录项 / Linux XDG autostart），卸载/取消勾选即移除
+- 开机自启写入当前用户的登录项（Windows HKCU Run），卸载/取消勾选即移除
 - 单实例锁仅在本机（数据根下的锁文件 single-instance.lock）
 
 

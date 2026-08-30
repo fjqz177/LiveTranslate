@@ -5,7 +5,7 @@
 
 ## 1. 准备
 
-1. 环境：Windows 10/11（本机实测平台）；macOS/Linux 按 `docs/` 验收清单另行执行（G3/G4 真机项）。
+1. 环境：Windows 10/11（目标平台，本机实测；macOS/Linux 已随 Windows-only 决策移除）。
 2. 安装：`uv sync --extra engine-funasr --extra engine-whisper` 后 `uv run livetranslate`（或 Phase 7 产物安装包）。
 3. 被测人：2-3 名，不提供任何口头指导，只给一句话目标：**「播放一段外语视频，5 分钟内看到中文字幕」**。
 4. 记录人：不干预、只计时并记录卡壳点与提问。
@@ -58,5 +58,5 @@
 
 ## 6. 已知限制（如实标注，不阻塞 G6）
 
-- 本清单在 Windows 实测；macOS/Linux 的 G3/G4 真机验收由 CI + 验收清单交付（见 `docs/` 平台验收文档），未在本机完成。
+- 本清单在 Windows 实测；目标平台仅 Windows 10/11，无 macOS/Linux 项。
 - 自动更新（Phase 7）未落地前，「检查更新」为诚实占位提示。

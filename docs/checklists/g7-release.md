@@ -1,22 +1,13 @@
 # G7 分发全链路冒烟清单
 
-> 状态：**待执行**（需 release.yml 三平台首跑产物；Windows 便携链路已本机实测）。
+> 状态：**待执行**（需 release.yml 首跑产物；目标平台仅 Windows 10/11）。macOS/Linux 已随 Windows-only 决策移除。
 
 ## Windows
 
 - [ ] setup.exe 安装 → 使用 → /VERYSILENT 静默升级 → 卸载（默认保留数据；勾选删除数据）
-- [ ] 便携 zip：解压 → start.cmd → 数据在包内 → sidecar 更新（✅ 换血本机实测，端到端 zip 升级待 CI 产物）
+- [ ] 引擎运行时安装：首次打开联网下载变体（cpu/cu126）进 `data\engines` → 装态窗 → 主界面
+- [ ] 关于页检查更新：下载 setup.exe → 验 sha256 → Inno 静默重装
 - [ ] SmartScreen：签名构建无警告（未签名如实标注）
-
-## macOS
-
-- [ ] DMG 安装 → 使用 → 验签检查 → 手动安装新 DMG → 卸载（拖废纸篓 + 数据目录说明）
-- [ ] 公证产物 Gatekeeper 无警告
-
-## Linux
-
-- [ ] AppImage 运行 + AppImageUpdate 增量更新
-- [ ] deb/rpm 安装/升级/卸载
 
 ## 更新管线
 
@@ -30,6 +21,3 @@
 | 平台 | 安装 | 使用 | 更新 | 卸载 | 签名验证 |
 |---|---|---|---|---|---|
 | Windows | | | | | |
-| macOS | | | | | |
-| Linux | | | | | |
-

@@ -25,8 +25,6 @@ GUI 进程不加载引擎（架构守卫）；只有 worker 子进程 import 引
 `recommend_engine(platform, accelerator)`（`src/livetranslate/asr/registry.py`）：
 
 - Windows：CUDA → faster-whisper；CPU → sensevoice-onnx
-- macOS：sensevoice-onnx（D13 spike 再定 whisper-cpp vs mlx-whisper）
-- Linux：同 Windows——CUDA → faster-whisper；CPU → sensevoice-onnx
 
 设置 → 识别 显示推荐标签、所需下载体积与缺失依赖；引擎切换失败自动回退上一引擎。
 

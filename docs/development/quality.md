@@ -30,5 +30,4 @@ uv run mypy src
 
 - 中文为主；新增 UI 文案必须 zh/en 同源入 i18n yaml（奇偶测试会拦）
 - 新增错误文案按 §3.6 表：给出「用户接下来该做什么」，zh/en 双列
-- macOS/Linux 真机未验证项一律如实标注（见 docs/checklists/）
 

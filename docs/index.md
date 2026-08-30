@@ -14,8 +14,8 @@ LiveTranslate：采集系统声音 → 语音识别 → LLM 翻译 → 实时双
 ## 平台指南
 
 - [Windows](platform/windows.md) — WASAPI、麦克风隐私开关、SmartScreen
-- [macOS](platform/macos.md) — 屏幕录制/麦克风权限、BlackHole、三级链
-- [Linux](platform/linux.md) — PipeWire/PulseAudio、Wayland 降级、托盘
+
+> 目标平台仅 Windows 10/11（2026-08-30 起不再考虑跨平台）。macOS/Linux 平台指南已随该决策移除。
 
 ## 参考
 
@@ -32,8 +32,8 @@ LiveTranslate：采集系统声音 → 语音识别 → LLM 翻译 → 实时双
 
 ## 验收清单
 
-- [G3 macOS 真机验收](checklists/g3-macos.md)（待执行，如实标注）
-- [G4 Linux 真机验收](checklists/g4-linux.md)（待执行，如实标注）
 - [G6 用户试跑](checklists/g6-user-test.md)（待执行，如实标注）
 - [G7 分发全链路冒烟](checklists/g7-release.md)（待执行，如实标注）
+
+> G3-macos / G4-linux 已按 Windows-only 决策删除。
 
