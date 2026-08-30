@@ -17,6 +17,19 @@ harmless redundancy (the worker subprocess inherits the frozen base env), not
 a removed set: engines never re-install it and the export is NOT claimed to
 drop it.
 
+Per-variant export contract (M-VENV review round 2):
+- cu126 (index_url is None): export with `--frozen` — the committed uv.lock
+  already holds the cu126 resolution (pyproject's default pytorch index), so
+  a frozen export is deterministic and never mutates the lock.
+- cpu (index_url set): export WITHOUT `--frozen` — the lock has no resolution
+  for the `--index pytorch=.../cpu` override, and a frozen export would
+  silently fall back to the lock's cu126 wheels (torch==...+cu126), making
+  cpu.txt incoherent with its own install wheelhouse. The live export with
+  the cpu-index override yields the real +cpu wheels. Because that export
+  re-resolves, it can rewrite uv.lock in place; the script snapshots uv.lock
+  first and restores it afterwards (with a WARNING) so the committed lock is
+  never drifted by a regeneration.
+
 Each file is `uv export` output: every package pinned with hashes, plus
 per-package `--index-url` lines where uv resolved from the pytorch index.
 The engine manager installs with
@@ -47,6 +60,17 @@ VARIANTS = [
 
 def build_variant(name: str, index_url: str | None) -> bool:
     out = REQ_DIR / f"{name}.txt"
+    # Per-variant export contract: the cu126 resolution lives in the committed
+    # lock (pyproject default pytorch index) so its export is frozen and never
+    # mutates the lock. The cpu override (--index pytorch=.../cpu) has NO
+    # resolution in the lock — a frozen export would silently export the
+    # lock's cu126 wheels (torch==...+cu126) via pyproject's [tool.uv.sources]
+    # torch → pytorch index, leaving cpu.txt incoherent with its own install
+    # wheelhouse. So the cpu variant exports live with its index override to
+    # get the real +cpu wheels.
+    frozen = index_url is None
+    lock_path = ROOT / "uv.lock"
+    lock_before = lock_path.read_bytes() if (not frozen and lock_path.exists()) else None
     cmd = [
         "uv",
         "export",
@@ -75,22 +99,25 @@ def build_variant(name: str, index_url: str | None) -> bool:
         # writes to the same file.
         "-o",
         str(out.relative_to(ROOT)),
-        # --frozen: without it, `uv export` re-resolves and rewrites the lock in
-        # place, silently bumping to whatever newer version the index now offers
-        # (measured: a clean committed lock with cuda-pathfinder 1.6.0 was
-        # rewritten to 1.8.0 by a non-locked export, drifting the shipped
-        # requirements). --locked would forbid mutation but FAILS for the cpu
-        # variant, whose `--index pytorch=.../cpu` override has no resolution
-        # in the lock. --frozen exports the committed lock exactly as-is for
-        # every variant without touching it — pins must equal the committed
-        # lock, and a stale lock surfaces as a drift-gate diff, not a silent
-        # bump.
-        "--frozen",
     ]
+    if frozen:
+        # cu126: the locked resolution is exactly the shipped content — frozen
+        # export keeps it deterministic. A non-frozen export would re-resolve
+        # and may rewrite uv.lock (silently bumping versions, e.g. the measured
+        # cuda-pathfinder 1.6.0 -> 1.8.0 rewrite).
+        cmd.append("--frozen")
     if index_url:
         cmd += ["--index", f"pytorch={index_url}"]
     cmd += ["--index-strategy", "unsafe-best-match"]
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace")
+    # The live cpu export re-resolves and can rewrite uv.lock in place (it
+    # bumps whatever newer versions the index offers). The committed lock must
+    # stay byte-identical — restore the snapshot and make the mutation loud.
+    if lock_before is not None and (
+        not lock_path.exists() or lock_path.read_bytes() != lock_before
+    ):
+        lock_path.write_bytes(lock_before)
+        print(f"[warn] {name}: uv export rewrote uv.lock; restored the committed lock")
     if proc.returncode != 0:
         tail = (proc.stderr or "").strip().splitlines()[-3:]
         print(f"[skip] {name}: export failed ({'; '.join(tail)})")
