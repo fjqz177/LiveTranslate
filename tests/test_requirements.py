@@ -69,11 +69,12 @@ def test_torch_stays_a_matched_pair_inside_extras():
     extras = _extras_block()
     assert "torch==2.11.0" in extras
     assert "torchaudio==2.11.0" in extras
-    # engine-funasr is the only torch/torchaudio consumer now: the
-    # sensevoice-onnx frontend moved to the numpy fbank port (P0-A3),
-    # so its extra is empty and torchaudio appears exactly once.
-    assert extras.count('"torch==2.11.0"') == 1
+    # engine-cuda provides the CUDA torch and engine-funasr carries
+    # torch+torchaudio together. torch may appear in both groups; only the
+    # pairing invariant holds. sensevoice-onnx is a numpy fbank port (P0-A3),
+    # so torchaudio appears exactly once.
     assert extras.count('"torchaudio==2.11.0"') == 1
+    assert extras.count('"torch==2.11.0"') >= 1
 
 
 def test_sensevoice_onnx_extra_is_empty():

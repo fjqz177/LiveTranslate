@@ -1,15 +1,12 @@
 name: Release
 
-# Plan §5.3: tag push (v*) or manual dispatch builds the three-platform
-# matrix, smokes every frozen bundle (offscreen --smoke), assembles + signs
-# latest.json and publishes a GitHub Release.
+# Plan §5.3: tag push (v*) or manual dispatch builds the Windows bundle,
+# smokes the frozen onedir (offscreen --smoke), assembles + signs
+# latest.json and publishes a GitHub Release. Windows-only.
 #
-# Honest annotations:
-# - Real Windows/macOS signing needs the cert Secrets (WINDOWS_CERT_PFX /
-#   APPLE_SIGN_IDENTITY / APPLE_API_KEY_*). Without them artifacts are
-#   unsigned (CI smoke still runs) — releases must set them.
-# - macOS notarization + Sparkle runtime integration are secrets-gated /
-#   deferred (see 重做执行计划.md Phase 7 checklist).
+# Honest annotation:
+# - Real Windows signing needs the WINDOWS_CERT_PFX secret. Without it the
+#   artifact is unsigned (CI smoke still runs) — releases must set it.
 
 on:
   push:
@@ -21,25 +18,14 @@ permissions:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: windows-latest, platform: win32 }
-          - { os: macos-14, platform: darwin-arm64 }
-          - { os: ubuntu-22.04, platform: linux-x86_64 }
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     env:
       VERSION: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
-      # Normalize VERSION for every leg (REL-1): tag pushes must carry a
-      # semver v-tag (fail fast otherwise); manual dispatches derive the
-      # version from pyproject instead of abusing the branch name. The
-      # Windows leg strips the v prefix itself (build_portable/iscc); the
-      # macOS/Linux package scripts do the same so artifact names match
-      # what scripts/build_latest_json.py expects (no v prefix).
+      # Normalize VERSION (REL-1): tag pushes must carry a semver v-tag
+      # (fail fast otherwise); manual dispatches derive it from pyproject.
       - name: Resolve version
         shell: bash
         run: |
@@ -77,15 +63,9 @@ jobs:
 
       - name: Frozen smoke (offscreen, auto-quit)
         shell: bash
-        run: |
-          if [ "${{ matrix.os }}" = "windows-latest" ]; then
-            ./dist/LiveTranslate/LiveTranslate.exe --smoke
-          else
-            ./dist/LiveTranslate/LiveTranslate --smoke
-          fi
+        run: ./dist/LiveTranslate/LiveTranslate.exe --smoke
 
       - name: Windows extras (sidecar + portable zip + Inno)
-        if: matrix.os == 'windows-latest'
         shell: bash
         run: |
           uv run pyinstaller packaging/sidecar.spec --noconfirm
@@ -108,33 +88,21 @@ jobs:
           choco install innosetup -y --no-progress
           iscc //DMyAppVersion="${VERSION#v}" packaging/installer.iss
 
-      - name: macOS DMG (codesign/notarize secrets-gated)
-        if: matrix.os == 'macos-14'
-        run: bash scripts/package_macos.sh
-
-      - name: Linux AppImage + deb/rpm
-        if: matrix.os == 'ubuntu-22.04'
-        run: bash scripts/package_linux.sh
-
       - name: SHA256 sums
         shell: bash
         run: |
           cd dist
           find . -maxdepth 1 -type f ! -name '*.sha256' -print0 | xargs -0 shasum -a 256 > SHA256SUMS.txt
 
-      # Whitelisted artifact set (REL-2): only what latest.json references
-      # plus the platform packages. update_sidecar.exe ships inside the
-      # portable zip's tools/ (no preload zips — engines are on-demand now).
+      # Whitelisted artifact set (REL-2): only what latest.json references.
+      # update_sidecar.exe ships inside the portable zip's tools/; no preload
+      # zips (engines are on-demand now).
       - uses: actions/upload-artifact@v4
         with:
-          name: dist-${{ matrix.platform }}
+          name: dist-win32
           path: |
             dist/LiveTranslate-*-setup.exe
             dist/LiveTranslate-portable-*.zip
-            dist/LiveTranslate-*-macos.dmg
-            dist/LiveTranslate-*-x86_64.AppImage
-            dist/*.deb
-            dist/*.rpm
             dist/SHA256SUMS.txt
 
   update-manifest:
@@ -167,7 +135,7 @@ jobs:
       - name: Assemble latest.json
         run: |
           V="${VERSION#v}"
-          uv run python scripts/build_latest_json.py             --version "$V" --channel stable             --base-url "https://github.com/fjqz177/LiveTranslate/releases/download/${VERSION}"             --artifact "dist-all/LiveTranslate-$V-setup.exe:win32"             --artifact "dist-all/LiveTranslate-portable-$V.zip:win32-portable"             --artifact "dist-all/LiveTranslate-$V-macos.dmg:darwin-arm64"             --artifact "dist-all/LiveTranslate-$V-x86_64.AppImage:linux-x86_64"             --out dist-all/latest.json
+          uv run python scripts/build_latest_json.py             --version "$V" --channel stable             --base-url "https://github.com/fjqz177/LiveTranslate/releases/download/${VERSION}"             --artifact "dist-all/LiveTranslate-$V-setup.exe:win32"             --artifact "dist-all/LiveTranslate-portable-$V.zip:win32-portable"             --out dist-all/latest.json
 
       - name: Sign manifest (Ed25519, §4.9)
         env:
@@ -182,4 +150,3 @@ jobs:
           tag_name: ${{ env.VERSION }}
           files: |
             dist-all/**
-

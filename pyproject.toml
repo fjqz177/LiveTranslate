@@ -82,7 +82,7 @@ engine-funasr = [
 # package or the model cache at runtime via onnxruntime.
 # CUDA variant (Windows/Linux only — macOS has no CUDA wheels). VAD stays on
 # CPU onnxruntime (microsecond latency, GPU EPs arrive via engine packs).
-engine-cuda = ["torch==2.11.0; sys_platform != 'darwin'"]
+engine-cuda = ["torch==2.11.0"]
 # Frontend (fbank/LFR) is the pure-numpy port in asr/fbank.py (SelfServe
 # P0-A3); the neural part runs in onnxruntime (base). No extra needed — the
 # group exists so asr/registry extras tables stay uniform. The ONNX model
@@ -197,14 +197,7 @@ disable_error_code = [
     "import-not-found",
 ]
 
-# macOS-only optional modules (permissions-macos extra): importing them
-# only fails on non-macOS dev machines, where the state degrades to
-# "unknown" by design.
-[[tool.mypy.overrides]]
-module = "livetranslate.platform.permission_backends.macos"
-disable_error_code = ["import-not-found"]
-
 # Third-party modules without stubs.
 [[tool.mypy.overrides]]
-module = ["pyaudiowpatch", "funasr", "faster_whisper", "silero_vad", "modelscope", "pysbd", "jaconv", "jamo", "omegaconf", "kaldiio", "librosa", "hydra", "torch", "torchaudio", "fastapi", "uvicorn", "AVFoundation", "miniaudio"]
+module = ["pyaudiowpatch", "funasr", "faster_whisper", "silero_vad", "modelscope", "pysbd", "jaconv", "jamo", "omegaconf", "kaldiio", "librosa", "hydra", "torch", "torchaudio", "fastapi", "uvicorn"]
 disable_error_code = ["import-untyped", "no-untyped-def", "no-untyped-call"]

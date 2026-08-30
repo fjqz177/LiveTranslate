@@ -39,17 +39,10 @@ def test_variant_for_driver(driver: tuple[int, ...], expected: str):
 
 
 def test_detect_variant_cpu_without_gpu(monkeypatch):
-    monkeypatch.setattr(systeminfo, "sys", type("S", (), {"platform": "win32"})())
     monkeypatch.setattr(systeminfo, "_driver_version", lambda: ())
     assert systeminfo.detect_variant() == "cpu"
 
 
 def test_detect_variant_cu126(monkeypatch):
-    monkeypatch.setattr(systeminfo, "sys", type("S", (), {"platform": "win32"})())
     monkeypatch.setattr(systeminfo, "_driver_version", lambda: (566, 14))
     assert systeminfo.detect_variant() == "cu126"
-
-
-def test_detect_variant_darwin_is_cpu(monkeypatch):
-    monkeypatch.setattr(systeminfo, "sys", type("S", (), {"platform": "darwin"})())
-    assert systeminfo.detect_variant() == "cpu"

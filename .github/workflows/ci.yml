@@ -6,18 +6,9 @@ on:
 
 jobs:
   check:
-    # Phase 0 skeleton: Windows runs the full gate; macOS/Linux legs are
-    # lockfile + lint only for now. They unlock progressively once platform
-    # backends split (Phase 2): sync/pytest fail on non-Windows because
-    # PyAudioWPatch ships Windows-only wheels.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: windows-latest, platform: win32 }
-          - { os: macos-latest, platform: darwin-arm64 }
-          - { os: ubuntu-22.04, platform: linux }
-    runs-on: ${{ matrix.os }}
+    # Windows-only: sync (CPU torch + engine extras) + the full pytest gate.
+    # PyAudioWPatch ships Windows-only wheels, so non-Windows syncs fail.
+    runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,19 +22,16 @@ jobs:
       - name: Lockfile is current
         run: uv lock --check
 
-      - name: Lint (all platforms)
+      - name: Lint
         run: uvx ruff check .
 
-      # Full check (sync + tests) is Windows-gated until Phase 2 splits the
-      # platform backends. CPU torch keeps the CI cache small; unsafe-best-match
-      # lets non-torch packages resolve from PyPI while torch is explicitly
-      # routed to the PyTorch index via [tool.uv.sources].
+      # CPU torch keeps the CI cache small; unsafe-best-match lets non-torch
+      # packages resolve from PyPI while torch is explicitly routed to the
+      # PyTorch index via [tool.uv.sources].
       - name: Sync environment (CPU torch + engine extras)
-        if: matrix.os == 'windows-latest'
         run: uv sync --extra engine-funasr --extra engine-whisper --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
 
       - name: Tests
-        if: matrix.os == 'windows-latest'
         run: uv run pytest tests/
 
   smoke-cpu:

@@ -1,5 +1,5 @@
 """System integration protocol: files, autostart, single instance and
-accelerator discovery behind one interface per platform.
+accelerator discovery behind one interface (Windows-only).
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 class AcceleratorInfo:
     """Detected compute accelerator (torch-free detection)."""
 
-    kind: Literal["cuda", "metal", "cpu"]
+    kind: Literal["cuda", "cpu"]
     device_name: str = ""
     vram_mb: int = 0
 
@@ -23,8 +23,6 @@ class AcceleratorInfo:
     def display(self) -> str:
         if self.kind == "cuda":
             return self.device_name or "NVIDIA GPU (CUDA)"
-        if self.kind == "metal":
-            return self.device_name or "Apple Silicon (Metal)"
         return "CPU"
 
 
