@@ -89,8 +89,6 @@ engine-cuda = ["torch==2.11.0"]
 # itself is produced by scripts/export_sensevoice_onnx.py.
 engine-sensevoice-onnx = []
 # Bindings locked after the Phase 2/3 spikes (decision D13 in docs/development/重做执行计划.md).
-engine-mlx = []
-engine-whispercpp = []
 engine-nano = []
 
 [project.scripts]
