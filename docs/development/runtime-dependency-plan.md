@@ -5,6 +5,8 @@
 > 目标形态：**轻安装包（onedir base + 内嵌 uv + 变体 lockfile）→ 首启离线可用 → 引擎依赖在应用内按硬件自适应拉取（镜像可选、进度可见、可删除、可切换、可重装）→ 接手开发者一条命令进入开发态。**
 > 本文每项任务都标注：改动文件、验收标准、依赖关系。术语：**变体** = 硬件运行时组合（cpu / cu126 / cu128…）；**引擎** = ASR 后端（faster-whisper / funasr / sensevoice-onnx…）。
 
+> **修订声明（2026-08-30）**：本计划的 **P2 离线完整版组件（`preload` + `[Components]`）** 与 **web installer 的 IDP 组件化（Tier 0 块 + `preload/cpu` + `preload/cuda` 边下边装）** 已**取消**——用户拍板：安装版只保留**单一形态**，引擎一律运行时 on-demand（装完打开由内嵌 uv 按硬件/联网下载进 `data\engines`，不预装）。**保留**且正是本计划目标形态的核心：onedir Tier 0 + 内嵌 `tools/uv` + 变体 lockfile + 引擎运行时拉取 + 数据不出安装目录。已删 `scripts/build_preload.py`；`installer.iss` 无 `[Components]` 段；`package_windows.ps1`/`release.yml` 的变体 requirements 改为 onedir 前共享生成。
+
 ---
 
 ## 0. 形态决策记录（为什么是这个形状）

@@ -64,7 +64,7 @@ uv run livetranslate-check  # 提交前全绿门（ruff + format + pytest + mypy
 
 ```powershell
 uv run livetranslate-package -SetupOnly   # 只要 setup.exe（约 2 分钟）→ dist\LiveTranslate-0.1.0-setup.exe
-uv run livetranslate-package              # 全套（+ sidecar + 便携 zip + preload 离线引擎，后两者下载数 GB）
+uv run livetranslate-package              # 全套（+ sidecar + 便携 zip；引擎由运行时按需下载，不再预装）
 ```
 
 **打包与开发环境互不干扰**：打包第 1 步会把 `.venv` 剪成基础依赖（保证产物干净），
@@ -107,4 +107,4 @@ uv run python scripts/build_runtime_variants.py
    体积目标 200MB 内。
 3. **"用户数据在哪？"** — 安装目录 `data\`（升级/卸载默认都保留，卸载勾选才删）。
 4. **"打包脚本内部做了什么？"** — 不用记。`scripts/package_windows.ps1` 是唯一入口，
-   9 步顺序（sync→onedir→sidecar→uv.exe→preload→iscc→便携→冒烟→sha256）写在该脚本头部。
+   11 步顺序（sync→requirements→onedir→sidecar→uv.exe→python→iscc→便携→冒烟→sha256）写在该脚本头部。

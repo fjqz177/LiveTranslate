@@ -38,7 +38,7 @@ LiveTranslate 是**实时音频翻译字幕工具**：采集系统音频回环 �
 | P1 | 完整性门 | ✅ |
 | P2 | 三通道 web installer | 🔶（stub MVP 完成：BITS 双跳 + 修复检测；IDP 组件化边下边装与 CI 编译验证待做） |
 | P2 | 修复模式 | 🔶（stub/完整包重跑即修复已接线；应用内完整性验证为可选增强） |
-| P2 | 离线完整版组件（preload + Components） | ✅（CI 实跑验证待 tag 推送） |
+| P2 | 离线完整版组件（preload + Components） | 🚫 **已取消**（用户决定安装版单形态：引擎一律运行时 on-demand 联网下载进 `data\engines`，不预装；`build_preload.py` 已删） |
 | P2 | 更新器回归（C4） | ❌（需真机打包产物，G7 前完成） |
 
 - **剩余工作全部是"环境外"的真人/真机/发布项**，按依赖顺序：
@@ -218,10 +218,10 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 
 ## 15. 打包 / 发布 / CI
 
-- 打包：PyInstaller 6.x **onedir**（multiprocessing worker 决定）；三个 spec：`packaging/livetranslate.spec`（主应用，**只含 base 依赖**——引擎依赖运行时由内嵌 uv 管理，ADR-007/SelfServe）、`sidecar.spec`（update_sidecar.exe）、`server.spec`。**Windows 一键打包**：`pwsh -File scripts/package_windows.ps1`（sync → 主应用 spec → sidecar spec → 捆绑 `tools\uv.exe`（优先复制本机 uv，回退 pinned 下载）+ `tools\python`（uv 声明的 CPython 3.12，运行期零 Python 发现）→ preload 变体构建 → Inno `installer.iss`（iscc 自动定位/安装，winget 优先）→ 便携 zip（含 `tools\uv.exe`+`tools\python`）→ 冻结 `--smoke` → 产物 sha256）；`-SkipPreload` 跳过数 GB 的 preload venv 并以 `/DSkipPreload` 编译无引擎组件的安装器（快路径）。安装布局：`{app}\app`（onedir 主程序）+ `{app}\data`（全部数据，SelfServe P0-A4）+ `{app}\tools\{uv.exe, python\}`；便携 zip 布局 `app\` + `tools\`（`tools/update_sidecar.exe` + `tools/uv.exe` + `tools/python`）。体积基线（2026-08-18 实测）：setup.exe 84MB、便携 zip 128MB（体积目标 200MB 内）。macOS `scripts/package_macos.sh`（DMG，codesign/notarize 由 Secrets 门控）；Linux `scripts/package_linux.sh`（AppImage + deb + rpm）。`installer.iss` 纪律：**UTF-8 带 BOM**（iscc 对无 BOM 文件按 ANSI 读，非 ASCII 字节会错位解析）、`[Code]` 段是 PascalScript（`;` 不是注释，用 `//`）、两级组件必须显式声明父组件。
+- 打包：PyInstaller 6.x **onedir**（multiprocessing worker 决定）；三个 spec：`packaging/livetranslate.spec`（主应用，**只含 base 依赖**——引擎依赖运行时由内嵌 uv 管理，ADR-007/SelfServe）、`sidecar.spec`（update_sidecar.exe）、`server.spec`。**Windows 一键打包**：`pwsh -File scripts/package_windows.ps1`（sync → 变体 requirements 生成（`build_runtime_variants.py`，随 spec datas 打进包，运行时引擎安装读它）→ 主应用 spec → sidecar spec → 捆绑 `tools\uv.exe`（优先复制本机 uv，回退 pinned 下载）+ `tools\python`（uv 声明的 CPython 3.12，运行期零 Python 发现）→ Inno `installer.iss`（iscc 自动定位/安装，winget 优先）→ 便携 zip（含 `tools\uv.exe`+`tools\python`）→ 冻结 `--smoke` → 产物 sha256；`-SetupOnly` 快路径只出安装器）。**引擎一律运行时 on-demand（安装版单一形态）**：装完打开由 `core/uv_runner.install_variant` 按硬件/联网下载进 `data\engines`，无 preload 离线引擎组件（`build_preload.py` 已删）。安装布局：`{app}\app`（onedir 主程序）+ `{app}\data`（全部数据，SelfServe P0-A4）+ `{app}\tools\{uv.exe, python\}`；便携 zip 布局 `app\` + `tools\`（`tools/update_sidecar.exe` + `tools/uv.exe` + `tools/python`）。体积基线（2026-08-18 实测，on-demand 无引擎态）：setup.exe 84MB、便携 zip 128MB（体积目标 200MB 内）。macOS `scripts/package_macos.sh`（DMG，codesign/notarize 由 Secrets 门控）；Linux `scripts/package_linux.sh`（AppImage + deb + rpm）。`installer.iss` 纪律：**UTF-8 带 BOM**（iscc 对无 BOM 文件按 ANSI 读，非 ASCII 字节会错位解析）、`[Code]` 段是 PascalScript（`;` 不是注释，用 `//`）；**无 `[Components]` 段**（引擎 on-demand，不再有离线引擎组件）。
 - `.github/workflows/`：
   - `ci.yml`：push/PR 触发。**现状**：三平台矩阵都做 lockfile 检查 + ruff；**只有 Windows 腿**做 `uv sync`（CPU torch 变体）+ pytest。`smoke-cpu` 是 workflow_dispatch 手动的全环境安装冒烟。
-  - `release.yml`：tag `v*` 或手动触发。三平台矩阵 → base 依赖 sync → onedir 构建 → 冻结 `--smoke` → Windows 加 sidecar/便携 zip/Inno、macOS 加 DMG、Linux 加 AppImage/deb/rpm → SHA256SUMS → `build_latest_json.py` 装配 → Ed25519 签名 + 验签 → GitHub Release。
+  - `release.yml`：tag `v*` 或手动触发。三平台矩阵 → base 依赖 sync → **变体 requirements 生成（共享步骤）** → onedir 构建 → 冻结 `--smoke` → Windows 加 sidecar/便携 zip/Inno、macOS 加 DMG、Linux 加 AppImage/deb/rpm → SHA256SUMS → `build_latest_json.py` 装配 → Ed25519 签名 + 验签 → GitHub Release。
   - `release-please.yml`：release-please 驱动版本 PR/CHANGELOG。
 - Secrets（发布前需管理员配齐，见 `docs/release.md`）：`WINDOWS_CERT_PFX`(+密码)、`APPLE_SIGN_IDENTITY`/`APPLE_CERT_P12`/`APPLE_CERT_PASSWORD`、`APPLE_API_KEY_ID/ISSUER/PATH`（notarytool）、`UPDATE_ED25519_PRIVATE_KEY`。无 Secrets 时产物为未签名（CI 冒烟照跑）。
 - 每次发布按 `docs/release.md` 检查单人工核验（含签名验证、坏包回滚演练、双语文案抽查）。

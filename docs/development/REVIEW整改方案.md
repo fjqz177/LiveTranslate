@@ -135,7 +135,7 @@ uv run mypy src
 ### P0-2【REL-2】Release 产物白名单化
 
 **修法**（release.yml）：
-- preload 产物改落 `dist/preload/`（改 `scripts/build_preload.py` 输出目录），与 `dist/*.zip` glob 隔离；latest.json 不引用 preload，其用途是离线安装器组件，随 setup.exe 内部消费或单独渠道。
+- ✅ **已解决（2026-08-30）**：preload 组件取消——`scripts/build_preload.py` 已删、无 preload zips 产出，REL-2 的 preload 部分随之消解（保留 update_sidecar.exe 白名单处理）。
 - upload-artifact 的 path 改为显式清单：
   ```yaml
   path: |

@@ -64,6 +64,14 @@ jobs:
       - name: Sync (base only)
         run: uv sync --locked --group dev
 
+      # The frozen bundle ships the pinned variant requirements with it (spec
+      # datas runtime/requirements). Regenerate them BEFORE the onedir so they
+      # always land in the bundle; the runtime engine install reads them on
+      # the user machine and never re-resolves. Per-variant failures are soft
+      # (skipped), never fatal — the manager offers only variants that exist.
+      - name: Generate variant requirements
+        run: uv run python scripts/build_runtime_variants.py
+
       - name: Build onedir
         run: uv run pyinstaller packaging/livetranslate.spec --noconfirm
 
@@ -76,7 +84,7 @@ jobs:
             ./dist/LiveTranslate/LiveTranslate --smoke
           fi
 
-      - name: Windows extras (sidecar + portable zip + variants + preload + Inno)
+      - name: Windows extras (sidecar + portable zip + Inno)
         if: matrix.os == 'windows-latest'
         shell: bash
         run: |
@@ -97,11 +105,6 @@ jobs:
           [ -n "$PYSEL" ] || { echo "uv-managed CPython 3.12 not found"; exit 1; }
           cp -r "$PYSEL" dist/tools/python
           uv run python scripts/build_portable.py --version "${VERSION#v}"
-          # SelfServe P0-A7/P2-C1: pinned variant requirements ship with the
-          # bundle; preload venvs power the offline full installer and the
-          # web-installer component channel (zip + sha256 each).
-          uv run python scripts/build_runtime_variants.py
-          uv run python scripts/build_preload.py --variants cpu,cu126
           choco install innosetup -y --no-progress
           iscc //DMyAppVersion="${VERSION#v}" packaging/installer.iss
 
@@ -121,8 +124,7 @@ jobs:
 
       # Whitelisted artifact set (REL-2): only what latest.json references
       # plus the platform packages. update_sidecar.exe ships inside the
-      # portable zip's tools/; preload zips live under dist/preload/ and
-      # must never reach the Release page (multi-GB, unreferenced).
+      # portable zip's tools/ (no preload zips — engines are on-demand now).
       - uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.platform }}
