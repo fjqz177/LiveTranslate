@@ -2,7 +2,8 @@
 
 The integrity gate refuses to open the main UI while a venv-backed engine
 has no runtime variant installed. This dialog runs the embedded-uv install
-with live progress, offers retry on failure and never silently skips.
+with live progress, auto-selects the recommended variant (switchable),
+offers retry on failure and never silently skips.
 """
 
 from __future__ import annotations
@@ -12,9 +13,11 @@ import threading
 
 from PyQt6.QtCore import QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
+    QComboBox,
     QDialog,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
     QPushButton,
     QVBoxLayout,
 )
@@ -24,11 +27,11 @@ from livetranslate.core.i18n import t
 log = logging.getLogger("LiveTranslate.RuntimeGate")
 
 # Rough installed sizes per variant (uncompressed); shown as a hint only.
-_VARIANT_SIZE_HINT = {"cpu": "1.5 GB", "cu126": "4.5 GB", "cu128": "4.5 GB"}
+_VARIANT_SIZE_HINT = {"cpu": "1.5 GB", "cu126": "4.5 GB"}
 
 
 class RuntimeInstallDialog(QDialog):
-    """Blocking install dialog: progress, retry, quit."""
+    """Blocking install dialog: auto-detected (switchable) variant + progress."""
 
     _progress_signal = pyqtSignal(str)
 
@@ -36,7 +39,7 @@ class RuntimeInstallDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(t("runtime_gate_title"))
         self.setMinimumWidth(520)
-        self._variant = variant
+        self._variants = ("cpu", "cu126")
         self._mirror = mirror
         self._ok = False
         self._error = ""
@@ -51,9 +54,25 @@ class RuntimeInstallDialog(QDialog):
         intro.setWordWrap(True)
         layout.addWidget(intro)
 
+        # Switchable target variant: auto-detected default, user may pick.
+        row = QHBoxLayout()
+        row.addWidget(QLabel(t("runtime_variant")))
+        self._variant_combo = QComboBox()
+        for v in self._variants:
+            self._variant_combo.addItem(f"{v} ({_VARIANT_SIZE_HINT.get(v, '?')})", v)
+        idx = self._variant_combo.findData(variant)
+        self._variant_combo.setCurrentIndex(max(idx, 0))
+        row.addWidget(self._variant_combo, 1)
+        layout.addLayout(row)
+
         self._status = QLabel(t("runtime_gate_starting"))
         self._status.setWordWrap(True)
-        layout.addWidget(self._status, 1)
+        layout.addWidget(self._status)
+
+        self._bar = QProgressBar()
+        self._bar.setRange(0, 0)  # indeterminate while the install runs
+        self._bar.hide()
+        layout.addWidget(self._bar)
 
         buttons = QHBoxLayout()
         self._retry_btn = QPushButton(t("runtime_gate_retry"))
@@ -75,6 +94,10 @@ class RuntimeInstallDialog(QDialog):
         self._retry_btn.hide()
         self._error = ""
         self._status.setText(t("runtime_gate_starting"))
+        self._bar.setRange(0, 0)
+        self._bar.show()
+        variant = self._variant_combo.currentData()
+        self._variant_combo.setEnabled(False)
 
         def _run() -> None:
             from livetranslate.core.uv_runner import install_variant
@@ -82,7 +105,7 @@ class RuntimeInstallDialog(QDialog):
 
             try:
                 install_variant(
-                    self._variant,
+                    variant,
                     app_version=app_version(),
                     pypi_mirror=self._mirror,
                     progress_cb=self._progress_signal.emit,
@@ -108,5 +131,10 @@ class RuntimeInstallDialog(QDialog):
                 + t("runtime_gate_full_package")
             )
             self._retry_btn.show()
+            self._bar.hide()
             return
+        # Live stage text + a bounded busy bar once pip installs (the heavy,
+        # bounded part) — a real progress readout rather than a silent label.
         self._status.setText(message)
+        if any(k in message.lower() for k in ("pip install", "installing", "wheels")):
+            self._bar.setRange(0, 0)
