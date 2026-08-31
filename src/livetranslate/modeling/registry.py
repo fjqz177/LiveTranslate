@@ -64,6 +64,7 @@ ASR_MODEL_IDS_HF = {
 ASR_DISPLAY_NAMES = {
     "funasr": "FunASR",
     "sensevoice": "SenseVoice Small",
+    "sensevoice-onnx": "SenseVoice (ONNX)",
     "funasr-nano": "Fun-ASR-Nano",
     "funasr-mlt-nano": "Fun-ASR-MLT-Nano",
     "whisper": "Whisper",
@@ -74,6 +75,7 @@ ASR_DISPLAY_NAMES = {
 MODEL_SIZE_BYTES = {
     "silero-vad": 2_000_000,
     "sensevoice": 940_000_000,
+    "sensevoice-onnx": 900_000_000,
     "funasr-nano": 1_050_000_000,
     "funasr-mlt-nano": 1_050_000_000,
     "whisper-tiny": 78_000_000,

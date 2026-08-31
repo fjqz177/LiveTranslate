@@ -305,6 +305,11 @@ def is_asr_cached(engine_type, model_size="medium", hub="ms", models_dir=None) -
         return _ms_repo_complete(org, name, min_bytes, models_dir=models_dir) or _hf_repo_complete(
             org, name, min_bytes=min_bytes, models_dir=models_dir
         )
+    if engine_type == "sensevoice-onnx":
+        # M-MATRIX: the ONNX export artifact gates the cached state. This is a
+        # base-only torch-free path, so unlike funasr/whisper/anime-whisper there
+        # is no torch hub snapshot to validate — the .onnx file is the model.
+        return (_dir(models_dir) / "sensevoice" / "sensevoice-small.onnx").is_file()
     return True
 
 

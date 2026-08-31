@@ -89,13 +89,15 @@ engine-funasr = [
 # CUDA variant (Windows/Linux only — macOS has no CUDA wheels). VAD stays on
 # CPU onnxruntime (microsecond latency, GPU EPs arrive via engine packs).
 engine-cuda = ["torch==2.11.0"]
-# Frontend (fbank/LFR) is the pure-numpy port in asr/fbank.py (SelfServe
-# P0-A3); the neural part runs in onnxruntime (base). No extra needed — the
-# group exists so asr/registry extras tables stay uniform. The ONNX model
-# itself is produced by scripts/export_sensevoice_onnx.py.
+# SenseVoice-ONNX is a base-only, torch-free path: the fbank/LFR frontend is
+# the pure-numpy port in asr/fbank.py (SelfServe P0-A3), the neural part runs
+# in onnxruntime (base), and the tokenizer is sentencepiece (base). The group
+# must stay empty (no extra dependency) and exists only so asr/registry extras
+# tables stay uniform; the ONNX model artifact is produced by
+# scripts/export_sensevoice_onnx.py and gated at runtime, not via engine packs.
+# (engine-nano removed as a phantom standalone ENGINE: Nanos live as MODELS
+# under the legacy "funasr" engine, not as a separate ENGINE entry.)
 engine-sensevoice-onnx = []
-# Bindings locked after the Phase 2/3 spikes (decision D13 in docs/development/重做执行计划.md).
-engine-nano = []
 
 [project.scripts]
 livetranslate = "livetranslate.__main__:main"

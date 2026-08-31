@@ -3,6 +3,12 @@
 The GUI/panel reads this table to render engine choices (name, tier,
 download size, required extras); recommend_engine() drives the first-run
 wizard defaults from the detected accelerator (core/systeminfo.py).
+
+M-MATRIX (2026-08-31): ``EngineSpec.engine_type`` is the single source of truth
+for the worker engine type — the ``asr/worker._ENGINE_FACTORIES`` key, the
+persisted ``settings['asr_engine']`` value and ``worker_config['engine_type']``.
+Nothing else defines that vocabulary; the GUI combo/indices are derived here
+(GUI_ENGINE_ORDER), not duplicated.
 """
 
 from __future__ import annotations
@@ -21,6 +27,11 @@ class EngineSpec:
     id: str
     display_name: str
     tier: EngineTier
+    # Single-source engine type: the asr/worker._ENGINE_FACTORIES key, the
+    # persisted settings['asr_engine'] value, and worker_config['engine_type'].
+    # REQUIRED (no default); must equal a worker factory key (or 'remote-whisper'
+    # for the in-process remote client). Never a separate GUI/combo vocabulary.
+    engine_type: str
     extras: tuple[str, ...] = ()  # engine-* groups required at runtime
     platforms: tuple[str, ...] = ()  # Windows-only -> ("win32",)
     download_gb: float = 0.0  # first-run model download estimate
@@ -36,6 +47,7 @@ ENGINE_REGISTRY: dict[str, EngineSpec] = {
         id="faster-whisper",
         display_name="Whisper (faster-whisper)",
         tier="normal",
+        engine_type="whisper",
         extras=("engine-whisper",),
         platforms=("win32",),
         download_gb=1.5,  # medium; tiny ~0.08, large-v3 ~3
@@ -44,6 +56,7 @@ ENGINE_REGISTRY: dict[str, EngineSpec] = {
         id="sensevoice-funasr",
         display_name="FunASR (SenseVoice, legacy torch path)",
         tier="legacy",
+        engine_type="funasr",
         extras=("engine-funasr",),
         platforms=("win32",),
         download_gb=1.0,
@@ -52,22 +65,16 @@ ENGINE_REGISTRY: dict[str, EngineSpec] = {
         id="sensevoice-onnx",
         display_name="SenseVoice (ONNX)",
         tier="recommended",
+        engine_type="sensevoice-onnx",
         extras=("engine-sensevoice-onnx",),
         platforms=("win32",),
         download_gb=0.9,  # onnx export of SenseVoiceSmall
-    ),
-    "funasr-nano": EngineSpec(
-        id="funasr-nano",
-        display_name="Fun-ASR-Nano (GGUF)",
-        tier="advanced",
-        extras=("engine-nano",),
-        platforms=("win32",),
-        download_gb=0.4,
     ),
     "anime-whisper": EngineSpec(
         id="anime-whisper",
         display_name="Anime-Whisper (ja)",
         tier="normal",
+        engine_type="anime-whisper",
         extras=("engine-whisper",),
         platforms=("win32",),
         download_gb=3.0,
@@ -76,12 +83,58 @@ ENGINE_REGISTRY: dict[str, EngineSpec] = {
         id="remote",
         display_name="Remote Whisper (LAN GPU server)",
         tier="normal",
+        engine_type="remote-whisper",
         platforms=("win32",),
         download_gb=0.0,
     ),
 }
 
 
+# GUI selection order (win32): recommended CPU path first, then the legacy/
+# advanced + remote alternatives. Single source of truth for the panel dropdown
+# (Task 6 wires it up); do not duplicate elsewhere.
+GUI_ENGINE_ORDER: tuple[str, ...] = (
+    "faster-whisper",
+    "sensevoice-onnx",
+    "sensevoice-funasr",
+    "anime-whisper",
+    "remote",
+)
+
+
 def recommend_engine(accel: AcceleratorInfo) -> str:
-    """First-run default (Windows-only): CUDA → faster-whisper, else sensevoice-onnx."""
+    """First-run default (Windows-only): CUDA → faster-whisper, else sensevoice-onnx.
+
+    Returns a registry id. Callers resolve ``ENGINE_REGISTRY[id].engine_type`` to
+    obtain the worker ``engine_type`` (settings['asr_engine'] /
+    worker_config['engine_type']).
+    """
     return "faster-whisper" if accel.kind == "cuda" else "sensevoice-onnx"
+
+
+def engines_for_platform(platform: str) -> list[str]:
+    """Registry ids selectable on ``platform`` (registry-definition order)."""
+    return [eid for eid, spec in ENGINE_REGISTRY.items() if platform in spec.platforms]
+
+
+def engine_type_for_engine(engine_id: str) -> str:
+    """The worker ``engine_type`` for a registry id (= ``_ENGINE_FACTORIES`` key)."""
+    return ENGINE_REGISTRY[engine_id].engine_type
+
+
+def engine_id_for_type(engine_type: str, platform: str = "win32") -> str | None:
+    """Reverse of ``engine_type_for_engine``: registry id for a worker ``engine_type``.
+
+    One-to-one with ``_ENGINE_FACTORIES`` (plus the in-process ``remote-whisper``).
+    Round-trips the legacy persisted ``settings['asr_engine']`` values exactly
+    (whisper / funasr / anime-whisper / remote-whisper). Returns ``None`` when the
+    type is unknown or not selectable on ``platform`` — callers decide the fallback.
+    (Chosen over raising so legacy/mismatched persisted values degrade gracefully.)
+    """
+    by_type: dict[str, str] = {spec.engine_type: eid for eid, spec in ENGINE_REGISTRY.items()}
+    engine_id = by_type.get(engine_type)
+    if engine_id is None:
+        return None
+    if engine_id not in engines_for_platform(platform):
+        return None
+    return engine_id
