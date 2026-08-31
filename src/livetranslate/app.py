@@ -694,12 +694,14 @@ def main():
             proxy=saved.get("download_proxy", "system"),
         )
         if dlg.exec() != QDialog.DialogCode.Accepted:
-            sys.exit(0)
+            # Skip into the main UI: the missing model surfaces in the
+            # recognition page / overlay guide (user installs it there).
+            log.info("Model download skipped; recognition will need it")
 
     # Engine bootstrap gate (§5.2): a venv-backed engine requires an installed
-    # runtime variant before the main UI opens. "Install, then continue" is
-    # the only path in — a declined dialog exits cleanly. Frozen builds only;
-    # dev builds manage extras via uv sync.
+    # runtime variant before ASR works. Skipping it just leaves recognition
+    # not-ready — the recognition page offers a one-click install. Frozen
+    # builds only; dev builds manage extras via uv sync.
     required_variant = _runtime_gate_variant(saved or {})
     if required_variant and not _SMOKE:
         from livetranslate.ui.dependency_dialog import EngineBootstrapDialog
@@ -710,7 +712,9 @@ def main():
             mirror=(saved or {}).get("engine_runtime", {}).get("mirror", "auto"),
         )
         if gate.exec() != QDialog.DialogCode.Accepted:
-            sys.exit(0)
+            # "稍后再说": enter the main UI; the engine stays unavailable and
+            # the recognition page shows the one-click install for it.
+            log.info("Engine bootstrap skipped; recognition will need it")
 
     log_window = LogWindow()
     log_handler = log_window.get_handler()

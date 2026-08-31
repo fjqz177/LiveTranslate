@@ -94,7 +94,7 @@ class EngineBootstrapDialog(QDialog):
         self._retry_btn.hide()
         buttons.addWidget(self._retry_btn)
         buttons.addStretch(1)
-        self._quit_btn = QPushButton(t("runtime_gate_quit"))
+        self._quit_btn = QPushButton(t("runtime_gate_skip"))  # "稍后再说" -> enter the main UI
         self._quit_btn.clicked.connect(self.reject)
         buttons.addWidget(self._quit_btn)
         layout.addLayout(buttons)

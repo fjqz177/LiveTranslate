@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QSpinBox,
     QTextEdit,
@@ -122,6 +123,7 @@ class ModelDownloadDialog(QDialog):
     """Download missing models (non-first-launch) with live log."""
 
     _log_signal = pyqtSignal(str)
+    _progress_signal = pyqtSignal(int, int)  # (done, total) model states
 
     def __init__(self, missing_models, hub="ms", proxy="system", parent=None):
         super().__init__(parent)
@@ -148,6 +150,13 @@ class ModelDownloadDialog(QDialog):
         self._log_view.setStyleSheet("background: #1e1e2e; color: #cdd6f4; border: 1px solid #444;")
         layout.addWidget(self._log_view)
 
+        self._progress_bar = QProgressBar()
+        self._progress_bar.setRange(0, len(missing_models))
+        self._progress_bar.setValue(0)
+        self._progress_bar.setFormat("%v/%m")
+        self._progress_signal.connect(self._on_progress)
+        layout.addWidget(self._progress_bar)
+
         self._close_btn = QPushButton(t("btn_close"))
         self._close_btn.clicked.connect(self.reject)
         self._close_btn.hide()
@@ -167,6 +176,10 @@ class ModelDownloadDialog(QDialog):
         self._log_view.append(text)
         self._log_view.verticalScrollBar().setValue(self._log_view.verticalScrollBar().maximum())
 
+    def _on_progress(self, done: int, total: int) -> None:
+        self._progress_bar.setValue(done)
+        self._progress_bar.setFormat("%v/%m")
+
     def _start_download(self):
         logging.getLogger().addHandler(self._log_handler)
         self._orig_stderr = sys.stderr
@@ -181,6 +194,8 @@ class ModelDownloadDialog(QDialog):
         self._poll_timer.start()
 
     def _download_worker(self):
+        total = len(self._missing)
+        done = 0
         try:
             for m in self._missing:
                 if m["type"] == "silero-vad":
@@ -203,6 +218,8 @@ class ModelDownloadDialog(QDialog):
                 elif m["type"].startswith("whisper-"):
                     size = m["type"].replace("whisper-", "")
                     download_asr("whisper", model_size=size, hub=self._hub, proxy=self._proxy)
+                done += 1
+                self._progress_signal.emit(done, total)
         except Exception as e:
             self._error = str(e)
             log.error(f"Download failed: {e}", exc_info=True)
