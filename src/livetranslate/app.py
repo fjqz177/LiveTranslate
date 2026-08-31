@@ -7,8 +7,6 @@ apply_cache_env() before torch, torch before PyQt6 — and then calls
 main() from this module.
 """
 
-import contextlib
-import gc
 import logging
 import os
 import signal
@@ -16,6 +14,7 @@ import sys
 import threading
 import types
 from datetime import datetime
+from typing import Any
 
 import yaml
 
@@ -54,6 +53,7 @@ from livetranslate.ui.app_shell import build_tray_shell
 from livetranslate.ui.dialogs import ModelDownloadDialog, _ModelLoadDialog
 from livetranslate.ui.icons import create_app_icon
 from livetranslate.ui.log_window import LogWindow
+from livetranslate.ui.memory_monitor import MemoryMonitor
 from livetranslate.ui.overlay import SubtitleOverlay
 from livetranslate.ui.panel.panel import ControlPanel
 from livetranslate.ui.single_instance import WAKE_FAILED, acquire_single_instance
@@ -213,22 +213,13 @@ class LiveTranslateApp:
         self._pipeline.set_error_reporter(self._recent_errors.append)
         self._smoke = "--smoke" in sys.argv
 
-        # Memory diagnostic state
-        import psutil
-
-        self._mem_proc = psutil.Process(os.getpid())
-        self._mem_baseline_mb = self._mem_proc.memory_info().rss / 1024 / 1024
-        self._mem_last_mb = self._mem_baseline_mb
-        self._mem_asr_call_count = 0
-        self._mem_periodic_timer = None
-        # Memory ceiling: warn once when combined RSS (main + ASR worker) exceeds
-        # threshold. The ASR backend now runs in a worker process and keeps
-        # native-side workspaces/caches that Python GC cannot always reclaim, so the
-        # ceiling must include the worker's RSS (see _mem_snapshot).
-        self._mem_threshold_mb = 4096
-        self._mem_warned = False
-        self._last_memory_warning: float | None = None
-        self._mem_warning_callback = None
+        # Memory diagnostic state: the monitor owns process-RSS baseline,
+        # warn-once threshold and the periodic timer; the collaborator reads
+        # (ASR worker pid, VAD buffer, overlay msgs, counters, GPU) stay in the
+        # composition root via the lazy _memory_collab_snapshot closure. The
+        # AsrController is built before the Pipeline, so those reads must be
+        # deferred to snapshot time, never at construction.
+        self._mem_monitor = MemoryMonitor(self._memory_collab_snapshot)
 
     def set_overlay(self, overlay: SubtitleOverlay):
         self._overlay = overlay
@@ -383,14 +374,9 @@ class LiveTranslateApp:
         ctl.refresh_ready()
 
         log.info(f"Switching ASR worker: {ctl.type} -> {plan.engine_type}")
-        # Reset interim state for the engine boundary. The active worker is
-        # stopped before the target worker starts loading.
-        self._interim_active = False
-        self._interim_pending = ""
-        self._last_interim_samples = 0
-        self._last_interim_check_time = 0.0
-        self._interim_committed_tail = ""
-        self._vad.reset()
+        # M-COMPOSE: reset the real interim-ASR state in the Pipeline (the
+        # old block assigned dead app attributes that no code ever reads).
+        self._pipeline.reset_interim()
 
         parent = self._panel if self._panel and self._panel.isVisible() else self._overlay
 
@@ -494,10 +480,11 @@ class LiveTranslateApp:
 
         self._update_asr_status_label("ASR unavailable")
 
-    def _mem_snapshot(self) -> dict:
-        rss_mb = self._mem_proc.memory_info().rss / 1024 / 1024
-        # The ASR model (and its native-side leak) lives in the worker process now,
-        # so sample its RSS too; the main process holds only VAD + Qt.
+    def _memory_collab_snapshot(self) -> dict[str, Any]:
+        """Collaborator reads for the memory snapshot: ASR worker RSS, GPU
+        alloc/reserved, overlay message count, VAD buffer and the pipeline
+        counters. The gate snapshot collection stays in the composition root;
+        the monitor owns process RSS + threshold/timer formatting."""
         worker_rss_mb = 0.0
         client = self._asr_ctl.client
         if client is not None and client.pid is not None:
@@ -521,101 +508,33 @@ class LiveTranslateApp:
         except Exception:
             pass
         msgs = self._overlay.message_count() if self._overlay else 0
-        vad_buf = self._pipeline.vad.buffered_samples()
+        vad_buf = self._pipeline.vad.buffered_samples() if self._pipeline else 0
         return {
-            "rss": rss_mb,
             "worker_rss": worker_rss_mb,
-            "total_rss": rss_mb + worker_rss_mb,
             "gpu_alloc": gpu_alloc_mb,
             "gpu_reserved": gpu_reserved_mb,
             "msgs": msgs,
             "vad_buf": vad_buf,
+            "asr_count": self._pipeline.asr_count if self._pipeline else 0,
+            "translate_count": self._pipeline.translate_count if self._pipeline else 0,
         }
 
     def _log_mem_after_asr(self, kind: str, audio_seconds: float, asr_ms: float):
-        self._mem_asr_call_count += 1
-        snap = self._mem_snapshot()
-        delta = snap["rss"] - self._mem_last_mb
-        total_delta = snap["rss"] - self._mem_baseline_mb
-        self._mem_last_mb = snap["rss"]
-        log.info(
-            f"MEM[asr#{self._mem_asr_call_count}:{kind}] RSS={snap['rss']:.1f}MB "
-            f"(Δ{delta:+.2f} since last, {total_delta:+.1f} since start) "
-            f"worker_rss={snap['worker_rss']:.0f}MB "
-            f"GPU(main alloc/reserved)={snap['gpu_alloc']:.0f}/{snap['gpu_reserved']:.0f}MB "
-            f"audio={audio_seconds:.1f}s asr={asr_ms:.0f}ms "
-            f"outputs={self._pipeline.asr_count} msgs={snap['msgs']} vad_buf={snap['vad_buf']}"
-        )
-        self._check_memory_threshold(snap["total_rss"])
+        self._mem_monitor.log_after_asr(kind, audio_seconds, asr_ms)
 
     def _release_memory_caches(self):
-        gc.collect()
-        try:
-            if torch is not None and torch.cuda.is_available():
-                torch.cuda.empty_cache()
-            elif torch is not None and hasattr(torch, "mps") and torch.backends.mps.is_available():
-                torch.mps.empty_cache()
-        except Exception:
-            pass
-
-    def _check_memory_threshold(self, rss_mb: float):
-        if self._mem_warned or rss_mb < self._mem_threshold_mb:
-            return
-        self._mem_warned = True
-        self._last_memory_warning = rss_mb
-        log.warning(
-            f"Memory ceiling reached: combined RSS (main+worker)={rss_mb:.0f}MB "
-            f"(threshold {self._mem_threshold_mb}MB). "
-            f"Recommend restarting LiveTranslate to free C-side allocator caches."
-        )
-        if self._mem_warning_callback is not None:
-            try:
-                self._mem_warning_callback(rss_mb)
-            except Exception as e:
-                log.warning(f"Memory warning callback failed: {e}")
+        self._mem_monitor.release_caches()
 
     def set_memory_warning_callback(self, callback):
-        self._mem_warning_callback = callback
-
-    def _log_mem_periodic(self):
-        snap = self._mem_snapshot()
-        total_delta = snap["rss"] - self._mem_baseline_mb
-        log.info(
-            f"MEM[tick] RSS={snap['rss']:.1f}MB ({total_delta:+.1f} since start) "
-            f"worker_rss={snap['worker_rss']:.0f}MB "
-            f"GPU(main alloc/reserved)={snap['gpu_alloc']:.0f}/{snap['gpu_reserved']:.0f}MB "
-            f"msgs={snap['msgs']} asr_calls={self._mem_asr_call_count} "
-            f"asr_count={self._pipeline.asr_count} tl_count={self._pipeline.translate_count}"
-        )
-        self._check_memory_threshold(snap["total_rss"])
+        self._mem_monitor.set_warning_callback(callback)
 
     # --- Lifecycle hooks invoked by the Pipeline ---
 
     def _on_pipeline_started(self):
-        # Periodic memory snapshot every 30s
-        if self._mem_periodic_timer is None:
-            self._mem_periodic_timer = QTimer()
-            self._mem_periodic_timer.timeout.connect(self._log_mem_periodic)
-            self._mem_periodic_timer.start(30000)
-        snap = self._mem_snapshot()
-        log.info(
-            f"MEM[start] RSS={snap['rss']:.1f}MB "
-            f"GPU(alloc/reserved)={snap['gpu_alloc']:.0f}/{snap['gpu_reserved']:.0f}MB "
-            f"(baseline for delta tracking)"
-        )
+        self._mem_monitor.on_pipeline_started()
 
     def _on_pipeline_stopping(self):
-        if self._mem_periodic_timer is not None:
-            with contextlib.suppress(Exception):
-                self._mem_periodic_timer.stop()
-            self._mem_periodic_timer = None
-        snap = self._mem_snapshot()
-        total_delta = snap["rss"] - self._mem_baseline_mb
-        log.info(
-            f"MEM[stop] RSS={snap['rss']:.1f}MB ({total_delta:+.1f} since start) "
-            f"GPU(alloc/reserved)={snap['gpu_alloc']:.0f}/{snap['gpu_reserved']:.0f}MB "
-            f"asr_calls={self._mem_asr_call_count} outputs={self._pipeline.asr_count}"
-        )
+        self._mem_monitor.on_pipeline_stopping()
 
     def start(self):
         self._audio.start(
