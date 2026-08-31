@@ -13,6 +13,18 @@ class TestExtrasInstalled:
         assert availability.extras_installed(("no_such_module_xyz",)) is False
 
 
+class TestProbeMap:
+    def test_no_engine_nano_probe(self):
+        # M-MATRIX: engine-nano is a phantom (no engine-nano extra, no worker
+        # factory); the llama_cpp probe was fiction and must not exist.
+        assert "engine-nano" not in availability.EXTRAS_PROBE_MAP
+
+    def test_sensevoice_onnx_engine_type(self):
+        from livetranslate.asr.registry import ENGINE_REGISTRY
+
+        assert ENGINE_REGISTRY["sensevoice-onnx"].engine_type == "sensevoice-onnx"
+
+
 class TestEngineStatus:
     def test_unknown_engine_raises(self):
         with pytest.raises(KeyError):

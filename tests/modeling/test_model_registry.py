@@ -110,3 +110,13 @@ class TestRepoIds:
 
     def test_whisper_sizes_list(self):
         assert WHISPER_SIZES == ["tiny", "base", "small", "medium", "large-v3"]
+
+
+class TestSensevoiceOnnxModeling:
+    def test_display_name_and_size_registered(self):
+        from livetranslate.modeling.registry import ASR_DISPLAY_NAMES, MODEL_SIZE_BYTES
+
+        # M-MATRIX: sensevoice-onnx is the recommended base-only CPU engine;
+        # its display name/size feed the GUI and the cache gates.
+        assert ASR_DISPLAY_NAMES["sensevoice-onnx"] == "SenseVoice (ONNX)"
+        assert MODEL_SIZE_BYTES["sensevoice-onnx"] == 900_000_000
