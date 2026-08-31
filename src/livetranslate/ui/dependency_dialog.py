@@ -58,6 +58,8 @@ class EngineBootstrapDialog(QDialog):
         self._ok = False
         self._error = ""
         self._thread: threading.Thread | None = None
+        self._variant = ""
+        self._cancelled = False
 
         layout = QVBoxLayout(self)
         intro = QLabel(
@@ -111,6 +113,7 @@ class EngineBootstrapDialog(QDialog):
         self._bar.setRange(0, 0)
         self._bar.show()
         variant = self._variant_combo.currentData()
+        self._variant = variant
         self._variant_combo.setEnabled(False)
 
         def _run() -> None:
@@ -126,9 +129,13 @@ class EngineBootstrapDialog(QDialog):
                     progress_cb=self._progress_signal.emit,
                 )
                 self._ok = True
+                if self._cancelled:
+                    return
                 self._progress_signal.emit("__done__")
             except Exception as exc:  # UvRunnerError etc. -> visible retry
                 log.error("runtime install failed: %s", exc)
+                if self._cancelled:
+                    return
                 self._error = str(exc)[-400:]
                 self._progress_signal.emit("__failed__")
 
@@ -153,3 +160,15 @@ class EngineBootstrapDialog(QDialog):
         self._status.setText(message)
         if any(k in message.lower() for k in ("pip install", "installing", "wheels")):
             self._bar.setRange(0, 0)
+
+    def reject(self) -> None:
+        """'稍后再说': cancel a running install so state is not stuck installing."""
+        self._cancelled = True
+        if self._thread is not None and self._thread.is_alive() and self._variant:
+            try:
+                from livetranslate.core import engine_runtime as er
+
+                er.abort_install(self._variant)
+            except Exception:
+                log.exception("abort engine install on reject failed")
+        super().reject()
