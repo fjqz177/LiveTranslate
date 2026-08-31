@@ -20,7 +20,6 @@ ROOT = Path(SPECPATH).resolve().parent
 datas = [
     (str(ROOT / "config.yaml"), "."),
     (str(ROOT / "assets" / "icons"), "assets/icons"),
-    (str(ROOT / "packaging" / "update_public.key"), "packaging"),
     (str(ROOT / "i18n" / "zh.yaml"), "i18n"),
     (str(ROOT / "i18n" / "en.yaml"), "i18n"),
     (str(ROOT / "i18n" / "CHANGELOG_zh.md"), "i18n"),
