@@ -39,6 +39,7 @@ class FakeCtl:
 class FakeVAD:
     def __init__(self):
         self.chunks = []
+        self.reset_calls = 0
 
     def is_speaking(self):
         return False
@@ -66,7 +67,7 @@ class FakeVAD:
         return None
 
     def reset(self):
-        pass
+        self.reset_calls += 1
 
     def update_settings(self, settings):
         pass
@@ -531,3 +532,30 @@ class TestStopBoundedness:
         start = time.monotonic()
         p.stop()
         assert time.monotonic() - start < 10
+
+
+class TestResetInterim:
+    def test_resets_interim_state_and_vad(self):
+        """reset_interim() must clear the interim-ASR fields (the real state
+        lives in the Pipeline, not the app) and reset the VAD buffer."""
+        vad = FakeVAD()
+        p = _make(vad=vad)
+        p._interim_active = True
+        p._interim_pending = "pending utterance"
+        p._last_interim_samples = 42
+        p._last_interim_check_time = 99.0
+        p._interim_committed_tail = "committed tail"
+        p.reset_interim()
+        assert p._interim_active is False
+        assert p._interim_pending == ""
+        assert p._last_interim_samples == 0
+        assert p._last_interim_check_time == 0.0
+        assert p._interim_committed_tail == ""
+        assert vad.reset_calls == 1
+
+    def test_reset_interim_is_idempotent(self):
+        p = _make()
+        p.reset_interim()
+        p.reset_interim()
+        assert p._interim_active is False
+        assert p._interim_pending == ""

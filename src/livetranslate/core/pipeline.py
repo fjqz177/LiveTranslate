@@ -53,6 +53,7 @@ class _VAD(Protocol):
     def flush(self) -> FloatArray | None: ...
     def peek_buffer(self) -> tuple[FloatArray, float] | None: ...
     def trim_front(self, n_samples: int) -> None: ...
+    def reset(self) -> None: ...
 
 
 class _AudioCapture(Protocol):
@@ -260,6 +261,21 @@ class Pipeline:
 
     def set_interim_interval(self, seconds: float) -> None:
         self._interim_interval = seconds
+
+    def reset_interim(self) -> None:
+        """Reset the incremental-ASR interim state and the VAD buffer.
+
+        The real interim state lives here, not on the app layer. The app used
+        to assign dead ``self._interim_*`` attributes that no code ever reads;
+        engine switching must now reset this state in place."""
+        self._interim_active = False
+        self._interim_pending = ""
+        self._last_interim_samples = 0
+        self._last_interim_check_time = 0.0
+        self._interim_committed_tail = ""
+        if self._vad is not None:
+            self._vad.reset()
+        log.info("Interim ASR state reset")
 
     # --- Lifecycle ---
 
