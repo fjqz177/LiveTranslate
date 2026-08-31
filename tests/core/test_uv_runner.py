@@ -168,17 +168,17 @@ def test_install_forwards_cache_env_to_uv(monkeypatch):
 
 
 def test_pypi_mirrors_include_nju_and_ustc():
-    """国内补充源：南大/中科大 pypi 镜像在候选集内，供用户切镜像提速。"""
+    """Domestic PyPI mirrors (nju/ustc) join the candidate set for faster downloads."""
     assert uv_runner.PYPI_MIRRORS["nju"] == "https://mirrors.nju.edu.cn/pypi/simple"
     assert uv_runner.PYPI_MIRRORS["ustc"] == "https://mirrors.ustc.edu.cn/pypi/simple"
     assert uv_runner.PYPI_MIRRORS["official"] == "https://pypi.org/simple"
 
 
 def test_torch_mirror_rewrites_index():
-    """torch wheel 索引可从官方切到已验证的国内镜像（南大，PEP 503 + {cu} 分支）。"""
+    """torch index can switch from official to the verified NJU mirror (PEP 503 + {cu})."""
     assert uv_runner._torch_index("cu126", "nju") == "https://mirrors.nju.edu.cn/pytorch/whl/cu126"
     assert uv_runner._torch_index("cpu", "nju") == "https://mirrors.nju.edu.cn/pytorch/whl/cpu"
-    # 默认仍为官方（向后兼容，现有调用/测试不破）
+    # Default stays official (backward compatible with existing callers/tests)
     assert uv_runner._torch_index("cu126") == "https://download.pytorch.org/whl/cu126"
 
 
@@ -188,7 +188,7 @@ def test_unknown_torch_mirror_rejected():
 
 
 def test_install_forwards_torch_mirror(fake_uv: list[str]):
-    """install_variant 把 torch_mirror 透传到 --extra-index-url。"""
+    """install_variant forwards torch_mirror to --extra-index-url."""
     uv_runner.install_variant("cu126", app_version="0.2.0", torch_mirror="nju")
     joined = " ".join(fake_uv)
     assert "--extra-index-url https://mirrors.nju.edu.cn/pytorch/whl/cu126" in joined
