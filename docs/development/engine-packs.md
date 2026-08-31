@@ -26,7 +26,7 @@ GUI 进程不加载引擎（架构守卫）；只有 worker 子进程 import 引
 
 - Windows：CUDA → faster-whisper；CPU → sensevoice-onnx
 
-设置 → 识别 显示推荐标签、所需下载体积与缺失依赖；引擎切换失败自动回退上一引擎。
+设置 → 识别 显示推荐标签、所需下载体积与缺失依赖；引擎切换失败自动回退上一引擎。M-MATRIX（2026-08-31）：识别页引擎下拉直接取自 `GUI_ENGINE_ORDER`/`ENGINE_REGISTRY`（userData = registry id，label = registry display_name），`sensevoice-onnx` 已真实可选（不再是 FunASR 别名）；`app.py` 的 `_UI_ENGINE_ALIAS` 已删除，推荐经 `recommend_engine() → ENGINE_REGISTRY[id].engine_type` 解析。
 
 ## SelfServe 变化（P0-A5）
 

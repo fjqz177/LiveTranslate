@@ -160,6 +160,7 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 - **模型缓存 `models_dir()`**：数据根下 `models/`（开发默认 = 仓库根 `models/`，冻结版 = 安装目录 `data\models`，SelfServe P0-A4）；退回 platformdirs 时旧仓库根 `models/` 仍优先（避免重下多 GB）。`apply_cache_env()` 必须在 torch 前调用（设 MODELSCOPE_CACHE/HF_HOME/TORCH_HOME）。
 - 转录在数据根 `transcripts`、日志在数据根 `logs`（开发默认 = 仓库根；退回 platformdirs 时为 user_data_dir/user_log_dir）；冻结版分别在安装目录 `data\transcripts`、`data\logs`。
 - 常用设置键（settings.json 顶层，面板即这些键的编辑器）：`models`（翻译模型列表）+ `active_model`、`asr_engine`/`funasr_model`/`whisper_model_size`/`asr_device`/`hub`（ms/hf）/`download_proxy`、`asr_language`/`target_language`、`audio_device`/`mic_device`、`sensevoice_pad_seconds`/`whisper_pad_seconds`、`incremental_asr`/`interim_interval`、`timeout`、`auto_save_transcript`、`reduce_motion`、`style`、`ui_lang`、`hotkeys`、`overlay_x/y/w/h`、`start_hidden`、`subtitle_mode`、`remote_asr_url`。
+- **`asr_engine` 存的是 worker-frontier `engine_type`**（M-MATRIX）：其取值 = `ENGINE_REGISTRY[id].engine_type`（whisper / funasr / sensevoice-onnx / anime-whisper / remote-whisper），不是 registry id。识别页引擎下拉由 `GUI_ENGINE_ORDER`/`ENGINE_REGISTRY` 派生（userData = registry id），恢复时经 `engine_id_for_type()` 逆行；`recommend_engine(accel)` 返回 registry id，`app.py` 再解析 `.engine_type`（CPU→sensevoice-onnx，CUDA→whisper）。
 
 ## 10. 翻译模型配置与 Translator
 
