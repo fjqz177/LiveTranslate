@@ -33,7 +33,7 @@ LiveTranslate 是**实时音频翻译字幕工具**：采集系统音频回环 �
 | P2 | 三通道 web installer | 🔶（stub MVP 完成：BITS 双跳 + 修复检测；IDP 组件化边下边装与 CI 编译验证待做） |
 | P2 | 修复模式 | 🔶（stub/完整包重跑即修复已接线；应用内完整性验证为可选增强） |
 | P2 | 离线完整版组件（preload + Components） | 🚫 **已取消**（用户决定安装版单形态：引擎一律运行时 on-demand 联网下载进 `data\engines`，不预装；`build_preload.py` 已删） |
-| P2 | 更新器回归（C4） | ❌（需真机打包产物，G7 前完成） |
+| P2 | 更新器回归（C4） | 🔶 已简化（改为「检查更新→GitHub 下载覆盖安装」；真机覆盖安装待 G7 验证） |
 
 - **剩余工作全部是"环境外"的真人/真机/发布项**，按依赖顺序：
   1. G6 用户试跑（`docs/checklists/g6-user-test.md`，2–3 名真实用户，Phase 6 验收门）
@@ -152,7 +152,7 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 - **`ui/`**：`app_shell.py`（托盘菜单/热键/跨窗口装配）、`app_services/`（M-COMPOSE 纯服务层：`app_services/worker_config.py` `WorkerSwitchPlan`+`build_worker_config`、`app_services/settings_applier.py` `apply_settings`；只有 app.py import，服务永不 import livetranslate.app）、`memory_monitor.py`（`MemoryMonitor`：RSS/GPU 快照 + 阈值 warn-once + 周期 QTimer，torch 可选 try/except；collaborator 快照读（worker pid/VAD buffer/overlay msgs/计数器/GPU）经 app.py 注入的闭包懒读，AsrController 先于 pipeline 建）、`overlay.py`（**re-export shim**，向后兼容旧公开面：`SubtitleOverlay`/`ChatMessage`/`MonitorBar`/`DragHandle`/`ErrorBanner` + `DEFAULT_STYLE`/`META_COLOR_*`/`hex_to_rgba`/`migrate_style`；新代码应直接 import 叶子模块，私有 CSS 常量各留叶子模块不起 shim 里）、`overlay_message.py`（`ChatMessage` 单条消息气泡 + `_escape`）、`overlay_monitor.py`（`MonitorBar` 音频/VAD/系统监听条 + `_BAR_CSS_TPL`）、`overlay_controls.py`（`DragHandle` 顶栏 + `_DragArea` + `_BTN_CSS`/`_COMBO_CSS`/`_CHECK_CSS`）、`overlay_banner.py`（`ErrorBanner` 错误横幅）、`overlay_window.py`（`SubtitleOverlay` 悬浮主窗：全部信号/_on_* slots/click-through/消息增删导出/空态引导）、`subtitle_config.py`（`_resolve_image_path`/`_merge_settings`/`DEFAULT_SUBTITLE_WIN_SETTINGS`，只 import pathlib）、`subtitle_text_widget.py`（`_SubtitleTextWidget` 字幕文本渲染/动画/rewrap）、`subtitle_window.py`（**re-export shim**，经 import 绑定 `SubtitleWindow`/`_SubtitleTextWidget`/`DEFAULT_SUBTITLE_WIN_SETTINGS`/`_merge_settings`/`_resolve_image_path` 向后兼容，`SubtitleWindow` 本体留此；新代码应直接 import 叶子模块）+ `subtitle_settings.py`（OBS 字幕设置页）、`panel/panel.py` + `panel/_chrome.py`（Chrome QSS+palette pair）+ `panel/_tab_base.py`（`TabBase` + `page_header`/`ScrollPage`）+ `panel/tabs/`（7 页：常规/翻译/识别/字幕/数据与存储/诊断/关于 + 独立基准工具窗；about 页渲染 i18n CHANGELOG 为 HTML；`panel/tabs/vad_tab.py` 为 M-SPLIT 组合根 `VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin)`——引擎安装编排在 `panel/tabs/vad_engine.py`（`_EngineRuntimeMixin`）/ whisper 模型下载在 `panel/tabs/vad_whisper.py`（`_WhisperDownloadMixin`），信号 `engine_install_finished`/`runtime_progress` 留 `VadTab`）、`wizard.py`（首启 `FirstRunWizard`：语言→翻译模型两页 + 进阶 hub/proxy 折叠，`save_first_run` 单一写入）、`diagnostics.py`、`dialogs.py`（`ModelDownloadDialog`/`_ModelLoadDialog` 等）、`dependency_dialog.py`（`EngineBootstrapDialog` 引擎完整性门）、`log_window.py`、`icons.py`、`hotkeys.py`（Qt 信号适配）、`single_instance.py`（QLocalServer 唤醒）、`settings_bridge.py`（`SettingsStore`，Qt 信号包装纯持久层）、`platform_notes.py`。
 - **`livetranslate_server/`**：`__main__.py`（FastAPI 服务，faster-whisper over HTTP）。
 
-顶层资源：`config.yaml`（出厂默认）、`i18n/{zh,en}.yaml`（全部 UI 文案）+ `i18n/CHANGELOG_{zh,en}.md`（关于页变更日志）、`assets/icons/`（程序图标多尺寸 + 托盘三态）、`packaging/`（livetranslate/server 两个 .spec、installer.iss、update_public.key、latest.json 样例）、`scripts/`（sign_release.py、build_latest_json.py、export_sensevoice_onnx.py、generate_icons.py、test_audio.py、package_windows.ps1）。
+顶层资源：`config.yaml`（出厂默认）、`i18n/{zh,en}.yaml`（全部 UI 文案）+ `i18n/CHANGELOG_{zh,en}.md`（关于页变更日志）、`assets/icons/`（程序图标多尺寸 + 托盘三态）、`packaging/`（livetranslate/server 两个 .spec、installer.iss）、`scripts/`（export_sensevoice_onnx.py、generate_icons.py、test_audio.py、package_windows.ps1）。
 
 ## 9. 配置与数据
 
@@ -188,11 +188,13 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 
 ## 12. 更新体系（§4.9）
 
-- **latest.json**（version/channel/notes/assets{win32: url+sha256+size}/min_version），整份 JSON 的 **Ed25519 分离签名**（latest.json.sig）。（darwin/linux 资产已删。）
-- `core/updater.py` 流程：拉清单+签名 → 验签 → 结构校验（https/格式/min_version）→ semver 比对（stable 不推 beta；min_version 高于当前则要求手动安装）→ 流式下载 → sha256 → 应用。
-- 平台桥（Windows-only）：安装版 = Inno `/VERYSILENT` 静默重装（下载 setup.exe → 验 sha256 → Popen `/VERYSILENT` → 退出）。便携版/sidecar 换血已删（统一安装版单形态）。
-- 密钥：公钥 `packaging/update_public.key`（随包/随仓库）；私钥 `packaging/.update_private.key`（本地，gitignored）或 CI Secret `UPDATE_ED25519_PRIVATE_KEY`（PEM）。工具：`uv run scripts/sign_release.py generate|sign|verify`。
-- 通道：stable + beta（`.../beta/latest.json`）。
+已简化：自研 Ed25519 更新器（latest.json + 分离签名 + 静默重装）**已删除**（2026-08-31 用户决策：增加复杂度，不做后台自动更新）。
+
+- 「检查更新」= `core/updater.py` 的 `check_latest_release()`：读 GitHub releases API（`api.github.com/repos/fjqz177/LiveTranslate/releases/latest`）→ 取 `tag_name` → strip 前导 v → `packaging.Version` 对比 `app_version()`。无清单、无签名、无密钥、无发布维护；版本真值即 GitHub release tag，不会与发布漂移。
+- UI（`ui/panel/tabs/about_tab.py`）：关于页单一「检查更新」按钮（无 stable/beta 通道下拉）。有新版 → 弹窗显示版本号 → 「前往下载」按钮打开 `github.com/.../releases/latest`，让用户下载并覆盖安装。覆盖安装天然保留全部用户数据（`app\data` 分离）。uptodate/none/error 给出对应提示。
+- 更新对用户是**手动覆盖安装**：新版 setup.exe 经 Inno `CloseApplications=yes` 终止运行中进程后覆盖 `{app}\app`，`{app}\data`（settings/models/engines/transcripts/logs）从不被安装器碰触。
+- CI `release.yml`：删去了 `update-manifest` job（不再装配/签名 latest.json）；build job 末尾用 `softprops/action-gh-release` 发 setup.exe + sha256 到 GitHub Release——这就是 App「检查更新」所依赖的下载源。
+- 已知约束：引擎依赖版本漂移**不做自动检测**（`engine_runtime` 只判 complete 不比版本）；记录在 roadmap，现阶段依赖稳定、不升级。
 
 ## 13. 平台差异与降级（detect → degrade → guide，禁止静默失败；Windows-only）
 
@@ -216,9 +218,9 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 - 打包：PyInstaller 6.x **onedir**（multiprocessing worker 决定）；两个 spec：`packaging/livetranslate.spec`（主应用，**只含 base 依赖**——引擎依赖运行时由内嵌 uv 管理，ADR-007/SelfServe）、`server.spec`（远程 ASR 服务；sidecar.spec 已删）。**Windows 一键打包**：`pwsh -File scripts/package_windows.ps1`（sync → 变体 requirements 生成（`build_runtime_variants.py`，随 spec datas 打进包，运行时引擎安装读它）→ 主应用 spec → 捆绑 `tools\uv.exe`（优先复制本机 uv，回退 pinned 下载）+ `tools\python`（uv 声明的 CPython 3.12，运行期零 Python 发现）→ Inno `installer.iss`（iscc 自动定位/安装，winget 优先）→ 冻结 `--smoke` → 产物 sha256；`-SetupOnly` 快路径只出安装器）。**引擎一律运行时 on-demand（安装版单一形态）**：装完打开由 `core/uv_runner.install_variant` 按硬件/联网下载进 `data\engines`，无 preload 离线引擎组件（`build_preload.py` 已删）。安装布局：`{app}\app`（onedir 主程序）+ `{app}\data`（全部数据，SelfServe P0-A4）+ `{app}\tools\{uv.exe, python\}`。体积基线（2026-08-18 实测，on-demand 无引擎态）：setup.exe 84MB。`installer.iss` 纪律：**UTF-8 带 BOM**（iscc 对无 BOM 文件按 ANSI 读，非 ASCII 字节会错位解析）、`[Code]` 段是 PascalScript（`;` 不是注释，用 `//`）；**无 `[Components]` 段**（引擎 on-demand，不再有离线引擎组件）。
 - `.github/workflows/`：
   - `ci.yml`：push/PR 触发。single **windows-latest** 腿：lockfile 检查 + ruff + `uv sync`（CPU torch 变体）+ pytest。`smoke-cpu` 是 workflow_dispatch 手动的全环境安装冒烟。
-  - `release.yml`：tag `v*` 或手动触发。single **windows-latest** 腿 → base 依赖 sync → **变体 requirements 生成（共享步骤）** → 调 `package_windows.ps1`（onedir + Inno）→ 冻结 `--smoke` → SHA256SUMS → `build_latest_json.py` 装配 → Ed25519 签名 + 验签 → GitHub Release。
+  - `release.yml`：tag `v*` 或手动触发。single **windows-latest** 腿 → base 依赖 sync → **变体 requirements 生成（共享步骤）** → 调 `package_windows.ps1`（onedir + Inno）→ 冻结 `--smoke` → SHA256SUMS → `softprops/action-gh-release` 发布 setup.exe + sha256 到 GitHub Release（App 的「检查更新」读取它）。
   - `release-please.yml`：release-please 驱动版本 PR/CHANGELOG。
-- Secrets（发布前需管理员配齐，见 `docs/release.md`）：`WINDOWS_CERT_PFX`(+密码)、`UPDATE_ED25519_PRIVATE_KEY`。（Apple 签名/notary 相关 Secrets 已随 macOS 发布删除。）无 Secrets 时产物为未签名（CI 冒烟照跑）。
+- Secrets（发布前需管理员配齐，见 `docs/release.md`）：`WINDOWS_CERT_PFX`(+密码)。（`UPDATE_ED25519_PRIVATE_KEY` 已随 Ed25519 更新器移除；Apple 签名/notary 相关已随 macOS 发布删除。）无 Secrets 时产物为未签名（CI 冒烟照跑）。
 - 每次发布按 `docs/release.md` 检查单人工核验（含签名验证、坏包回滚演练、双语文案抽查）。
 
 ## 16. 文档体系
