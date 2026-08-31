@@ -1,214 +1,105 @@
-"""Update manifest core tests (plan §4.9): sign/verify, structure
-validation, version comparison, channel and platform selection.
+"""GitHub release check tests (plan §4.9 rewrite): version comparison and
+the HTTP result mapping. httpx is monkeypatched — no real network.
 """
 
 from __future__ import annotations
 
-import json
-
+import httpx
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from livetranslate.core.updater import (
-    ManifestError,
-    UpdateInfo,
-    check_for_update,
-    fetch_and_check,
-    platform_tag,
-    release_public_key,
-    verify_manifest,
-    verify_sha256,
+    _normalize_tag,
+    check_latest_release,
 )
 
 
-def _keypair() -> tuple[str, str]:
-    """(public_hex, private_pem) ephemeral pair."""
-    key = Ed25519PrivateKey.generate()
-    public_hex = (
-        key.public_key()
-        .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-        .hex()
-    )
-    pem = key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
-    ).decode()
-    return public_hex, pem
+class _FakeResponse:
+    def __init__(self, payload: object = None, status: int = 200):
+        self._payload = payload
+        self.status_code = status
+
+    def raise_for_status(self) -> None:
+        # Match httpx semantics: 4xx/5xx raises an httpx.HTTPError subclass.
+        if self.status_code >= 400:
+            raise httpx.HTTPError(f"HTTP {self.status_code}")
+
+    def json(self):
+        if self._payload is None:
+            raise ValueError("no json")
+        return self._payload
 
 
-def _manifest(**overrides) -> dict:
+def _release(**overrides) -> dict:
     base = {
-        "version": "1.2.0",
-        "channel": "stable",
-        "notes": "fixes",
-        "assets": {
-            "win32": {
-                "url": "https://example.com/LiveTranslate-1.2.0-setup.exe",
-                "sha256": "a" * 64,
-                "size": 100,
-            },
-            "linux-x86_64": {
-                "url": "https://example.com/LiveTranslate-1.2.0.AppImage",
-                "sha256": "b" * 64,
-                "size": 200,
-            },
-        },
-        "min_version": "0.9.0",
+        "tag_name": "v1.2.0",
+        "body": "fixes",
+        "html_url": "https://github.com/fjqz177/LiveTranslate/releases/tag/v1.2.0",
     }
     base.update(overrides)
     return base
 
 
-def _sign(data: bytes, pem: str) -> str:
-    key = serialization.load_pem_private_key(pem.encode(), password=None)
-    assert isinstance(key, Ed25519PrivateKey)
-    return key.sign(data).hex()
+def _fake_get(payload: object, status: int = 200):
+    return lambda url, timeout=None, follow_redirects=True: _FakeResponse(payload, status)
 
 
-class TestVerifyManifest:
-    def test_valid_roundtrip(self):
-        public_hex, pem = _keypair()
-        data = json.dumps(_manifest()).encode()
-        sig = _sign(data, pem)
-        manifest = verify_manifest(data, sig, public_hex)
-        assert manifest["version"] == "1.2.0"
+class TestNormalizeTag:
+    def test_strips_leading_v(self):
+        assert _normalize_tag("v1.2.3") == "1.2.3"
+        assert _normalize_tag("1.2.3") == "1.2.3"
+        assert _normalize_tag("V1.2.3-beta.1") == "1.2.3-beta.1"
 
-    def test_tampered_bytes_rejected(self):
-        public_hex, pem = _keypair()
-        data = json.dumps(_manifest()).encode()
-        sig = _sign(data, pem)
-        with pytest.raises(ManifestError):
-            verify_manifest(data + b"x", sig, public_hex)
-
-    def test_wrong_key_rejected(self):
-        _, pem = _keypair()
-        other_public, _ = _keypair()
-        data = json.dumps(_manifest()).encode()
-        with pytest.raises(ManifestError):
-            verify_manifest(data, _sign(data, pem), other_public)
-
-    @pytest.mark.parametrize(
-        "overrides",
-        [
-            {"version": None},  # missing
-            {"channel": "nightly"},
-            {"assets": {}},
-            {"assets": {"win32": {"url": "https://x", "sha256": "zz"}}},
-            {"assets": {"win32": {"url": "http://x", "sha256": "a" * 64}}},
-            {"assets": {"win32": {"url": "https://x"}}},
-            {"version": "not-a-version"},
-            {"min_version": "bogus"},
-        ],
-    )
-    def test_malformed_manifest_rejected(self, overrides):
-        public_hex, pem = _keypair()
-        manifest = _manifest()
-        for key, value in overrides.items():
-            if value is None:
-                manifest.pop(key, None)
-            else:
-                manifest[key] = value
-        data = json.dumps(manifest).encode()
-        with pytest.raises(ManifestError):
-            verify_manifest(data, _sign(data, pem), public_hex)
-
-    def test_non_json_rejected(self):
-        public_hex, pem = _keypair()
-        data = b"{not json"
-        with pytest.raises(ManifestError):
-            verify_manifest(data, _sign(data, pem), public_hex)
+    @pytest.mark.parametrize("tag", ["", "not-a-version"])
+    def test_non_tag_is_none(self, tag):
+        assert _normalize_tag(tag) is None
 
 
-class TestCheckForUpdate:
-    def test_newer_version_selected(self):
-        info = check_for_update(_manifest(), "1.0.0", tag="win32")
-        assert isinstance(info, UpdateInfo)
-        assert info.version == "1.2.0"
-        assert info.url.endswith("setup.exe")
-
-    def test_current_or_newer_is_noop(self):
-        assert check_for_update(_manifest(), "1.2.0", tag="win32") is None
-        assert check_for_update(_manifest(), "1.3.0", tag="win32") is None
-
-    def test_missing_platform_asset_is_noop(self):
-        assert check_for_update(_manifest(), "1.0.0", tag="darwin-arm64") is None
-
-    def test_stable_channel_skips_beta(self):
-        manifest = _manifest(channel="beta")
-        assert check_for_update(manifest, "1.0.0", "stable", tag="win32") is None
-        assert check_for_update(manifest, "1.0.0", "beta", tag="win32") is not None
-
-    def test_min_version_gate(self):
-        assert check_for_update(_manifest(min_version="1.5.0"), "1.4.0", tag="win32") is None
-        assert check_for_update(_manifest(min_version="1.5.0"), "1.6.0", tag="win32") is None
-
-
-class TestVerifySha256:
-    def test_roundtrip(self, tmp_path):
-        target = tmp_path / "blob.bin"
-        target.write_bytes(b"hello update")
-        import hashlib
-
-        expected = hashlib.sha256(b"hello update").hexdigest()
-        assert verify_sha256(target, expected) is True
-        assert verify_sha256(target, "0" * 64) is False
-
-
-class _FakeResponse:
-    def __init__(self, content: bytes, status: int = 200):
-        self.content = content
-        self.status_code = status
-        self.text = content.decode()
-
-    def raise_for_status(self) -> None:
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
-
-class TestFetchAndCheck:
-    def test_full_cycle_new(self, monkeypatch):
-        public_hex, pem = _keypair()
-        data = json.dumps(_manifest()).encode()
-        sig = _sign(data, pem)
-
-        def fake_get(url, **_kwargs):
-            if url.endswith(".sig"):
-                return _FakeResponse(sig.encode())
-            return _FakeResponse(data)
-
-        monkeypatch.setattr("livetranslate.core.updater.httpx.get", fake_get)
-        result = fetch_and_check("https://example.com/latest.json", public_hex, "1.0.0")
+class TestCheckLatestRelease:
+    def test_newer_version(self, monkeypatch):
+        monkeypatch.setattr("livetranslate.core.updater.httpx.get", _fake_get(_release()))
+        result = check_latest_release("1.0.0")
         assert result.kind == "new"
-        assert result.info is not None and result.info.version == "1.2.0"
+        assert result.new_version == "1.2.0"
+        assert result.url == "https://github.com/fjqz177/LiveTranslate/releases/latest"
+        assert result.notes == "fixes"
 
-    def test_missing_manifest(self, monkeypatch):
-        public_hex, _ = _keypair()
+    def test_up_to_date(self, monkeypatch):
         monkeypatch.setattr(
-            "livetranslate.core.updater.httpx.get",
-            lambda url, timeout=None, follow_redirects=False: _FakeResponse(b"", 404),
+            "livetranslate.core.updater.httpx.get", _fake_get(_release(tag_name="v1.0.0"))
         )
-        result = fetch_and_check("https://example.com/latest.json", public_hex, "1.0.0")
-        assert result.kind == "none"
+        assert check_latest_release("1.0.0").kind == "uptodate"
 
-    def test_bad_signature_reported(self, monkeypatch):
-        public_hex, _ = _keypair()
-        data = json.dumps(_manifest()).encode()
+    def test_current_is_noop(self, monkeypatch):
         monkeypatch.setattr(
-            "livetranslate.core.updater.httpx.get",
-            lambda url, timeout=None, follow_redirects=False: _FakeResponse(data),
+            "livetranslate.core.updater.httpx.get", _fake_get(_release(tag_name="v1.2.0"))
         )
-        result = fetch_and_check("https://example.com/latest.json", public_hex, "1.0.0")
+        assert check_latest_release("1.3.0").kind == "uptodate"
+
+    def test_no_release_404(self, monkeypatch):
+        monkeypatch.setattr("livetranslate.core.updater.httpx.get", _fake_get(None, status=404))
+        assert check_latest_release("1.0.0").kind == "none"
+
+    def test_http_error(self, monkeypatch):
+        monkeypatch.setattr("livetranslate.core.updater.httpx.get", _fake_get(None, status=500))
+        result = check_latest_release("1.0.0")
         assert result.kind == "error"
-        assert "signature" in result.detail
+        assert "HTTP" in result.detail
 
+    def test_bad_json(self, monkeypatch):
+        monkeypatch.setattr("livetranslate.core.updater.httpx.get", _fake_get(None))
+        result = check_latest_release("1.0.0")
+        assert result.kind == "error"
+        assert "bad JSON" in result.detail
 
-class TestReleaseKey:
-    def test_bundled_public_key_exists(self):
-        key = release_public_key()
-        assert key is not None
-        assert len(key) == 64  # 32-byte Ed25519 public key as hex
+    def test_unversioned_tag(self, monkeypatch):
+        monkeypatch.setattr(
+            "livetranslate.core.updater.httpx.get", _fake_get(_release(tag_name="nonsense"))
+        )
+        assert check_latest_release("1.0.0").kind == "error"
 
-    def test_platform_tag_shape(self):
-        assert platform_tag() == "win32"
+    def test_httpx_raises(self, monkeypatch):
+        def _boom(*_a, **_k):
+            raise httpx.ConnectError("boom")
+
+        monkeypatch.setattr("livetranslate.core.updater.httpx.get", _boom)
+        assert check_latest_release("1.0.0").kind == "error"

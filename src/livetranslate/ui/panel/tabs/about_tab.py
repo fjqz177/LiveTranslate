@@ -1,4 +1,4 @@
-"""About tab (关于): version, update channel, project links, license
+"""About tab (关于): version, update check, project links, license
 and the changelog (plan §3.2 item 7).
 """
 
@@ -9,8 +9,6 @@ import threading
 from PyQt6.QtCore import Qt, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QDesktopServices, QFont
 from PyQt6.QtWidgets import (
-    QApplication,
-    QComboBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -29,17 +27,9 @@ PROJECT_URL = "https://github.com/fjqz177/LiveTranslate"
 ISSUES_URL = f"{PROJECT_URL}/issues"
 
 
-def _frozen_install_update_available() -> bool:
-    """The Inno silent-reinstall update needs a packaged (frozen) build."""
-    import sys
-
-    return getattr(sys, "frozen", False)
-
-
 class AboutTab(TabBase):
-    # kind, payload (UpdateInfo for "new", detail str otherwise)
+    # kind, payload (new_version for "new", detail str otherwise)
     update_result = pyqtSignal(str, object)
-    apply_failed = pyqtSignal(str)
 
     def __init__(self, panel):
         super().__init__(panel)
@@ -52,24 +42,14 @@ class AboutTab(TabBase):
         desc.setWordWrap(True)
         layout.addWidget(desc)
 
-        # -- Updates --
+        # -- Update --
         update_group = QGroupBox(t("group_update"))
         update_layout = QHBoxLayout(update_group)
-        update_layout.addWidget(QLabel(t("label_update_channel")))
-        self._update_channel = QComboBox()
-        self._update_channel.addItem(t("update_channel_stable"), "stable")
-        self._update_channel.addItem(t("update_channel_beta"), "beta")
-        stored = self.settings.get("update_channel", "stable")
-        idx = self._update_channel.findData(stored)
-        self._update_channel.setCurrentIndex(max(idx, 0))
-        self._update_channel.currentIndexChanged.connect(self.auto_save)
-        update_layout.addWidget(self._update_channel)
-        update_layout.addStretch(1)
         self._check_btn = QPushButton(t("btn_check_update"))
         self._check_btn.clicked.connect(self._check_update)
         self.update_result.connect(self._on_update_result)
-        self.apply_failed.connect(self._on_apply_failed)
         update_layout.addWidget(self._check_btn)
+        update_layout.addStretch(1)
         layout.addWidget(update_group)
 
         # -- Links --
@@ -106,36 +86,25 @@ class AboutTab(TabBase):
         layout.addWidget(cl_group, 1)
 
     def collect(self):
-        self.settings["update_channel"] = self._update_channel.currentData()
+        # The update group no longer persists any settings (channel is gone).
+        return
 
     def _check_update(self):
-        """§4.9: fetch latest.json + detached Ed25519 signature, verify,
-        compare — all off the UI thread."""
-        from livetranslate.core.updater import (
-            UPDATE_MANIFEST_URL,
-            fetch_and_check,
-            release_public_key,
-        )
+        """Ask GitHub for the latest release and compare — off the UI thread.
 
-        public_key = release_public_key()
-        if public_key is None:
-            QMessageBox.information(
-                self,
-                t("btn_check_update"),
-                t("update_check_failed").format(detail="public key not bundled"),
-            )
-            return
-        channel = self.settings.get("update_channel", "stable")
+        The self-hosted Ed25519 update bridge is gone: we read the version
+        truth directly from GitHub's releases API and hand the user a link.
+        """
+        from livetranslate.core.updater import check_latest_release
+
         self._check_btn.setEnabled(False)
         self._check_btn.setText(t("checking_update"))
 
-        def _run() -> None:
-            from livetranslate.core.updater import platform_tag
+        current = app_version()
 
-            result = fetch_and_check(
-                UPDATE_MANIFEST_URL, public_key, app_version(), channel, tag=platform_tag()
-            )
-            payload: object = result.info if result.kind == "new" and result.info else result.detail
+        def _run() -> None:
+            result = check_latest_release(current)
+            payload: object = result.new_version if result.kind == "new" else result.detail
             self.update_result.emit(result.kind, payload)
 
         threading.Thread(target=_run, daemon=True).start()
@@ -145,38 +114,17 @@ class AboutTab(TabBase):
         self._check_btn.setEnabled(True)
         self._check_btn.setText(t("btn_check_update"))
         if kind == "new":
-            from livetranslate.core.updater import UpdateInfo
+            from livetranslate.core.updater import RELEASE_PAGE_URL
 
-            info = payload if isinstance(payload, UpdateInfo) else None
-            if info is None:
-                return
-            channel_label = (
-                t("update_channel_beta") if info.channel == "beta" else t("update_channel_stable")
-            )
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Icon.Information)
             box.setWindowTitle(t("update_available_title"))
-            box.setText(
-                t("update_available_msg").format(
-                    version=info.version,
-                    channel=channel_label,
-                    notes=info.notes or "—",
-                    url=info.url,
-                )
-            )
-            install_btn = None
-            if _frozen_install_update_available():
-                install_btn = box.addButton(
-                    t("update_download_install"), QMessageBox.ButtonRole.AcceptRole
-                )
-            open_btn = box.addButton(t("update_open_download"), QMessageBox.ButtonRole.ActionRole)
+            box.setText(t("update_available_msg").format(version=str(payload)))
+            open_btn = box.addButton(t("update_open_download"), QMessageBox.ButtonRole.AcceptRole)
             box.addButton(QMessageBox.StandardButton.Close)
             box.exec()
-            clicked = box.clickedButton()
-            if install_btn is not None and clicked is install_btn:
-                self._download_and_install(info)
-            elif clicked is open_btn:
-                QDesktopServices.openUrl(QUrl(info.url))
+            if box.clickedButton() is open_btn:
+                QDesktopServices.openUrl(QUrl(RELEASE_PAGE_URL))
         elif kind == "uptodate":
             QMessageBox.information(
                 self,
@@ -195,55 +143,3 @@ class AboutTab(TabBase):
                 t("btn_check_update"),
                 t("update_check_failed").format(detail=str(payload)),
             )
-
-    def _download_and_install(self, info) -> None:
-        """Inno silent-reinstall update: stream the setup.exe -> verify sha256
-        -> launch /VERYSILENT -> quit (Inno replaces the app and restarts)."""
-        import os
-        import subprocess
-        import sys
-        from pathlib import Path
-
-        import httpx
-
-        from livetranslate.core.updater import verify_sha256
-
-        root = Path(sys.executable).resolve().parent.parent
-        self._check_btn.setEnabled(False)
-        self._check_btn.setText(t("update_downloading"))
-
-        def _run() -> None:
-            try:
-                exe = root / f".update-{info.version}.exe"
-                with httpx.stream("GET", info.url, follow_redirects=True, timeout=600.0) as resp:
-                    resp.raise_for_status()
-                    with exe.open("wb") as f:
-                        for chunk in resp.iter_bytes(1024 * 1024):
-                            f.write(chunk)
-                if not verify_sha256(exe, info.sha256):
-                    raise RuntimeError("downloaded installer sha256 mismatch")
-                # Inno /VERYSILENT reinstall: Inno closes the running app
-                # first (CloseApplications=yes), replaces {app}, restarts.
-                creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) if os.name == "nt" else 0
-                subprocess.Popen(
-                    [str(exe), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
-                    cwd=str(root),
-                    creationflags=creationflags,
-                    close_fds=True,
-                )
-            except Exception as e:
-                self.apply_failed.emit(str(e))
-                return
-            QApplication.quit()
-
-        threading.Thread(target=_run, daemon=True).start()
-
-    @pyqtSlot(str)
-    def _on_apply_failed(self, detail: str) -> None:
-        self._check_btn.setEnabled(True)
-        self._check_btn.setText(t("btn_check_update"))
-        QMessageBox.warning(
-            self,
-            t("btn_check_update"),
-            t("update_download_failed").format(detail=detail),
-        )

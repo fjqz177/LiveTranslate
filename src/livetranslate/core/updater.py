@@ -1,199 +1,89 @@
-"""Update manifest handling (plan §4.9) — the Windows core.
+"""GitHub release check (plan §4.9 rewrite).
 
-The update bridge is the Inno silent reinstall; this logic fetches
-latest.json -> verifies its Ed25519 signature -> compares versions ->
-picks the win32 asset. Pure core: no Qt, no side effects beyond an
-injected HTTP fetch.
+The self-hosted Ed25519 update bridge is gone. A "check for updates" now
+asks GitHub's releases API for the latest release, compares it to the
+running version, and points the user at the download page. Pure core: no
+Qt, no side effects beyond an injected HTTP fetch.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from typing import Any
 
 import httpx
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from packaging.version import InvalidVersion, Version
 
-# Release manifest location (stable channel; beta lives at
-# .../beta/latest.json). The public key ships in the bundle; the private
-# half lives in CI secrets (scripts/sign_release.py).
-UPDATE_MANIFEST_URL = (
-    "https://github.com/fjqz177/LiveTranslate/releases/latest/download/latest.json"
-)
+# The checkpoint for "latest release". We deliberately do NOT maintain a
+# manifest anymore — the version truth lives in the GitHub release tag, so
+# asking GitHub directly can never drift from what was actually published.
+RELEASES_API_URL = "https://api.github.com/repos/fjqz177/LiveTranslate/releases/latest"
+RELEASE_PAGE_URL = "https://github.com/fjqz177/LiveTranslate/releases/latest"
 
-_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-
-
-def release_public_key() -> str | None:
-    """The release signing public key bundled with the app (hex).
-
-    Dev runs read packaging/update_public.key from the repository; frozen
-    builds get it collected into the bundle by the PyInstaller spec.
-    """
-    from livetranslate.core.paths import PROJECT_ROOT
-
-    path = PROJECT_ROOT / "packaging" / "update_public.key"
-    if path.exists():
-        return path.read_text(encoding="ascii").strip()
-    return None
-
-
-class ManifestError(ValueError):
-    """The manifest or its signature is invalid (never trust it)."""
-
-
-@dataclass(frozen=True)
-class UpdateInfo:
-    """A validated, newer-than-current update for this platform."""
-
-    version: str
-    channel: str
-    url: str
-    sha256: str
-    size: int
-    notes: str
-    min_version: str | None = None
+# A tag like "v1.2.3" -> "1.2.3"; tolerate a missing leading v.
+_VERSION_RE = re.compile(r"^[vV]?(\d+(?:\.\d+)*.*)$")
 
 
 @dataclass(frozen=True)
 class UpdateCheckResult:
-    """Outcome of a full fetch+verify+compare cycle."""
+    """Outcome of a GitHub release check."""
 
     kind: str  # "new" | "uptodate" | "none" | "error"
-    info: UpdateInfo | None = None
+    new_version: str | None = None
+    notes: str | None = None
+    url: str | None = None
     detail: str = ""
 
 
-def platform_tag() -> str:
-    """The manifest asset key for this machine (§4.9 assets table)."""
-    return "win32"
+def _normalize_tag(tag: str) -> str | None:
+    """Strip the leading 'v' so Version() can compare against app_version."""
+    m = _VERSION_RE.match(tag.strip())
+    return m.group(1) if m else None
 
 
-def verify_manifest(data: bytes, signature_hex: str, public_key_hex: str) -> dict[str, Any]:
-    """Verify the Ed25519 signature over the exact manifest bytes, then
-    validate the JSON shape. Raises ManifestError on any mismatch."""
-    try:
-        key = Ed25519PublicKey.from_public_bytes(bytes.fromhex(public_key_hex))
-        key.verify(bytes.fromhex(signature_hex), data)
-    except (InvalidSignature, ValueError) as e:
-        raise ManifestError(f"signature verification failed: {e}") from e
-    try:
-        manifest = json.loads(data)
-    except json.JSONDecodeError as e:
-        raise ManifestError(f"manifest is not valid JSON: {e}") from e
-    if not isinstance(manifest, dict):
-        raise ManifestError("manifest must be a JSON object")
-    _validate_manifest(manifest)
-    return manifest
-
-
-def _validate_manifest(manifest: dict[str, Any]) -> None:
-    """Structural validation — reject anything malformed before use."""
-    for field in ("version", "channel", "assets"):
-        if field not in manifest:
-            raise ManifestError(f"manifest missing field: {field}")
-    if manifest["channel"] not in ("stable", "beta"):
-        raise ManifestError(f"unknown channel: {manifest['channel']!r}")
-    try:
-        Version(str(manifest["version"]))
-    except InvalidVersion as e:
-        raise ManifestError(f"invalid version: {manifest['version']!r}") from e
-    assets = manifest["assets"]
-    if not isinstance(assets, dict) or not assets:
-        raise ManifestError("assets must be a non-empty object")
-    for tag, asset in assets.items():
-        if not isinstance(asset, dict):
-            raise ManifestError(f"asset {tag!r} must be an object")
-        for field in ("url", "sha256"):
-            if field not in asset:
-                raise ManifestError(f"asset {tag!r} missing field: {field}")
-        if not _SHA256_RE.match(str(asset["sha256"])):
-            raise ManifestError(f"asset {tag!r} has a malformed sha256")
-        if not str(asset["url"]).startswith("https://"):
-            raise ManifestError(f"asset {tag!r} url must be https")
-    if manifest.get("min_version") is not None:
-        try:
-            Version(str(manifest["min_version"]))
-        except InvalidVersion as e:
-            raise ManifestError(f"invalid min_version: {manifest['min_version']!r}") from e
-
-
-def check_for_update(
-    manifest: dict[str, Any],
-    current_version: str,
-    channel: str = "stable",
-    tag: str | None = None,
-) -> UpdateInfo | None:
-    """Compare the (already verified) manifest against this install."""
-    tag = tag or platform_tag()
-    asset = manifest.get("assets", {}).get(tag)
-    if asset is None:
-        return None  # no artifact published for this platform
-    try:
-        current = Version(current_version)
-        latest = Version(str(manifest["version"]))
-    except InvalidVersion:
+def _parse_release(payload: dict[str, Any]) -> str | None:
+    """Version from a GitHub release payload's tag_name, or None if unusable."""
+    tag = payload.get("tag_name")
+    if not isinstance(tag, str) or not tag.strip():
         return None
-    if manifest["channel"] == "beta" and channel == "stable":
-        return None  # stable users never see beta builds
-    if latest <= current:
-        return None
-    min_version = manifest.get("min_version")
-    if min_version is not None and Version(str(min_version)) > current:
-        return None  # too old for in-place update; needs a manual install
-    return UpdateInfo(
-        version=str(manifest["version"]),
-        channel=str(manifest["channel"]),
-        url=str(asset["url"]),
-        sha256=str(asset["sha256"]),
-        size=int(asset.get("size", 0)),
-        notes=str(manifest.get("notes", "")),
-        min_version=str(min_version) if min_version is not None else None,
-    )
+    return _normalize_tag(tag)
 
 
-def verify_sha256(path: Path, expected: str) -> bool:
-    """Streaming sha256 check for downloaded artifacts (§4.9 flow)."""
-    digest = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest() == expected
-
-
-def fetch_and_check(
-    url: str,
-    public_key_hex: str,
+def check_latest_release(
     current_version: str,
-    channel: str = "stable",
     timeout: float = 10.0,
-    tag: str | None = None,
 ) -> UpdateCheckResult:
-    """Full cycle over HTTP: manifest + detached signature, verify, compare."""
+    """Ask GitHub for the latest release and compare against this install.
+
+    latest -> "new" (with release-page url + notes), same-or-newer ->
+    "uptodate", no release published -> "none", any failure -> "error"
+    (with detail). Never raises: every outcome is represented in the result.
+    """
     try:
-        sig_url = f"{url}.sig"
-        manifest_resp = httpx.get(url, timeout=timeout, follow_redirects=True)
-        if manifest_resp.status_code == 404:
-            return UpdateCheckResult(kind="none", detail="manifest not published")
-        manifest_resp.raise_for_status()
-        sig_resp = httpx.get(sig_url, timeout=timeout, follow_redirects=True)
-        if sig_resp.status_code == 404:
-            return UpdateCheckResult(kind="error", detail="signature not published")
-        sig_resp.raise_for_status()
-        manifest = verify_manifest(manifest_resp.content, sig_resp.text.strip(), public_key_hex)
-        info = check_for_update(manifest, current_version, channel, tag=tag)
-        if info is None:
+        resp = httpx.get(RELEASES_API_URL, timeout=timeout, follow_redirects=True)
+        if resp.status_code == 404:
+            return UpdateCheckResult(kind="none")  # no release published yet
+        resp.raise_for_status()
+        try:
+            payload = resp.json()
+        except ValueError as e:
+            return UpdateCheckResult(kind="error", detail=f"bad JSON from GitHub: {e}")
+        latest = _parse_release(payload)
+        if latest is None:
+            return UpdateCheckResult(kind="error", detail="release has no valid version tag")
+        try:
+            current = Version(current_version)
+            upstream = Version(latest)
+        except InvalidVersion:
+            return UpdateCheckResult(kind="error", detail="unversioned tag")
+        if upstream <= current:
             return UpdateCheckResult(kind="uptodate")
-        return UpdateCheckResult(kind="new", info=info)
-    except ManifestError as e:
-        return UpdateCheckResult(kind="error", detail=str(e))
+        return UpdateCheckResult(
+            kind="new",
+            new_version=latest,
+            notes=payload.get("body") if isinstance(payload.get("body"), str) else None,
+            url=RELEASE_PAGE_URL,
+        )
     except httpx.HTTPError as e:
         return UpdateCheckResult(kind="error", detail=str(e))

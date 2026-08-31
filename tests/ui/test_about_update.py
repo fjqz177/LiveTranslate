@@ -1,11 +1,11 @@
-"""About-tab update check flow tests (plan §4.9 wiring)."""
+"""About-tab update check flow tests (plan §4.9 rewrite wiring)."""
 
 import time
 
 import pytest
 from PyQt6.QtWidgets import QMessageBox
 
-from livetranslate.core.updater import UpdateCheckResult, UpdateInfo
+from livetranslate.core.updater import UpdateCheckResult
 from livetranslate.ui.panel.panel import ControlPanel
 
 CONFIG = {
@@ -34,23 +34,17 @@ def panel(qapp, tmp_path, monkeypatch):
     p.close()
 
 
-def _update_info() -> UpdateInfo:
-    return UpdateInfo(
-        version="9.9.9",
-        channel="stable",
-        url="https://example.com/setup.exe",
-        sha256="a" * 64,
-        size=1,
-        notes="faster subtitles",
-    )
-
-
 def test_check_update_reports_new_version(panel, qapp, monkeypatch):
     from livetranslate.core.i18n import t
 
+    result = UpdateCheckResult(
+        kind="new",
+        new_version="9.9.9",
+        url="https://github.com/fjqz177/LiveTranslate/releases/latest",
+    )
     monkeypatch.setattr(
-        "livetranslate.core.updater.fetch_and_check",
-        lambda *a, **k: UpdateCheckResult(kind="new", info=_update_info()),
+        "livetranslate.core.updater.check_latest_release",
+        lambda current, timeout=10.0: result,
     )
     boxes = []
     monkeypatch.setattr(QMessageBox, "exec", lambda self: boxes.append(self) or 0)
@@ -68,8 +62,8 @@ def test_check_update_reports_new_version(panel, qapp, monkeypatch):
 
 def test_check_update_reports_failure(panel, qapp, monkeypatch):
     monkeypatch.setattr(
-        "livetranslate.core.updater.fetch_and_check",
-        lambda *a, **k: UpdateCheckResult(kind="error", detail="boom"),
+        "livetranslate.core.updater.check_latest_release",
+        lambda current, timeout=10.0: UpdateCheckResult(kind="error", detail="boom"),
     )
     warned = []
     monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: warned.append(a)))
@@ -80,10 +74,3 @@ def test_check_update_reports_failure(panel, qapp, monkeypatch):
         time.sleep(0.01)
     assert warned, "failure dialog never appeared"
     assert "boom" in str(warned[0])
-
-
-def test_install_update_requires_frozen_bundle():
-    """The silent-reinstall update button only appears in a frozen build."""
-    from livetranslate.ui.panel.tabs.about_tab import _frozen_install_update_available
-
-    assert _frozen_install_update_available() is False  # dev runs are unpackaged
