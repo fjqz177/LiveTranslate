@@ -51,6 +51,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REQ_DIR = ROOT / "runtime" / "requirements"
 
+# Keep in lockstep with livetranslate.core.uv_runner.VARIANTS (M-VENV enforces
+# the agreement via tests/test_runtime_requirements.py::test_variant_name_sets_are_consistent).
+# A variant only exists here if torch publishes that wheel; no higher-CUDA wheel
+# is available, so only cpu + the default CUDA slot are exported.
 VARIANTS = [
     # (name, pytorch index override; None = pyproject default, cu126)
     ("cpu", "https://download.pytorch.org/whl/cpu"),

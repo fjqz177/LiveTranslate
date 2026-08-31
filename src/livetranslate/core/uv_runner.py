@@ -7,7 +7,7 @@ bundled into the frozen app) are pinned + hashed exports, so installing is
 machines, exactly the "networked but never re-resolved" contract.
 
 Mirror selection rewrites the PyPI index URL; the pytorch wheel index
-follows the variant (cpu / cu126 / cu128). All state changes go through
+follows the variant (cpu / cu126). All state changes go through
 engine_runtime's staging protocol (begin/complete/abort).
 """
 
@@ -39,6 +39,10 @@ PYPI_MIRRORS = {
 # verified 2026-08-17 with a dry-run install. Mirror selection therefore
 # applies to PyPI only.
 PYTORCH_INDEX = "https://download.pytorch.org/whl/{cu}"
+# Keep in lockstep with scripts/build_runtime_variants.VARIANTS (M-VENV enforces
+# the agreement via tests/test_runtime_requirements.py::test_variant_name_sets_are_consistent).
+# A variant only exists here if torch publishes that wheel (this project ships
+# only cpu + the default CUDA slot); no higher-CUDA wheel is available.
 VARIANTS = ("cpu", "cu126")
 DEFAULT_MIRROR = "official"
 
@@ -270,7 +274,7 @@ def install_variant(
         # The pinned requirements carry per-package --index-url annotations
         # (uv export output). Without this, uv's default first-index-wins
         # strategy dead-ends on packages that exist on the pytorch index at
-        # a different version (measured: certifi==2026.7.22, cu128).
+        # a different version (measured: certifi==2026.7.22, cu126).
         "--index-strategy",
         "unsafe-best-match",
     ]

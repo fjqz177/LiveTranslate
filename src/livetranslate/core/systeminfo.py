@@ -52,10 +52,10 @@ def nvidia_smi_available() -> bool:
 
 
 # Engine-variant driver floors (SelfServe P1-B4). PyTorch wheels bundle the
-# CUDA runtime, so only the NVIDIA driver version matters. Initial values
-# follow the PyTorch compatibility table (cu126 ~ R560, cu128 ~ R570);
-# recalibrate on real hardware during P1 acceptance and keep the source in
-# the comment.
+# CUDA runtime, so only the NVIDIA driver version matters. The only CUDA
+# variant shipped is cu126; the floor follows the PyTorch compatibility table
+# (cu126 ~ R560). Recalibrate on real hardware during P1 acceptance and keep
+# the source in the comment.
 _DRIVER_FLOORS: tuple[tuple[str, tuple[int, ...]], ...] = (("cu126", (560,)),)
 
 

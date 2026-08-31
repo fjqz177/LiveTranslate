@@ -88,7 +88,7 @@ def test_activate_and_switch():
     er.activate("cu126")
     assert er.active_variant() == "cu126"
     with pytest.raises(er.EngineRuntimeError, match="not installed"):
-        er.activate("cu128")
+        er.activate("cu999")
 
 
 def test_remove_variant_deactivates():
