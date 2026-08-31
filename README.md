@@ -27,7 +27,7 @@ LiveTranslate 采集系统声音（扬声器回环）→ 语音识别（VAD + AS
 
 - **Windows**：Release 页提供完整安装器 `LiveTranslate-<版本>-setup.exe`。安装后全部数据保存在安装目录 `data\` 下，不写其他位置。首次打开按硬件/网络**联网下载引擎运行时**（cpu/cu126 变体，on-demand）进 `data\engines`，无预装离线引擎。
 
-关于页「检查更新」：清单 latest.json 经 Ed25519 验签后比对版本，安装版下载 setup.exe → 验 sha256 → Inno 静默重装。更新分 stable / beta 两通道（beta 走 `.../beta/latest.json`），默认跟随 stable 通道。
+关于页唯一「检查更新」按钮：读取 GitHub Releases API（`api.github.com/repos/fjqz177/LiveTranslate/releases/latest`）与当前版本按 semver 对比；发现新版时弹窗并可「前往下载」到 `github.com/fjqz177/LiveTranslate/releases/latest`，由用户手动下载并覆盖安装（覆盖安装不丢用户数据——程序与数据分置 `app\` 与 `data\`）。当前发布产物**未签名**（尚无证书签名、winget 提交待做），Windows SmartScreen 可能提示「未知发布者」，属预期。
 
 ### 开发版（二次开发）
 
@@ -46,6 +46,7 @@ uv run livetranslate              # 启动
 uv run livetranslate --smoke      # 冒烟自检（offscreen，10 秒自动退出）
 uv run livetranslate-pr           # 权威质量门（= lock --check + ruff check + format + mypy + pytest；--smoke / --git-audit 为扩展）
 uv run livetranslate-package -SetupOnly   # 打包 Windows 安装包（dist\LiveTranslate-0.1.0-setup.exe）
+uv run livetranslate-package -QuickOnedir # 本地快速出 onedir（跳过变体 requirements / Inno / 冒烟，仅测试用）
 ```
 
 > 源码版默认把运行时数据（settings.json / models / transcripts / logs）写在**仓库根**（设 `LIVETRANSLATE_PLATFORM_DIRS=1` 才退回平台目录）；安装版全部在安装目录 `data\` 下。

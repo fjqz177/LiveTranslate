@@ -27,7 +27,7 @@ Every degraded capability has a detect → degrade → guide path (Settings → 
 
 - **Windows**: setup.exe `LiveTranslate-<version>-setup.exe` from the Release page. All data lives under `<install>\data\`. On first open the engine runtime (cpu/cu126 variant) is downloaded on-demand into `data\engines` based on your hardware and network — no pre-bundled offline engine.
 
-The About page "Check for updates" verifies latest.json with Ed25519 before comparing versions; the installed build downloads setup.exe → verifies its sha256 → silently reinstalls via Inno. Updates ship on stable/beta channels (`beta` reads `.../beta/latest.json`); the app follows the stable channel by default.
+The About page has a single "Check for updates" button: it reads the GitHub Releases API (`api.github.com/repos/fjqz177/LiveTranslate/releases/latest`) and compares it against the current version by semver. When a newer version exists a dialog appears with a "Go to download" link to `github.com/fjqz177/LiveTranslate/releases/latest`, so you download and overwrite-install manually (overwriting does not lose your data — the program and data live separately in `app\` and `data\`). Current release artifacts are **unsigned** (no code-signing certificate yet; winget submission pending), so Windows SmartScreen may show an "unknown publisher" warning — expected.
 
 ### Development build
 
@@ -40,6 +40,7 @@ uv run livetranslate
 uv run livetranslate --smoke        # smoke self-check (offscreen, auto-quit after 10s)
 uv run livetranslate-pr             # authoritative quality gate (lock --check + ruff + mypy + pytest; --smoke / --git-audit extend it)
 uv run livetranslate-package -SetupOnly   # build the Windows installer (dist\LiveTranslate-0.1.0-setup.exe)
+uv run livetranslate-package -QuickOnedir # local quick onedir (skips variants/Inno/smoke; testing only)
 
 # CPU-only torch variant
 uv sync --extra engine-funasr --extra engine-whisper \

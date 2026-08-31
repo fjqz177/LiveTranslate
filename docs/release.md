@@ -9,8 +9,9 @@
 
 | Secret | 用途 |
 |---|---|
-| WINDOWS_CERT_PFX / WINDOWS_CERT_PASSWORD | **可选未来** Windows 代码签名（SmartScreen 信誉）；未配置时产物为未签名 |
-| UPDATE_ED25519_PRIVATE_KEY | latest.json 签名（PEM） |
+| WINDOWS_CERT_PFX / WINDOWS_CERT_PASSWORD | **可选** Windows 代码签名（SmartScreen 信誉）；未配置时产物为未签名（默认） |
+
+> Ed25519 更新清单签名（`UPDATE_ED25519_PRIVATE_KEY`）已随自研 Ed25519 更新器移除，不再需要。
 
 > 目标平台仅 Windows 10/11。Apple 签名/公证相关 Secrets（codesign / notarytool）已随 macOS 发布删除。
 
@@ -29,16 +30,17 @@
 ## 步骤
 
 1. 质量门全绿 + 计划执行记录同步
-2. 打 tag 或手动触发 release.yml → Windows 产物 + 冻结冒烟 + latest.json 装配签名 → Release 发布
+2. 打 tag 或手动触发 release.yml → Windows 产物 + 冻结冒烟 → `softprops/action-gh-release` 发布 `LiveTranslate-*-setup.exe` + 对应 `.sha256` 到 GitHub Release（App「检查更新」读 GitHub releases API，指向该 Release 下载页）
 3. 按下方检查单人工核验并记录到 Release Notes
 
 ## 发布检查单（每次发布人工过一遍）
 
 - [ ] Windows L4 冒烟记录（--smoke exit 0 + Smoke OK）
 - [ ] 签名验证：**默认 UNSIGNED** — 未签名走「更多信息 → 仍然运行」；仅配置证书并签名后才 `signtool verify /pa`
-- [ ] latest.json 验签（sign_release.py verify）
-- [ ] beta 升级路径实测（稳定通道不推 beta）
-- [ ] 安装版坏包 sha256 拦截 / 静默重装实测
+- [ ] GitHub Release 资产核查：`LiveTranslate-*-setup.exe` 与对应 `.sha256` 均已发布（`softprops/action-gh-release`）
+- [ ] setup.exe 的 `.sha256` 与实际文件一致（未签名态下这是唯一完整性校验）
+- [ ] 「检查更新」升级路径实测（读 GitHub releases API，semver 比对；稳定用户不被预发布/老版本误报）
+- [ ] 坏包回滚演练：发布坏包后删除 Release 资产或作废 tag，App 更新检查不再提示该版本（待真机验收）
 - [ ] 引擎运行时安装与模型下载冒烟（网络可达性）
 - [ ] 双语文案抽查（zh/en 奇偶测试绿）
 
