@@ -32,6 +32,8 @@ PYPI_MIRRORS = {
     "official": "https://pypi.org/simple",
     "tsinghua": "https://pypi.tuna.tsinghua.edu.cn/simple",
     "aliyun": "https://mirrors.aliyun.com/pypi/simple",
+    "nju": "https://mirrors.nju.edu.cn/pypi/simple",
+    "ustc": "https://mirrors.ustc.edu.cn/pypi/simple",
 }
 # The pytorch wheel index stays OFFICIAL for every variant (P2-C3 measured:
 # 188 ms from this network). Chinese pytorch-wheels mirrors (aliyun/SJTU) are
@@ -39,6 +41,14 @@ PYPI_MIRRORS = {
 # verified 2026-08-17 with a dry-run install. Mirror selection therefore
 # applies to PyPI only.
 PYTORCH_INDEX = "https://download.pytorch.org/whl/{cu}"
+# torch wheel index candidates (same shape as the official index: PEP 503 with a
+# {cu} branch). nju verified 2026-08-31: cu126/ and cpu/ exist and carry
+# torch-2.11.0+cu126/cpu-cp312-win_amd64.whl. The old note that "CN pytorch
+# mirrors are flat dirs" applies only to non-PEP503 ones (aliyun/SJTU).
+TORCH_INDEX_MIRRORS: dict[str, str] = {
+    "official": PYTORCH_INDEX,
+    "nju": "https://mirrors.nju.edu.cn/pytorch/whl/{cu}",
+}
 # Keep in lockstep with scripts/build_runtime_variants.VARIANTS (M-VENV enforces
 # the agreement via tests/test_runtime_requirements.py::test_variant_name_sets_are_consistent).
 # A variant only exists here if torch publishes that wheel (this project ships
@@ -104,8 +114,11 @@ def _resolve_mirror(mirror: str) -> str:
     return PYPI_MIRRORS[mirror]
 
 
-def _torch_index(variant: str) -> str:
-    return PYTORCH_INDEX.format(cu=variant)
+def _torch_index(variant: str, torch_mirror: str = "official") -> str:
+    template = TORCH_INDEX_MIRRORS.get(torch_mirror)
+    if template is None:
+        raise UvRunnerError(f"unknown torch mirror: {torch_mirror!r}")
+    return template.format(cu=variant)
 
 
 def _managed_python(major_minor: str) -> Path | None:
@@ -202,6 +215,7 @@ def install_variant(
     *,
     app_version: str,
     pypi_mirror: str = "auto",
+    torch_mirror: str = "official",
     python_version: str = "3.12",
     progress_cb: ProgressCb | None = None,
 ) -> Path:
@@ -218,7 +232,7 @@ def install_variant(
         )
     req = requirements_file(variant)
     pypi_url = _resolve_mirror(pypi_mirror)
-    torch_url = _torch_index(variant)
+    torch_url = _torch_index(variant, torch_mirror)
     uv_env = _uv_cache_env()  # frozen: keep uv's cache inside the install tree
 
     staging = er.begin_install(variant, app_version)
