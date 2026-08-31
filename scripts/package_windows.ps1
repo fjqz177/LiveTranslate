@@ -22,7 +22,8 @@
 param(
     [string]$Version = "",
     [switch]$SkipSmoke,
-    [switch]$SetupOnly
+    [switch]$SetupOnly,
+    [switch]$QuickOnedir
 )
 
 $ErrorActionPreference = "Stop"
@@ -62,6 +63,22 @@ trap {
         uv sync --extra engine-funasr --extra engine-whisper | Out-Null
     }
     break
+}
+
+# --- 0. local quick onedir (fast test path) ---------------------------------
+# A frozen onedir only for local smoke-testing: no variant requirements, no
+# Inno setup, no tool-bundling, no sha256. It does NOT re-sync the dev venv,
+# so the developer's engine extras are never pruned. Requires an existing dev
+# environment (uv sync --group dev) with pyinstaller available.
+if ($QuickOnedir) {
+    # The spec bundles runtime/requirements as datas; ensure the anchor dir
+    # exists so a clean checkout (never full-packaged) still builds.
+    $null = New-Item -ItemType Directory -Force "$Root\runtime\requirements"
+    Write-Host "[quick] building onedir only (skips variant requirements / Inno / smoke)" -ForegroundColor Cyan
+    & uv run pyinstaller packaging/livetranslate.spec --noconfirm
+    if ($LASTEXITCODE -ne 0) { throw "quick onedir bundled spec failed" }
+    Write-Host "== quick onedir ready: dist\LiveTranslate\ ==" -ForegroundColor Green
+    return
 }
 
 # --- 1. dev tools -----------------------------------------------------------
