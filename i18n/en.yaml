@@ -528,6 +528,7 @@ engine_status_not_implemented: "On the roadmap but not wired into the ASR worker
 engine_status_needs_extras: "This engine needs extra components (model ~{size} GB). Install to enable it."
 engine_status_needs_model: "Engine ready; the model downloads automatically on switch."
 engine_status_unsupported: "Not supported on this platform."
+engine_sensevoice_onnx_missing: "The SenseVoice ONNX engine is missing its model file. Run scripts/export_sensevoice_onnx.py to export the ONNX model, or place a community sensevoice-small.onnx into the sensevoice/ folder of the models directory."
 btn_install_engine: "Install missing deps"
 engine_installing: "Installing…"
 engine_install_failed: "Dependency install failed; see the log."

@@ -7,8 +7,6 @@ into ``VadTab``. The ``engine_install_finished`` / ``runtime_progress`` signals
 stay on the concrete ``VadTab`` (the mixins are plain objects).
 """
 
-from typing import ClassVar
-
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
@@ -26,11 +24,13 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from livetranslate.asr.registry import ENGINE_REGISTRY, GUI_ENGINE_ORDER, engine_id_for_type
 from livetranslate.core.i18n import LANGUAGES, t
 from livetranslate.modeling.manager import (
     DEFAULT_FUNASR_MODEL,
     funasr_model_options,
     funasr_supports_padding,
+    normalize_asr_engine_selection,
     normalize_funasr_model_key,
 )
 from livetranslate.ui.panel._tab_base import TabBase
@@ -41,14 +41,6 @@ from livetranslate.ui.panel.tabs.vad_whisper import _WhisperDownloadMixin
 class VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin):
     engine_install_finished = pyqtSignal()
     runtime_progress = pyqtSignal(str)
-
-    # combo index -> ENGINE_REGISTRY id (kept in sync with the addItems list)
-    _ENGINE_IDS: ClassVar[list[str]] = [
-        "faster-whisper",
-        "sensevoice-funasr",
-        "anime-whisper",
-        "remote",
-    ]
 
     def __init__(self, panel):
         super().__init__(panel)
@@ -64,22 +56,20 @@ class VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin):
         self._asr_engine.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
-        self._asr_engine.addItems(
-            [
-                f"[{t('asr_accurate')}] Whisper (faster-whisper)",
-                f"[{t('asr_fast')}] FunASR",
-                "Anime-Whisper (ja, anime/galgame)",
-                "Remote Whisper (remote GPU server)",
-            ]
-        )
-        engine_map_idx = {
-            "whisper": 0,
-            "funasr": 1,
-            "anime-whisper": 2,
-            "remote-whisper": 3,
-        }
-        engine_idx = engine_map_idx.get(s.get("asr_engine"), 0)
-        self._asr_engine.setCurrentIndex(engine_idx)
+        # M-MATRIX: build the dropdown from the single-source registry
+        # (GUI_ENGINE_ORDER / ENGINE_REGISTRY) — userData is the registry id,
+        # label is the registry display_name. No index<->engine map lives here
+        # (selection, persist and restore all key on the id, not the index).
+        for engine_id in GUI_ENGINE_ORDER:
+            spec = ENGINE_REGISTRY[engine_id]
+            self._asr_engine.addItem(spec.display_name, spec.id)
+        # Restore the persisted worker-frontier engine_type back to its registry
+        # id. engine_id_for_type returns None for unknown/legacy/mismatched
+        # values; degrade to the first item instead of crashing (Task 6 gate).
+        engine_type, _ = normalize_asr_engine_selection(s.get("asr_engine"))
+        engine_id = engine_id_for_type(engine_type)
+        engine_idx = self._asr_engine.findData(engine_id) if engine_id is not None else -1
+        self._asr_engine.setCurrentIndex(engine_idx if engine_idx >= 0 else 0)
         asr_layout.addWidget(QLabel(t("label_engine")), 0, 0)
         asr_layout.addWidget(self._asr_engine, 0, 1)
         self._asr_engine.currentIndexChanged.connect(self.auto_save)
@@ -279,9 +269,8 @@ class VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin):
         self._whisper_dl_btn.clicked.connect(self._download_whisper)
         whisper_layout.addWidget(self._whisper_dl_btn)
         layout.addWidget(self._whisper_group)
-        self._whisper_group.setVisible(engine_idx == 0)
         self._asr_engine.currentIndexChanged.connect(self._on_engine_changed_whisper_vis)
-        self._on_engine_changed_whisper_vis(engine_idx)
+        self._on_engine_changed_whisper_vis(self._asr_engine.currentIndex())
         self._update_whisper_size_label()
 
         # Remote ASR server URL + optional token — only visible when the
@@ -304,7 +293,6 @@ class VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin):
         token_row.addWidget(self._remote_token_edit, 1)
         remote_layout.addLayout(token_row)
         layout.addWidget(self._remote_group)
-        self._remote_group.setVisible(engine_idx == 3)
 
         mode_group = QGroupBox(t("group_vad_mode"))
         mode_layout = QVBoxLayout(mode_group)
@@ -422,18 +410,21 @@ class VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin):
         layout.addStretch()
 
     def _selected_engine_id(self) -> str:
-        return self._ENGINE_IDS[self._asr_engine.currentIndex()]
+        """The registry id of the currently selected engine (combo userData).
+
+        Guards a None userData (shouldn't happen — the combo always has an
+        item) by degrading to the first GUI_ENGINE_ORDER entry.
+        """
+        value = self._asr_engine.currentData()
+        return str(value) if value is not None else GUI_ENGINE_ORDER[0]
 
     def collect(self):
         """Write this tab's widget state into the shared settings dict."""
         self.settings["asr_language"] = self.get_asr_lang_code()
-        engine_map = {
-            0: "whisper",
-            1: "funasr",
-            2: "anime-whisper",
-            3: "remote-whisper",
-        }
-        self.settings["asr_engine"] = engine_map.get(self._asr_engine.currentIndex(), "whisper")
+        # M-MATRIX: persist the worker-frontier engine_type for the selected
+        # registry id (ENGINE_REGISTRY[id].engine_type) — the same vocabulary
+        # the app layer stores and the registry reverse-looks-up on restore.
+        self.settings["asr_engine"] = ENGINE_REGISTRY[self._selected_engine_id()].engine_type
         self.settings["funasr_model"] = self._selected_funasr_model()
         url = self._remote_url_edit.text().strip()
         if url:
@@ -476,22 +467,31 @@ class VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin):
     def _on_asr_lang_combo_changed(self, _index):
         self.panel.asr_language_changed.emit(self._asr_lang.currentData() or "auto")
 
-    def _on_engine_changed_whisper_vis(self, index):
-        self._whisper_group.setVisible(index == 0)
-        is_funasr = index == 1
+    def _on_engine_changed_whisper_vis(self, _index=0):
+        # M-MATRIX: keyed on the worker-frontier engine_type (from the selected
+        # registry id), never on the combo index — the dropdown now derives from
+        # GUI_ENGINE_ORDER and indices are no longer an engine vocabulary.
+        engine_type = ENGINE_REGISTRY[self._selected_engine_id()].engine_type
+        self._whisper_group.setVisible(engine_type == "whisper")
+        is_funasr = engine_type == "funasr"
         if hasattr(self, "_funasr_model_combo"):
             self._funasr_model_label.setVisible(is_funasr)
             self._funasr_model_combo.setVisible(is_funasr)
         if hasattr(self, "_whisper_pad_seconds"):
-            is_whisper = index == 0
+            is_whisper = engine_type == "whisper"
             self._whisper_pad_label.setVisible(is_whisper)
             self._whisper_pad_seconds.setVisible(is_whisper)
         if hasattr(self, "_sensevoice_pad_seconds"):
-            show_funasr_pad = is_funasr and funasr_supports_padding(self._selected_funasr_model())
-            self._sensevoice_pad_label.setVisible(show_funasr_pad)
-            self._sensevoice_pad_seconds.setVisible(show_funasr_pad)
+            if engine_type == "funasr":
+                show_sensevoice_pad = funasr_supports_padding(self._selected_funasr_model())
+            elif engine_type == "sensevoice-onnx":
+                show_sensevoice_pad = True
+            else:
+                show_sensevoice_pad = False
+            self._sensevoice_pad_label.setVisible(show_sensevoice_pad)
+            self._sensevoice_pad_seconds.setVisible(show_sensevoice_pad)
         if hasattr(self, "_remote_group"):
-            self._remote_group.setVisible(index == 3)
+            self._remote_group.setVisible(engine_type == "remote-whisper")
 
     def _selected_funasr_model(self) -> str:
         value = self._funasr_model_combo.currentData()

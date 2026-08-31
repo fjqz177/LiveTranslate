@@ -31,6 +31,7 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QFont, QFontDatabase
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIcon
 
+from livetranslate.asr.availability import sensevoice_onnx_model_present
 from livetranslate.asr.controller import AsrController
 from livetranslate.audio.registry import create_audio_backend
 from livetranslate.audio.vad.processor import VADProcessor
@@ -294,7 +295,13 @@ class LiveTranslateApp:
             # Qt panel's settings dict directly.
             self._pipeline.set_asr_language(settings["asr_language"])
         if "sensevoice_pad_seconds" in settings:
-            self._asr_ctl.set_padding("funasr", settings["sensevoice_pad_seconds"])
+            # M-MATRIX: key the sensevoice pad on the *current* engine_type so
+            # it reaches the ONNX worker (engine_type "sensevoice-onnx") instead
+            # of clobbering/losing the legacy FunASR pad. whisper uses its own
+            # "whisper" key, so the two never collide.
+            engine_type = self._asr_ctl.type or self._config["asr"].get("asr_engine", "funasr")
+            if engine_type in ("funasr", "sensevoice-onnx"):
+                self._asr_ctl.set_padding(engine_type, settings["sensevoice_pad_seconds"])
         if "whisper_pad_seconds" in settings:
             self._asr_ctl.set_padding("whisper", settings["whisper_pad_seconds"])
         if any(
@@ -407,6 +414,18 @@ class LiveTranslateApp:
         engine_type, funasr_model = normalize_asr_engine_selection(
             engine_type, settings.get("funasr_model", ctl.funasr_model_key)
         )
+        # M-MATRIX: sensevoice-onnx has no model-download flow (the ONNX export
+        # and the community artifact both land in models/sensevoice/). If the
+        # artifact is absent, degrade with a visible message instead of letting
+        # the worker load raise a FileNotFoundError and forcing a rollback.
+        if engine_type == "sensevoice-onnx" and not sensevoice_onnx_model_present():
+            message = t("engine_sensevoice_onnx_missing")
+            log.warning(f"SenseVoice ONNX model missing: {message}")
+            self._recent_errors.append(message)
+            if self._overlay:
+                self._overlay.show_error(message)
+            ctl.refresh_ready()
+            return
         device = settings.get("asr_device", ctl.device)
         hub = "ms"
         download_proxy = "system"
@@ -485,7 +504,7 @@ class LiveTranslateApp:
                     "sensevoice_pad_seconds",
                     self._config["asr"].get("sensevoice_pad_seconds", 0.5),
                 )
-                if engine_type == "funasr"
+                if engine_type in ("funasr", "sensevoice-onnx")
                 else settings.get(
                     "whisper_pad_seconds",
                     self._config["asr"].get("whisper_pad_seconds", 0.5),
@@ -925,26 +944,22 @@ def main():
 
     # UI-3: first-run fallbacks derive from the platform + detected
     # accelerator instead of a hardcoded cuda default that fails on
-    # machines without an NVIDIA GPU. The recommendation (registry id) is
-    # mapped onto the settings-side engine names the recognition page
-    # combos expose; sensevoice-onnx is the CPU recommendation but the page
-    # offers FunASR as its fast CPU option.
-    from livetranslate.asr.registry import recommend_engine
+    # machines without an NVIDIA GPU. M-MATRIX: the recommendation is a
+    # registry id (recommend_engine); resolve it to the worker-frontier
+    # engine_type (ENGINE_REGISTRY[id].engine_type) before handing it to the
+    # panel — the pane stores/persists the worker-frontier type, and the
+    # dropdown restores it through engine_id_for_type(). No GUI-side alias map
+    # (sensevoice-onnx is now genuinely selectable, not collapsed onto FunASR).
+    from livetranslate.asr.registry import ENGINE_REGISTRY, recommend_engine
     from livetranslate.core.systeminfo import detect_accelerator
 
     accel = detect_accelerator()
-    rec_engine = recommend_engine(accel)
-    _UI_ENGINE_ALIAS = {
-        "faster-whisper": "whisper",
-        "sensevoice-funasr": "funasr",
-        "sensevoice-onnx": "funasr",
-        "anime-whisper": "anime-whisper",
-        "remote": "remote-whisper",
-    }
+    rec = recommend_engine(accel)  # registry id
+    recommended_engine = ENGINE_REGISTRY[rec].engine_type  # worker-frontier type
     panel = ControlPanel(
         config,
         saved_settings=saved,
-        recommended_engine=_UI_ENGINE_ALIAS.get(rec_engine, rec_engine),
+        recommended_engine=recommended_engine,
         recommended_device="cuda" if accel.kind == "cuda" else "cpu",
     )
 

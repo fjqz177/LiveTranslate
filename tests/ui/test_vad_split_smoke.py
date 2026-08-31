@@ -5,12 +5,14 @@ Guards the split contract (zero public-symbol change):
   mixin methods resolve on the concrete instance);
 - the moved engine-install / whisper-download methods still run without
   raising on a fully-built panel;
-- _ENGINE_IDS keeps its original 4-step surface.
+- the engine dropdown is built from the single-source registry table
+  (GUI_ENGINE_ORDER / ENGINE_REGISTRY) — 5 items, userData = registry id.
 """
 
 import pytest
 from PyQt6.QtWidgets import QMessageBox
 
+from livetranslate.asr.registry import ENGINE_REGISTRY, GUI_ENGINE_ORDER
 from livetranslate.ui.panel.panel import ControlPanel
 from livetranslate.ui.panel.tabs.vad_engine import _EngineRuntimeMixin
 from livetranslate.ui.panel.tabs.vad_tab import VadTab
@@ -58,13 +60,15 @@ def test_vadtab_mixins_and_mro(panel):
     assert hasattr(tab, "runtime_progress")
 
 
-def test_engine_ids_unchanged():
-    assert VadTab._ENGINE_IDS == [
-        "faster-whisper",
-        "sensevoice-funasr",
-        "anime-whisper",
-        "remote",
+def test_engine_order_matches_gui_registry(panel):
+    """M-MATRIX: the dropdown is built from the single-source GUI_ENGINE_ORDER
+    (5 items, userData = registry id) — the old 4-item _ENGINE_IDS is gone."""
+    ids = [
+        panel._vad_tab._asr_engine.itemData(i) for i in range(panel._vad_tab._asr_engine.count())
     ]
+    assert ids == list(GUI_ENGINE_ORDER)
+    for engine_id in ids:
+        assert engine_id in ENGINE_REGISTRY
 
 
 def test_refresh_engine_status_no_raise(panel, monkeypatch):

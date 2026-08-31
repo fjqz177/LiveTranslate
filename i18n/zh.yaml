@@ -527,6 +527,7 @@ engine_status_not_implemented: "该引擎已列入路线图但尚未接入（wor
 engine_status_needs_extras: "该引擎需要额外组件（模型约 {size} GB），点击安装后自动启用。"
 engine_status_needs_model: "引擎已就绪，切换后将自动下载模型。"
 engine_status_unsupported: "当前平台不支持该引擎。"
+engine_sensevoice_onnx_missing: "SenseVoice ONNX 引擎缺少模型文件。请先运行 scripts/export_sensevoice_onnx.py 导出 ONNX 模型，或将社区提供的 sensevoice-small.onnx 放入模型目录的 sensevoice/ 文件夹。"
 btn_install_engine: "安装缺失依赖"
 engine_installing: "安装中…"
 engine_install_failed: "依赖安装失败，请查看日志。"
