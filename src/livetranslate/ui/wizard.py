@@ -124,6 +124,11 @@ class FirstRunWizard(QDialog):
         intro = QLabel(t("wizard_api_intro"))
         intro.setWordWrap(True)
         layout.addWidget(intro)
+        # Manage expectations: tell the user the model download + engine install are next.
+        preview = QLabel(t("wizard_env_preview"))
+        preview.setWordWrap(True)
+        preview.setStyleSheet("color: #9AA3B2;")
+        layout.addWidget(preview)
 
         form = QFormLayout()
         self._provider = QComboBox()
@@ -176,6 +181,24 @@ class FirstRunWizard(QDialog):
         self._proxy_url.setEnabled(False)
         form.addRow(t("label_proxy"), self._proxy_mode)
         form.addRow(t("label_proxy_url"), self._proxy_url)
+
+        # Optional pypi / torch mirror sources for the env-fill download; defaults official/auto.
+        self._pypi_mirror_combo = QComboBox()
+        self._pypi_mirror_combo.addItem(t("runtime_mirror_auto"), "auto")
+        for _mirror, _label in (
+            ("official", t("runtime_mirror_official")),
+            ("tsinghua", t("runtime_mirror_tsinghua")),
+            ("aliyun", t("runtime_mirror_aliyun")),
+            ("nju", t("runtime_mirror_nju")),
+            ("ustc", t("runtime_mirror_ustc")),
+        ):
+            self._pypi_mirror_combo.addItem(_label, _mirror)
+        form.addRow(t("label_pypi_mirror"), self._pypi_mirror_combo)
+
+        self._torch_mirror_combo = QComboBox()
+        self._torch_mirror_combo.addItem(t("torch_mirror_official"), "official")
+        self._torch_mirror_combo.addItem(t("torch_mirror_nju"), "nju")
+        form.addRow(t("label_torch_mirror"), self._torch_mirror_combo)
         outer.addLayout(form)
 
         # Show the fields the instant the collapsed group is expanded.
@@ -287,6 +310,8 @@ class FirstRunWizard(QDialog):
             "skipped": self._skipped,
             "hub": "ms" if self._hub_combo.currentIndex() == 0 else "hf",
             "download_proxy": self._download_proxy(),
+            "pypi_mirror": self._pypi_mirror_combo.currentData(),
+            "torch_mirror": self._torch_mirror_combo.currentData(),
         }
 
     def _download_proxy(self) -> str:
@@ -308,6 +333,11 @@ class FirstRunWizard(QDialog):
         settings = {
             "hub": answers["hub"],
             "download_proxy": answers["download_proxy"],
+            "engine_runtime": {
+                "variant": "auto",
+                "mirror": answers["pypi_mirror"],
+                "torch_mirror": answers["torch_mirror"],
+            },
             "asr_engine": "funasr",
             "funasr_model": "sensevoice-small",
             "vad_mode": "silero",

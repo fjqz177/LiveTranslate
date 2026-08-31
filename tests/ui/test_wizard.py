@@ -55,3 +55,31 @@ def test_wizard_collects_translation(qapp, monkeypatch):
     dlg.save_first_run()
     assert saved["models"] == [data["translation"]]
     assert saved["active_model"] == 0
+
+
+def test_wizard_sets_engine_runtime_mirrors(qapp, monkeypatch):
+    """首启向导把联网补全的镜像源（pypi/torch）写入 engine_runtime 段。"""
+    assert qapp is not None
+    dlg = FirstRunWizard()
+    data = dlg.data()
+    # 高级折叠默认：pypi=auto、torch=official
+    assert data["pypi_mirror"] == "auto"
+    assert data["torch_mirror"] == "official"
+
+    saved = {}
+    monkeypatch.setattr("livetranslate.ui.wizard.save_user_settings", lambda s: saved.update(s))
+    dlg.save_first_run()
+    assert saved["engine_runtime"] == {
+        "variant": "auto",
+        "mirror": "auto",
+        "torch_mirror": "official",
+    }
+
+    # 切到南京镜像（pypi + torch）后写入生效
+    saved2 = {}
+    monkeypatch.setattr("livetranslate.ui.wizard.save_user_settings", lambda s: saved2.update(s))
+    dlg._pypi_mirror_combo.setCurrentIndex(dlg._pypi_mirror_combo.findData("nju"))
+    dlg._torch_mirror_combo.setCurrentIndex(dlg._torch_mirror_combo.findData("nju"))
+    dlg.save_first_run()
+    assert saved2["engine_runtime"]["mirror"] == "nju"
+    assert saved2["engine_runtime"]["torch_mirror"] == "nju"
