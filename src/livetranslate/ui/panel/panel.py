@@ -114,19 +114,23 @@ class ControlPanel(QWidget):
                 "asr_device": recommended_device or "cpu",
                 "sensevoice_pad_seconds": config["asr"].get("sensevoice_pad_seconds", 0.5),
                 "whisper_pad_seconds": config["asr"].get("whisper_pad_seconds", 0.5),
-                "models": [
-                    {
-                        "name": f"{tc['model']}",
-                        "api_base": tc["api_base"],
-                        "api_key": tc["api_key"],
-                        "model": tc["model"],
-                    }
-                ],
+                "models": (
+                    [
+                        {
+                            "name": f"{tc['model']}",
+                            "api_base": tc["api_base"],
+                            "api_key": tc["api_key"],
+                            "model": tc["model"],
+                        }
+                    ]
+                    if tc.get("api_key")
+                    else []
+                ),
                 "active_model": 0,
                 "hub": "ms",
             }
 
-        if "models" not in self._current_settings:
+        if "models" not in self._current_settings and config["translation"].get("api_key"):
             tc = config["translation"]
             self._current_settings["models"] = [
                 {
