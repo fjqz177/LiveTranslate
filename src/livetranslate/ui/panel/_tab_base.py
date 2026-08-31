@@ -33,7 +33,8 @@ class TabBase(QWidget):
 
     @property
     def settings(self) -> dict:
-        """Direct reference to the runtime settings dict (mutated in place)."""
+        """Panel-local working copy (draft); committed on save. The only
+        authorized in-place mutable copy — the store dict is never handed out."""
         return self.panel._current_settings
 
     @property
@@ -46,8 +47,8 @@ class TabBase(QWidget):
         self.panel._auto_save()
 
     def store_save(self):
-        """Persist immediately through the settings store."""
-        self.panel._store.save()
+        """Persist immediately by committing the draft through the store."""
+        self.panel.commit_now()
 
     def wrap_scroll(self, content: QWidget) -> None:
         """Give this tab a scrolling body (call once, after the content is

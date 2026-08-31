@@ -86,14 +86,15 @@ class ControlPanel(QWidget):
         self._theme_mode = DEFAULT_THEME
 
         # SettingsStore is the single source of truth; _current_settings is
-        # a direct reference to its dict (transitional in-place collection).
+        # a panel-local working copy (draft): tabs mutate it in place and it
+        # is committed atomically on save. The store dict is never handed out.
         self._store = SettingsStore(SETTINGS_FILE, parent=self)
         if saved_settings is not None:
             saved = self._store.seed(saved_settings)
         else:
             saved = self._store.load()
         if saved:
-            self._current_settings = self._store.data
+            self._current_settings = dict(saved)  # draft copy
         else:
             tc = config["translation"]
             # UI-3: first-run fallbacks come from the composition root's
@@ -161,12 +162,11 @@ class ControlPanel(QWidget):
         self._theme_mode = mode if mode in THEME_MODES else DEFAULT_THEME
         self._current_settings.setdefault("theme", self._theme_mode)
 
-        # When no settings file existed yet, the defaults built above are a
-        # separate dict — re-attach them to the store so the very first
-        # auto-save persists the defaults instead of an empty object.
-        if self._current_settings is not self._store.data:
-            self._store.seed(self._current_settings)
-            self._current_settings = self._store.data
+        # Give the store the finalized draft (a copy) so snapshot/export on
+        # a first-run panel reports the defaults before the first commit. The
+        # draft itself stays a separate panel-local working copy (never the
+        # store's internal dict).
+        self._store.seed(dict(self._current_settings))
 
         # Chrome (QSS + safety-net palette) — applied once the settings
         # are final, so a saved theme is honoured from the first frame.
@@ -327,7 +327,6 @@ class ControlPanel(QWidget):
 
     def _do_auto_save(self):
         self._apply_settings()
-        self._store.save()
 
     def apply_settings(self):
         """Public alias used by the app shell's deferred init."""
@@ -343,7 +342,10 @@ class ControlPanel(QWidget):
             k: v for k, v in self._current_settings.items() if k not in ("models", "system_prompt")
         }
         log.info(f"Settings applied: {safe}")
-        self.settings_changed.emit(dict(self._current_settings))
+        # Commit the draft into the store (replace-merge + atomic save), then
+        # hand out a fresh snapshot — never the live internal dict.
+        self._store.update(self._current_settings)
+        self.settings_changed.emit(self._store.snapshot())
 
     def get_settings(self):
         return dict(self._current_settings)
@@ -370,8 +372,15 @@ class ControlPanel(QWidget):
         return self._store
 
     def update_settings(self, items: dict):
-        """Merge + persist several settings keys through the store."""
+        """Merge + persist several settings keys through the store, keeping
+        the panel draft in sync too (dual merge)."""
         self._store.update(items)
+        self._current_settings = {**self._current_settings, **items}
+
+    def commit_now(self):
+        """Commit the current draft (panel-local working copy) to the store
+        atomically."""
+        self._store.update(self._current_settings)
 
     def refresh_model_list(self):
         """Re-render the translation tab's model list (called from the tray)."""
@@ -384,6 +393,7 @@ class ControlPanel(QWidget):
     def set_asr_language(self, code: str):
         """Update the ASR language setting and sync the panel combo."""
         self._store.update({"asr_language": code})
+        self._current_settings["asr_language"] = code
         self._vad_tab.sync_asr_language(code)
 
     def set_subtitle_click_through(self, checked: bool):
@@ -393,6 +403,7 @@ class ControlPanel(QWidget):
         sm = dict(self._current_settings.get("subtitle_mode") or {})
         sm["click_through"] = bool(checked)
         self._store.update({"subtitle_mode": sm})
+        self._current_settings["subtitle_mode"] = sm
         self._subtitle_tab.sync_click_through(checked)
 
     def update_subtitle_settings(self, s):

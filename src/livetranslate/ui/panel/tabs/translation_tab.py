@@ -152,7 +152,7 @@ class TranslationTab(TabBase):
         if dlg.exec():
             data = dlg.get_data()
             if data["name"] and data["model"]:
-                self.settings.setdefault("models", []).append(data)
+                self.settings["models"] = [*self.settings.get("models", []), data]
                 self.refresh_model_list()
                 self.store_save()
                 self._emit_models_list_changed()
@@ -166,7 +166,7 @@ class TranslationTab(TabBase):
         if dlg.exec():
             data = dlg.get_data()
             if data["name"] and data["model"]:
-                models[row] = data
+                self.settings["models"] = [data if i == row else m for i, m in enumerate(models)]
                 self.refresh_model_list()
                 self.store_save()
                 self._emit_models_list_changed()
@@ -182,7 +182,7 @@ class TranslationTab(TabBase):
             return
         dup = dict(models[row])
         dup["name"] = dup["name"] + " (copy)"
-        models.append(dup)
+        self.settings["models"] = [*models, dup]
         self.refresh_model_list()
         self.store_save()
         self._emit_models_list_changed()
@@ -192,12 +192,12 @@ class TranslationTab(TabBase):
         models = self.settings.get("models", [])
         if row < 0 or row >= len(models) or len(models) <= 1:
             return
-        models.pop(row)
+        self.settings["models"] = models[:row] + models[row + 1 :]
         active = self.settings.get("active_model", 0)
-        if active >= len(models):
-            self.settings["active_model"] = len(models) - 1
+        if active >= len(self.settings["models"]):
+            self.settings["active_model"] = len(self.settings["models"]) - 1
         self.refresh_model_list()
-        self._model_list.setCurrentRow(min(row, len(models) - 1))
+        self._model_list.setCurrentRow(min(row, len(self.settings["models"]) - 1))
         self.store_save()
         self._emit_models_list_changed()
 

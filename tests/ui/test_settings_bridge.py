@@ -47,31 +47,39 @@ class TestStoreBasics:
         snap["a"] = 999
         assert store.get("a") == 1
 
+    def test_no_live_dict_or_changed_signal(self, store):
+        # M-SETTINGS: the store no longer exposes a live dict nor a vestigial
+        # per-key changed signal — it never hands out its internal state.
+        assert not hasattr(store, "data")
+        assert not hasattr(store, "changed")
 
-class TestStoreUpdate:
-    def test_update_persists_and_signals(self, store):
-        seen = []
-        store.changed.connect(lambda k, v: seen.append((k, v)))
+
+class TestStoreBulkCommit:
+    def test_update_persists_and_is_bulk(self, store):
         store.update({"a": 1, "b": {"nested": True}})
-        assert seen == [("a", 1), ("b", {"nested": True})]
+        snap = store.snapshot()
+        assert snap["a"] == 1
+        assert snap["b"] == {"nested": True}
         on_disk = json.loads(store.path.read_text(encoding="utf-8"))
         assert on_disk["a"] == 1
+        assert on_disk["b"] == {"nested": True}
 
-    def test_update_same_value_no_signal_no_save(self, store):
+    def test_update_replaces_not_mutates(self, store):
         store.update({"a": 1})
-        seen = []
-        store.changed.connect(lambda k, v: seen.append((k, v)))
+        held = store.snapshot()
+        held_id = id(held)
+        store.update({"a": 2})
+        # A previously held snapshot is untouched; the store rebound a fresh
+        # dict instead of mutating the old one.
+        assert held["a"] == 1
+        assert id(held) == held_id
+        assert store.snapshot()["a"] == 2
+
+    def test_update_empty_returns_false(self, store):
         store.update({"a": 1})
-        assert seen == []
+        assert store.update({}) is False
 
     def test_update_without_save(self, store):
         store.update({"a": 1}, save=False)
         assert store.get("a") == 1
         assert store.path.exists() is False
-
-    def test_data_reference_mutations_need_explicit_save(self, store):
-        store.load()
-        store.data["x"] = 5
-        assert store.path.exists() is False
-        store.save()
-        assert json.loads(store.path.read_text(encoding="utf-8"))["x"] == 5

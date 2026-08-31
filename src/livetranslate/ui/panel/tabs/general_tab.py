@@ -230,4 +230,7 @@ class GeneralTab(TabBase):
             return
         self.panel._store.seed(data)
         self.panel._store.save()
+        # Re-sync the panel draft so a later commit cannot clobber the
+        # imported settings with a stale draft (draft/commit split).
+        self.panel._current_settings = self.panel._store.snapshot()
         QMessageBox.information(self, t("import_confirm_title"), t("import_done_msg"))
