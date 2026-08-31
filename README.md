@@ -10,7 +10,7 @@ LiveTranslate 采集系统声音（扬声器回环）→ 语音识别（VAD + AS
 
 - **系统声音采集**：Windows WASAPI 回环采集——不依赖麦克风对录，后台播放也能识别
 - **实时双字幕**：悬浮窗双语对照（原文+译文）、独立字幕窗（OBS 直接采集）、流式输出、上下文记忆
-- **多引擎**：SenseVoice（中/日/韩/粤/英，默认推荐）、Whisper（faster-whisper，多语种）、SenseVoice-ONNX（torch-free 推理）、Anime-Whisper、远程 GPU 服务
+- **多引擎**：SenseVoice-ONNX（torch-free 推理，CPU 默认推荐）、Whisper（faster-whisper，多语种，CUDA 默认推荐）、SenseVoice（中/日/韩/粤/英，legacy torch 路径）、Anime-Whisper（日文特化）、远程 GPU 服务
 - **任意 OpenAI 兼容 API**：DeepSeek、通义千问、OpenAI、Ollama 本地、自定义端点；预设提示词（日常/电竞/动漫/WebID）、流式、JSON 模式、思考模型禁用、按模型计费
 - **为观看设计**：全局热键、鼠标穿透、始终置顶、紧凑模式、14 套终端主题、减少动效（跟随系统偏好）、内存/GPU 监控、诊断面板（八卡，一键脱敏打包）
 - **数据全本地**：设置/模型/转录/日志都在本机；诊断包自动脱敏（不含密钥/路径/字幕内容）
@@ -27,7 +27,7 @@ LiveTranslate 采集系统声音（扬声器回环）→ 语音识别（VAD + AS
 
 - **Windows**：Release 页提供完整安装器 `LiveTranslate-<版本>-setup.exe`。安装后全部数据保存在安装目录 `data\` 下，不写其他位置。首次打开按硬件/网络**联网下载引擎运行时**（cpu/cu126 变体，on-demand）进 `data\engines`，无预装离线引擎。
 
-关于页「检查更新」：清单 latest.json 经 Ed25519 验签后比对版本，安装版下载 setup.exe → 验 sha256 → Inno 静默重装。
+关于页「检查更新」：清单 latest.json 经 Ed25519 验签后比对版本，安装版下载 setup.exe → 验 sha256 → Inno 静默重装。更新分 stable / beta 两通道（beta 走 `.../beta/latest.json`），默认跟随 stable 通道。
 
 ### 开发版（二次开发）
 
@@ -43,9 +43,12 @@ uv sync --extra engine-funasr --extra engine-whisper \
 #   $env:UV_DEFAULT_INDEX="https://pypi.tuna.tsinghua.edu.cn/simple"
 
 uv run livetranslate              # 启动
-uv run livetranslate-check        # 提交前质量门（ruff + pytest + mypy，一个命令）
+uv run livetranslate --smoke      # 冒烟自检（offscreen，10 秒自动退出）
+uv run livetranslate-pr           # 权威质量门（= lock --check + ruff check + format + mypy + pytest；--smoke / --git-audit 为扩展）
 uv run livetranslate-package -SetupOnly   # 打包 Windows 安装包（dist\LiveTranslate-0.1.0-setup.exe）
 ```
+
+> 源码版默认把运行时数据（settings.json / models / transcripts / logs）写在**仓库根**（设 `LIVETRANSLATE_PLATFORM_DIRS=1` 才退回平台目录）；安装版全部在安装目录 `data\` 下。
 
 > 开发-打包全流程的**一张卡**速查（clone 之后做什么、打包命令、测试命令、最容易懵的问题）：见 `docs/development/from-zero.md`。
 
@@ -110,14 +113,14 @@ English README: [README_en.md](README_en.md)
 
 ## 开发
 
-- 质量门（提交前必须全绿）：`uv run ruff check .`、`uv run ruff format --check .`、`uv run pytest tests/`、`uv run mypy src`
+- 权威质量门（提交前必须全绿，人/agent/CI 共用）：`uv run livetranslate-pr`；等价的底层命令依次为 `uv lock --check` → `uv run ruff check .` → `uv run ruff format --check .` → `uv run mypy src` → `uv run pytest tests/`。扩展位：`--smoke`（冻结式冒烟）、`--git-audit`（防提交运行时数据）
 - 提交规范：Conventional Commits（英文摘要 + 中文说明），无 Co-Authored-By
 - 架构约束由 tests/test_architecture.py 守护（core 无 Qt、ui 不加载引擎、入口唯一）
 - 详见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [docs/development/](docs/development/)
 
 ## 许可
 
-本软件代码以 MIT 许可发布（见 LICENSE）。识别模型（SenseVoice、Whisper、Silero VAD 等）由第三方提供并遵循各自许可；诊断与发布文档中的许可说明以模型来源为准。
+本软件代码以 MIT 许可发布（见 LICENSE）。识别模型由第三方提供并遵循各自许可：**SenseVoice** 模型许可**待人工复核归档**；**Whisper**（MIT）；**Silero VAD** 为 **CC BY-NC 4.0（非商用）**——任何商业场景需先替换为可商用的替代 VAD。UI 框架 **PyQt6** 为 GPLv3 / 商业双许可，发行打包前需确认 GPL 合规或取得商业授权。详见 [docs/development/licenses.md](docs/development/licenses.md)。
 
 ---
 

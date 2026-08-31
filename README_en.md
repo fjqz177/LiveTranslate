@@ -10,7 +10,7 @@ The Chinese README is the primary one: [README.md](README.md).
 
 - **System audio capture**: Windows WASAPI loopback — no mic-to-speaker hack, works for background playback
 - **Real-time dual subtitles**: overlay with original + translation, standalone subtitle window for OBS, streaming output, context memory
-- **Multiple ASR engines**: SenseVoice (zh/ja/ko/yue/en, recommended default), Whisper (faster-whisper), SenseVoice-ONNX (torch-free inference), Anime-Whisper, remote GPU server
+- **Multiple ASR engines**: SenseVoice-ONNX (torch-free inference, recommended default on CPU), Whisper (faster-whisper, recommended default on CUDA), SenseVoice (zh/ja/ko/yue/en, legacy torch path), Anime-Whisper (JP-anime specialized), remote GPU server
 - **Any OpenAI-compatible API**: DeepSeek, Qwen (Alibaba Cloud Bailian), OpenAI, local Ollama, custom endpoints; prompt presets (daily/esports/anime/WebID), streaming, JSON mode, thinking-model disable, per-model cost tracking
 - **Built for watching**: global hotkeys, click-through, always-on-top, compact mode, 14 terminal themes, reduced motion (follows OS preference), memory/GPU monitor, eight-card diagnostics with redacted zip export
 - **All data local**: settings/models/transcripts/logs stay on your machine; diagnostics archives are auto-redacted (no keys, paths or subtitle content)
@@ -23,6 +23,12 @@ Every degraded capability has a detect → degrade → guide path (Settings → 
 
 ## Install
 
+### Installers (final users)
+
+- **Windows**: setup.exe `LiveTranslate-<version>-setup.exe` from the Release page. All data lives under `<install>\data\`. On first open the engine runtime (cpu/cu126 variant) is downloaded on-demand into `data\engines` based on your hardware and network — no pre-bundled offline engine.
+
+The About page "Check for updates" verifies latest.json with Ed25519 before comparing versions; the installed build downloads setup.exe → verifies its sha256 → silently reinstalls via Inno. Updates ship on stable/beta channels (`beta` reads `.../beta/latest.json`); the app follows the stable channel by default.
+
 ### Development build
 
 Requires [uv](https://docs.astral.sh/uv/) (manages Python + deps; no system Python needed):
@@ -31,19 +37,21 @@ Requires [uv](https://docs.astral.sh/uv/) (manages Python + deps; no system Pyth
 # Default engines (torch from the PyTorch index)
 uv sync --extra engine-funasr --extra engine-whisper
 uv run livetranslate
+uv run livetranslate --smoke        # smoke self-check (offscreen, auto-quit after 10s)
+uv run livetranslate-pr             # authoritative quality gate (lock --check + ruff + mypy + pytest; --smoke / --git-audit extend it)
+uv run livetranslate-package -SetupOnly   # build the Windows installer (dist\LiveTranslate-0.1.0-setup.exe)
 
 # CPU-only torch variant
 uv sync --extra engine-funasr --extra engine-whisper \
   --index "pytorch=https://download.pytorch.org/whl/cpu" --index-strategy unsafe-best-match
+
+# Slow mirror first? set UV_DEFAULT_INDEX before syncing:
+#   $env:UV_DEFAULT_INDEX="https://pypi.tuna.tsinghua.edu.cn/simple"
 ```
 
 The base dependency set is deliberately torch-free: VAD and the SenseVoice-ONNX engine run on onnxruntime; engine backends live in extras.
 
-### Installers (final users)
-
-- **Windows**: setup.exe `LiveTranslate-<version>-setup.exe` from the Release page. All data lives under `<install>\data\`. On first open the engine runtime (cpu/cu126 variant) is downloaded on-demand into `data\engines` based on your hardware and network — no pre-bundled offline engine.
-
-The About page "Check for updates" verifies latest.json with Ed25519 before comparing versions; the installed build downloads setup.exe → verifies its sha256 → silently reinstalls via Inno.
+The dev build keeps its runtime data (settings.json / models / transcripts / logs) in the repository root (`LIVETRANSLATE_PLATFORM_DIRS=1` falls back to platform dirs); the installer build keeps all of it under `<install>\data\`.
 
 ## Quick start (5 minutes)
 
@@ -66,6 +74,24 @@ The About page "Check for updates" verifies latest.json with Ed25519 before comp
 - **Meetings / KYC calls**: the "WebID" prompt preset handles document/camera references better
 - **Low-end machines**: switch the engine to SenseVoice-ONNX (no torch) or a small Whisper model; device → CPU
 
+## Translation service configuration
+
+Any OpenAI-compatible API works. Common templates: DeepSeek, Qwen (Alibaba Cloud Bailian), OpenAI, local Ollama. Highlights:
+
+- **Streaming**: lower per-character latency (on by default)
+- **JSON mode**: fewer filler words (turn off for services that lack json_object; repeated output is detected and reported)
+- **Thinking models**: DeepSeek V4 / Qwen3 auto-send the disable-thinking setting to save tokens and latency
+- **Context turns**: carry the last N translation turns for terminology consistency
+- **Cost tracking**: enter per-model input/output unit price to see the session spend live in the overlay
+- **Proxy**: none/system/custom three-state; network failures show matching guidance in the banner
+
+See [docs/guide/translation.md](docs/guide/translation.md).
+
+## Diagnostics & privacy
+
+- Tray "Diagnostics": eight cards (platform capabilities / translation network / audio path / hotkeys / permissions / accelerator / storage / logs) + one-click copy summary + redacted zip export (API keys masked, paths folded, subtitle content excluded by default)
+- All data is stored locally; crashes are not auto-reported. See [docs/privacy.md](docs/privacy.md)
+
 ## Documentation
 
 - [docs/guide/quickstart.md](docs/guide/quickstart.md) — install & first run
@@ -79,11 +105,11 @@ The About page "Check for updates" verifies latest.json with Ed25519 before comp
 
 ## Development
 
-- Quality gates (all green before committing): `uv run ruff check .`, `uv run ruff format --check .`, `uv run pytest tests/`, `uv run mypy src`
+- Authoritative quality gate (all green before committing; shared by people, agents and CI): `uv run livetranslate-pr`; equivalently `uv lock --check` → `uv run ruff check .` → `uv run ruff format --check .` → `uv run mypy src` → `uv run pytest tests/`. Extensions: `--smoke` (frozen-style smoke), `--git-audit` (blocks runtime data from being committed)
 - Conventional Commits (English subject + Chinese description), no Co-Authored-By
 - Architecture rules enforced by tests/test_architecture.py
 - See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/development/](docs/development/)
 
 ## License
 
-The app code is MIT-licensed (see LICENSE). Recognition models (SenseVoice, Whisper, Silero VAD, …) are third-party and follow their own licenses; see the model sources for details.
+The app code is MIT-licensed (see LICENSE). Recognition models are third-party and follow their own licenses: **SenseVoice** license is pending human review; **Whisper** (MIT); **Silero VAD** is **CC BY-NC 4.0 (non-commercial)** — replace it with a commercial-friendly VAD before any commercial use. The UI framework **PyQt6** is GPLv3 / commercial dual-licensed; confirm GPL compliance or obtain a commercial license before distributing. See docs/development/licenses.md.
