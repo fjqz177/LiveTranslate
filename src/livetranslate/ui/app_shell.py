@@ -367,6 +367,19 @@ def build_tray_shell(
     # -- empty-state guide (plan §3.5.6): periodic re-evaluation --
     _idle_shown = [False]
 
+    def _engine_is_ready() -> bool:
+        import sys as _sys
+
+        from livetranslate.asr.availability import engine_status
+        from livetranslate.asr.registry import engine_id_for_type
+
+        settings = live_trans.get_settings() if hasattr(live_trans, "get_settings") else {}
+        engine_id = engine_id_for_type(settings.get("asr_engine"), _sys.platform)
+        if engine_id is None:
+            return True  # unknown / not selectable -> don't nag
+        status = engine_status(engine_id, _sys.platform)
+        return status in ("available", "unsupported", "not-implemented")
+
     def _refresh_empty_guide():
         if overlay.message_count() > 0:
             _idle_shown[0] = False
@@ -375,6 +388,8 @@ def build_tray_shell(
         settings = live_trans.get_settings() if hasattr(live_trans, "get_settings") else {}
         if not settings.get("models"):
             overlay.show_empty_guide("translation")
+        elif not _engine_is_ready():
+            overlay.show_empty_guide("engine")
         elif getattr(getattr(live_trans, "_pipeline", None), "running", False):
             overlay.show_empty_guide("no-audio")
         elif not _idle_shown[0]:
@@ -386,6 +401,11 @@ def build_tray_shell(
             on_toggle_panel()
         elif kind == "diagnostics":
             on_open_diagnostics()
+        elif kind == "engine":
+            on_toggle_panel()
+            # Jump straight to the recognition page (nav order: general,
+            # translation, recognition, ...) where the one-click fill lives.
+            panel._nav.setCurrentRow(2)
 
     overlay.empty_guide_activated.connect(_on_guide_activated)
 

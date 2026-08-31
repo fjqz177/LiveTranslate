@@ -505,6 +505,8 @@ hotkey_duplicate: "This combination is already assigned to {action}. Pick anothe
 banner_open_diagnostics: "Open diagnostics"
 banner_dismiss: "Dismiss"
 empty_guide_idle: "Play a video or call and subtitles will appear here"
+empty_guide_engine: "Recognition engine is not ready yet (needs model + install)."
+empty_guide_engine_link: "Go to Settings -> Recognition to fill it"
 diag_network: "Translation / Network"
 diag_model: "Current model"
 diag_api_base: "API base"

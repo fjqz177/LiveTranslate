@@ -557,6 +557,13 @@ class SubtitleOverlay(QWidget):
                 + t("empty_guide_diagnostics_link")
                 + "</a>"
             )
+        elif kind == "engine":
+            text = (
+                t("empty_guide_engine")
+                + ' <a href="engine">'
+                + t("empty_guide_engine_link")
+                + "</a>"
+            )
         else:
             text = t("empty_guide_idle")
         self._empty_guide.setText(text)
