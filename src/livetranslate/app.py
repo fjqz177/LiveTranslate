@@ -35,6 +35,7 @@ from livetranslate.asr.availability import sensevoice_onnx_model_present
 from livetranslate.asr.controller import AsrController
 from livetranslate.audio.registry import create_audio_backend
 from livetranslate.audio.vad.processor import VADProcessor
+from livetranslate.core import engine_runtime
 from livetranslate.core.i18n import resolve_ui_lang, set_lang, t
 from livetranslate.core.paths import LOG_DIR, PROJECT_ROOT, transcripts_dir
 from livetranslate.core.pipeline import Pipeline
@@ -522,9 +523,7 @@ class LiveTranslateApp:
         # variant's site-packages; base-native engines (sensevoice-onnx,
         # remote) need none.
         pythonpaths: list[str] = []
-        if engine_type in ("whisper", "funasr", "anime-whisper"):
-            from livetranslate.core import engine_runtime
-
+        if engine_type in engine_runtime.VENV_BACKED_ENGINES:
             active = engine_runtime.active_variant()
             if active:
                 pythonpaths = [str(engine_runtime.variant_site_packages(active))]
@@ -791,9 +790,8 @@ def _runtime_gate_variant(settings: dict) -> str | None:
     if not getattr(sys, "frozen", False):
         return None
     engine = (settings.get("asr_engine") or "").strip()
-    if engine not in ("whisper", "funasr", "anime-whisper"):
+    if engine not in engine_runtime.VENV_BACKED_ENGINES:
         return None
-    from livetranslate.core import engine_runtime
     from livetranslate.core.systeminfo import detect_variant
 
     if engine_runtime.active_variant():

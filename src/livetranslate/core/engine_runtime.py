@@ -39,6 +39,10 @@ log = logging.getLogger("LiveTranslate.EngineRuntime")
 SCHEMA_VERSION = 1
 State = Literal["idle", "installing", "ready"]
 
+# Engines whose backends live in the engine venv (not the frozen bundle):
+# these need an installed variant + variant_site_packages injection.
+VENV_BACKED_ENGINES: tuple[str, ...] = ("whisper", "funasr", "anime-whisper")
+
 
 class EngineRuntimeError(RuntimeError):
     """Engine-area invariant violated (corrupt meta, unknown variant, ...)."""

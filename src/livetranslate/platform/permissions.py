@@ -1,10 +1,10 @@
-"""Permission state queries and system-settings navigation.
+"""Permission state queries and system-settings navigation (Windows-only).
 
-macOS is the only platform with user-facing permission gates for this app
-(microphone / screen recording / accessibility); the Phase 3 implementation
-lives in platform/permission_backends/macos.py. The protocol stays
-platform-neutral so the diagnostics panel can render one permission card
-shape everywhere.
+LiveTranslate targets Windows 10/11, where these user-facing permission
+gates (microphone / screen recording / accessibility) do not apply. The
+diagnostics panel renders a permission card on every platform via the
+neutral ``PermissionStatus`` protocol; Windows supplies
+``NullPermissionStatus`` (everything granted, no-op navigation).
 """
 
 from __future__ import annotations

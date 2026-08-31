@@ -11,7 +11,6 @@ is one left-click away from the tray.
 """
 
 import logging
-import sys
 import types
 
 from PyQt6.QtCore import Qt, QTimer
@@ -360,15 +359,10 @@ def build_tray_shell(
         ):
             _show_overlay()
 
-    if sys.platform == "darwin":
-        # macOS: the native status-bar menu is the platform convention and
-        # follows the system appearance; Qt cannot theme it either way.
-        tray.setContextMenu(menu)
-    else:
-        # Windows/Linux: pop the QSS-themed QMenu ourselves — the native
-        # tray menu can never match the app theme. Left click opens the
-        # overlay, right click opens the menu.
-        tray.activated.connect(_on_tray_activated)
+    # Windows/Linux: pop the QSS-themed QMenu ourselves — the native tray
+    # menu can never match the app theme. Left click opens the overlay,
+    # right click opens the menu.
+    tray.activated.connect(_on_tray_activated)
 
     # -- empty-state guide (plan §3.5.6): periodic re-evaluation --
     _idle_shown = [False]

@@ -37,7 +37,7 @@ from livetranslate.core import diagnostics
 from livetranslate.core.i18n import t
 from livetranslate.core.paths import CONFIG_DIR, LOG_DIR, models_dir, transcripts_dir
 from livetranslate.core.systeminfo import detect_accelerator
-from livetranslate.platform.permission_registry import create_permission_status
+from livetranslate.platform.permissions import NullPermissionStatus
 
 log = logging.getLogger("LiveTranslate.Diagnostics")
 
@@ -173,7 +173,7 @@ class DiagnosticsView(QWidget):
 
     def _card_permissions(self) -> QGroupBox:
         box = self._group(t("diag_permissions"))
-        permission = create_permission_status()
+        permission = NullPermissionStatus()
         rows = [
             (t("diag_perm_mic"), permission.microphone()),
             (t("diag_perm_screen"), permission.screen_recording()),
@@ -256,7 +256,7 @@ class DiagnosticsView(QWidget):
             accelerator=detect_accelerator(),
             audio_diag=audio_diag,
             hotkey_status=hotkey_rows,
-            permission=create_permission_status(),
+            permission=NullPermissionStatus(),
             settings=settings,
         )
 
