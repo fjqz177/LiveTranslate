@@ -18,7 +18,7 @@
 
 - **安装版**：Inno Setup per-user（%LOCALAPPDATA%\Programs），卸载默认保留用户数据（可选勾选「删除全部数据」）；支持 /VERYSILENT 静默重装（更新桥）
 - **便携版**：解压 zip → start.cmd；数据（设置/模型/转录/日志）全在解压目录内；内置 sidecar 更新器
-- SmartScreen：未签名构建首次运行会提示，发布版用代码签名证书（WINDOWS_CERT_PFX）签名
+- SmartScreen：当前安装器**未签名**（Unknown Publisher）。首次运行点 **「更多信息 (More info)」→「仍然运行 (Run anyway)」** 即可。仅当配置 `WINDOWS_CERT_PFX` / `WINDOWS_CERT_PASSWORD` 并签名后才可用（见 `docs/release.md`「签名」节），当前默认不签名（诚实默认，不是缺陷）。
 
 ## 数据位置
 

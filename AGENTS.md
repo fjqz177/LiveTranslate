@@ -14,6 +14,16 @@ uv run livetranslate-pr --git-audit  # 另加 .gitignore 自检（防提交运�
 - 门里已含 `ruff format --check`——格式不符会红，先 `uv run ruff format .` 再跑门。
 - **这条命令是所有 agent/人/CI 共用的唯一权威入口**，不要用别的命令组合代替。
 
+## 提交前必须（M-GUARD 流程契约）
+
+1. **`uv run livetranslate-pr` 全绿** 才算完（含 `ruff format --check`）。任何一步红停下修，不要把红的留给人/CI。
+2. **凡动结构 / 配置 / CI**（新增或删除模块、改 pyproject extras、改打包/CI 路径等），**同一 commit** 同步三处真相源：
+   - `CLAUDE.md` §8 的 `src/livetranslate/` 模块地图；
+   - `docs/development/重做执行计划.md` §0 执行记录表；
+   - 若新增/删除模块，重跑 `tests/test_docs_drift.py`（它把 §8 → 磁盘、无已删模块 import、无 cu128/mlx token 固化为 pytest）。
+3. **Conventional Commits**（`feat|fix|refactor|chore|docs|test|ci(scope): 英文摘要`，可附中文说明），**无 Co-Authored-By**。
+4. **守卫都是门禁内 pytest**（`tests/test_docs_drift.py`、`tests/test_architecture.py`、`tests/test_runtime_requirements.py`、`tests/test_engine_matrix.py` 等），**不要手搓平行 doc-check**——需要新守卫就在 `tests/` 写 pytest 并纳入 `uv run livetranslate-pr`，而不是另起脚本。
+
 ## 分支纪律
 
 - 唯一开发线是 **`rewrite`**。小改（格式/文档/单行修复）可直接提交；探索性或跨模块改动走 `feat/xxx` → PR → CI 绿 → squash 进 `rewrite`。

@@ -20,6 +20,13 @@ uv run livetranslate-pr --git-audit  # + .gitignore 自检（防提交运行时�
 - 禁 force push 到 `rewrite`/`main`；`main` 冻结，仅 critical 热修。
 - 发布时 `rewrite` → `main` 一次 PR（CI 全绿 + 人工核验）。
 
+## 提交前必须（M-GUARD 流程契约）
+
+1. **`uv run livetranslate-pr` 全绿** 才算完（含 `ruff format --check`）。任何一步红停下修。
+2. **凡动结构 / 配置 / CI**（新增或删除模块、改 pyproject extras、改打包/CI 路径等），**同一 commit** 同步三处真相源：`CLAUDE.md` §8 模块地图、`docs/development/重做执行计划.md` §0 执行记录表；若新增/删除模块，重跑 `tests/test_docs_drift.py`（把 §8 → 磁盘、无已删模块 import、无 cu128/mlx token 固化为 pytest）。
+3. **Conventional Commits**（`feat|fix|refactor|chore|docs|test|ci(scope): 英文摘要`，可附中文），**无 Co-Authored-By**。
+4. **守卫都是门禁内 pytest**（`tests/test_docs_drift.py`、`tests/test_architecture.py`、`tests/test_runtime_requirements.py`、`tests/test_engine_matrix.py` 等），**不要手搓平行 doc-check**——需要新守卫就在 `tests/` 写 pytest 并纳入 `uv run livetranslate-pr`，而不是另起脚本。
+
 ## 提交规范
 
 - Conventional Commits：`feat|fix|refactor|chore|docs|test|ci(scope): 英文摘要`（可附中文），无 Co-Authored-By。

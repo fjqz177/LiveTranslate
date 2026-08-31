@@ -7,7 +7,9 @@
 - [ ] setup.exe 安装 → 使用 → /VERYSILENT 静默升级 → 卸载（默认保留数据；勾选删除数据）
 - [ ] 引擎运行时安装：首次打开联网下载变体（cpu/cu126）进 `data\engines` → 装态窗 → 主界面
 - [ ] 关于页检查更新：下载 setup.exe → 验 sha256 → Inno 静默重装
-- [ ] SmartScreen：签名构建无警告（未签名如实标注）
+- [ ] SmartScreen（**诚实双态，记录实际产物**）：
+  - [ ] **UNSIGNED**（当前默认）：首次运行出现「Windows 已保护你的电脑」→ 点「更多信息 (More info)」→「仍然运行 (Run anyway)」能正常启动；记录「Unknown Publisher」
+  - [ ] **SIGNED**（仅配置证书后）：`signtool verify /pa setup.exe` 通过，无 SmartScreen 警告；记录签名证书主题
 
 ## 更新管线
 
