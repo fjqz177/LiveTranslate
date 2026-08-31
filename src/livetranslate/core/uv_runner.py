@@ -194,6 +194,8 @@ def _run_uv(
     decodes with the locale (GBK on Chinese Windows) — a decode crash in the
     reader thread then leaves stderr None and masks the real error (the
     "'NoneType' object has no attribute 'strip'" failure)."""
+    # win32: CREATE_NO_WINDOW so the frozen GUI never flashes a console for uv.
+    create = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     return subprocess.run(
         argv,
         capture_output=True,
@@ -201,6 +203,7 @@ def _run_uv(
         errors="replace",
         cwd=str(cwd) if cwd else None,
         env=env,
+        creationflags=create,
     )
 
 
