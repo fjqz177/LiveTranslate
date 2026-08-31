@@ -53,7 +53,18 @@ class _EngineRuntimeMixin:
         elif status == "needs-extras":
             text = t("engine_status_needs_extras").format(size=spec.download_gb)
         elif status == "needs-model":
-            text = t("engine_status_needs_model")
+            # M-MATRIX honesty: sensevoice-onnx has NO auto-downloader (the
+            # ONNX model is exported / community-provided), so a needs-model
+            # status must not promise "the model downloads automatically on
+            # switch" on the flagship CPU-recommended path. Branch on the
+            # engine id for the honest export/community copy; every other
+            # engine keeps the generic text (matches app.py's modal switch
+            # path, which already uses engine_sensevoice_onnx_missing).
+            text = (
+                t("engine_sensevoice_onnx_missing")
+                if engine_id == "sensevoice-onnx"
+                else t("engine_status_needs_model")
+            )
         else:
             text = t("engine_status_unsupported")
         if active:

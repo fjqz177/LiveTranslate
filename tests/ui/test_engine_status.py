@@ -77,3 +77,17 @@ def test_install_requires_uv(panel, monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: warned.append(a)))
     panel._vad_tab._install_engine_deps()
     assert warned, "no uv -> user-facing warning expected"
+
+
+def test_sensevoice_onnx_needs_model_shows_honest_copy(panel, monkeypatch):
+    """M-MATRIX honesty: the default CPU-recommended engine is sensevoice-onnx,
+    which has NO auto-downloader. A needs-model status must show the
+    export/community guidance, not the generic "model downloads on switch"
+    promise (which is false for the ONNX path)."""
+    # Default panel selects sensevoice-onnx (no recommended_engine).
+    assert panel._vad_tab._selected_engine_id() == "sensevoice-onnx"
+    _status("needs-model", monkeypatch)
+    panel._vad_tab._refresh_engine_status()
+    text = panel._vad_tab._engine_status_label.text()
+    assert text.startswith(t("engine_sensevoice_onnx_missing"))
+    assert not text.startswith(t("engine_status_needs_model"))
