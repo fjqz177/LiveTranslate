@@ -270,7 +270,6 @@ class VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin):
         whisper_layout.addWidget(self._whisper_dl_btn)
         layout.addWidget(self._whisper_group)
         self._asr_engine.currentIndexChanged.connect(self._on_engine_changed_whisper_vis)
-        self._on_engine_changed_whisper_vis(self._asr_engine.currentIndex())
         self._update_whisper_size_label()
 
         # Remote ASR server URL + optional token — only visible when the
@@ -293,6 +292,13 @@ class VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin):
         token_row.addWidget(self._remote_token_edit, 1)
         remote_layout.addLayout(token_row)
         layout.addWidget(self._remote_group)
+        # First visibility pass runs AFTER every group is built (whisper_group,
+        # funasr widgets, pads, remote_group) so the method sets all of them by
+        # engine_type in one place. A QGroupBox defaults to visible, so this
+        # call is what hides the remote group for a non-remote engine — the
+        # earlier placement (before _remote_group existed) silently skipped it
+        # via the hasattr guard and left Remote visible for every engine.
+        self._on_engine_changed_whisper_vis(self._asr_engine.currentIndex())
 
         mode_group = QGroupBox(t("group_vad_mode"))
         mode_layout = QVBoxLayout(mode_group)

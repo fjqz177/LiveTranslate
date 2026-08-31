@@ -41,6 +41,15 @@ def test_cpu_default_selects_and_persists_sensevoice_onnx(qapp, tmp_path, monkey
     try:
         tab = panel._vad_tab
         assert tab._selected_engine_id() == "sensevoice-onnx"
+        # M-MATRIX regression guard: a non-remote default must NOT show the
+        # Remote ASR URL/token group. The first engine-visibility pass runs
+        # after every group is built, so the method (single source of the
+        # decision) hides remote_group for non-remote engine types.
+        # isHidden() (not isVisible()) is the right probe: a child of an unshown
+        # parent reads isVisible()==False either way, while isHidden() is True
+        # only when setVisible(False) was actually called.
+        assert tab._remote_group.isHidden() is True
+        assert tab._whisper_group.isHidden() is True
         tab.collect()
         assert panel.get_settings()["asr_engine"] == "sensevoice-onnx"
     finally:
