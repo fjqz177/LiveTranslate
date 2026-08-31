@@ -138,7 +138,23 @@ def build_variant(name: str, index_url: str | None) -> bool:
 
 
 def main() -> int:
+    # Local packaging is offline-first: if the variant requirements are already
+    # on disk (they are committed), reuse them instead of re-exporting. The cpu
+    # variant needs a live export against download.pytorch.org/whl/cpu, which
+    # stalls on a slow network. CI (release.yml drift gate) forces a regenerate
+    # with --force and diffs the output for drift.
+    force = "--force" in sys.argv
     REQ_DIR.mkdir(parents=True, exist_ok=True)
+    if not force:
+        existing = [REQ_DIR / f"{name}.txt" for name, _ in VARIANTS]
+        if all(path.exists() for path in existing):
+            print(
+                "[skip] variant requirements already present (cpu.txt, cu126.txt) — "
+                "reusing them for an offline local package. If you changed project "
+                "deps, regenerate with: "
+                "uv run python scripts/build_runtime_variants.py --force"
+            )
+            return 0
     ok = True
     for name, index_url in VARIANTS:
         ok = build_variant(name, index_url) and ok
