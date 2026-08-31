@@ -14,8 +14,8 @@ import os
 import signal
 import sys
 import threading
+import types
 from datetime import datetime
-from pathlib import Path
 
 import yaml
 
@@ -31,7 +31,6 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QFont, QFontDatabase
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIcon
 
-from livetranslate.asr.availability import sensevoice_onnx_model_present
 from livetranslate.asr.controller import AsrController
 from livetranslate.audio.registry import create_audio_backend
 from livetranslate.audio.vad.processor import VADProcessor
@@ -43,19 +42,14 @@ from livetranslate.core.settings import SETTINGS_FILE, load_user_settings
 from livetranslate.core.transcript_writer import TranscriptWriter
 from livetranslate.core.translator import Translator
 from livetranslate.modeling.manager import (
-    ASR_DISPLAY_NAMES,
     DEFAULT_FUNASR_MODEL,
-    MODELS_DIR,
-    funasr_display_name,
     get_missing_models,
-    is_asr_cached,
-    local_faster_whisper_display_name,
     migrate_funasr_settings,
-    normalize_asr_engine_selection,
     normalize_funasr_model_key,
-    resolve_custom_whisper_model,
 )
 from livetranslate.platform.registry import create_system_integration
+from livetranslate.ui.app_services.settings_applier import apply_settings
+from livetranslate.ui.app_services.worker_config import build_worker_config
 from livetranslate.ui.app_shell import build_tray_shell
 from livetranslate.ui.dialogs import ModelDownloadDialog, _ModelLoadDialog
 from livetranslate.ui.icons import create_app_icon
@@ -287,69 +281,22 @@ class LiveTranslateApp:
             self._overlay.set_models(models, active_idx)
 
     def _on_settings_changed(self, settings):
-        self._vad.update_settings(settings)
-        if "style" in settings and self._overlay:
-            self._overlay.apply_style(settings["style"])
-        if "asr_language" in settings:
-            self._asr_ctl.set_language(settings["asr_language"])
-            # CORE-11: push the snapshot so the ASR thread never reads the
-            # Qt panel's settings dict directly.
-            self._pipeline.set_asr_language(settings["asr_language"])
-        if "sensevoice_pad_seconds" in settings:
-            # M-MATRIX: key the sensevoice pad on the *current* engine_type so
-            # it reaches the ONNX worker (engine_type "sensevoice-onnx") instead
-            # of clobbering/losing the legacy FunASR pad. whisper uses its own
-            # "whisper" key, so the two never collide.
-            engine_type = self._asr_ctl.type or self._config["asr"].get("asr_engine", "funasr")
-            if engine_type in ("funasr", "sensevoice-onnx"):
-                self._asr_ctl.set_padding(engine_type, settings["sensevoice_pad_seconds"])
-        if "whisper_pad_seconds" in settings:
-            self._asr_ctl.set_padding("whisper", settings["whisper_pad_seconds"])
-        if any(
-            key in settings
-            for key in (
-                "asr_engine",
-                "asr_device",
-                "whisper_model_size",
-                "funasr_model",
-                "hub",
-            )
-        ):
-            self._switch_asr_engine(
-                settings.get(
-                    "asr_engine",
-                    self._asr_ctl.type or self._config["asr"].get("asr_engine", "funasr"),
-                )
-            )
-        if "audio_device" in settings:
-            old_device = self._audio.device_id
-            self._audio.switch_device(settings["audio_device"])
-            if old_device != settings.get("audio_device"):
-                self._vad.reset()
-                if self._overlay:
-                    self._overlay.update_monitor(0.0, 0.0)
-        if "mic_device" in settings:
-            self._audio.switch_mic(settings["mic_device"])
-        if "incremental_asr" in settings:
-            self._pipeline.set_incremental(settings["incremental_asr"])
-        if "interim_interval" in settings:
-            self._pipeline.set_interim_interval(settings["interim_interval"])
-        if "target_language" in settings:
-            self._pipeline.set_target_language(settings["target_language"])
-            if self._overlay:
-                self._overlay.set_target_language(settings["target_language"])
-        if "timeout" in settings:
-            self._pipeline.translator.set_timeout(settings["timeout"])
-        if "auto_save_transcript" in settings:
-            self._transcript.set_enabled(settings["auto_save_transcript"])
-        if "log_transcript" in settings:
-            self._pipeline.set_log_transcript(bool(settings["log_transcript"]))
-        if "reduce_motion" in settings:
-            reduced = bool(settings["reduce_motion"])
-            if self._overlay:
-                self._overlay.set_reduce_motion(reduced)
-            if self._subwin:
-                self._subwin.set_reduce_motion(reduced)
+        # M-COMPOSE: the routing decision lives in ui/app_services; the
+        # composition root just hands over its live collaborators. The ASR
+        # switcher is bridged to the `switcher.switch(...)` callable contract
+        # via a tiny adapter (SimpleNamespace).
+        apply_settings(
+            settings,
+            vad=self._vad,
+            asr_ctl=self._asr_ctl,
+            pipeline=self._pipeline,
+            audio=self._audio,
+            overlay=self._overlay,
+            subwin=self._subwin,
+            transcript=self._transcript,
+            config=self._config,
+            switcher=types.SimpleNamespace(switch=self._switch_asr_engine),
+        )
 
     def _on_target_language_changed(self, lang: str):
         self._pipeline.set_target_language(lang)
@@ -412,14 +359,17 @@ class LiveTranslateApp:
     def _switch_asr_engine(self, engine_type: str):
         ctl = self._asr_ctl
         settings = self._panel.get_settings() if self._panel else {}
-        engine_type, funasr_model = normalize_asr_engine_selection(
-            engine_type, settings.get("funasr_model", ctl.funasr_model_key)
-        )
+        # M-COMPOSE: the pure engine-normalize / model-choice / signature /
+        # worker_config / target_state build lives in ui/app_services; the
+        # composition root keeps the Qt modal switch (dialog + QTimer poll +
+        # rollback) skeleton below.
+        plan = build_worker_config(self._config, settings, ctl, engine_type)
+
         # M-MATRIX: sensevoice-onnx has no model-download flow (the ONNX export
         # and the community artifact both land in models/sensevoice/). If the
         # artifact is absent, degrade with a visible message instead of letting
         # the worker load raise a FileNotFoundError and forcing a rollback.
-        if engine_type == "sensevoice-onnx" and not sensevoice_onnx_model_present():
+        if plan.sensevoice_missing:
             message = t("engine_sensevoice_onnx_missing")
             log.warning(f"SenseVoice ONNX model missing: {message}")
             self._recent_errors.append(message)
@@ -427,50 +377,12 @@ class LiveTranslateApp:
                 self._overlay.show_error(message)
             ctl.refresh_ready()
             return
-        device = settings.get("asr_device", ctl.device)
-        hub = "ms"
-        download_proxy = "system"
-        if self._panel:
-            hub = settings.get("hub", "ms")
-            download_proxy = settings.get("download_proxy", "system")
 
-        model_size = self._config["asr"]["model_size"]
-        if self._panel:
-            model_size = settings.get("whisper_model_size", model_size)
-        model_path = None
-        cache_model_key = model_size
-        if engine_type == "whisper":
-            model_path = resolve_custom_whisper_model(model_size)
-            if model_path:
-                cache_model_key = model_path
-        elif engine_type == "funasr":
-            cache_model_key = funasr_model
-
-        remote_asr_url = settings.get(
-            "remote_asr_url",
-            self._config["asr"].get("remote_asr_url", "http://127.0.0.1:8765"),
-        )
-        # SEC-5: optional shared token for the remote server (X-ASR-Token).
-        remote_asr_token = settings.get("remote_asr_token", "") or ""
-
-        compute = self._config["asr"]["compute_type"]
-        if engine_type == "whisper":
-            signature_model = cache_model_key
-        elif engine_type == "funasr":
-            signature_model = funasr_model
-        elif engine_type == "remote-whisper":
-            # URL + token are part of the identity so editing either one
-            # triggers a reconnect.
-            signature_model = f"{remote_asr_url}|{remote_asr_token}"
-        else:
-            signature_model = engine_type
-        signature = (engine_type, signature_model, device, hub, compute)
-
-        if ctl.is_ready_with_signature(signature):
+        if plan.already_ready:
             return
         ctl.refresh_ready()
 
-        log.info(f"Switching ASR worker: {ctl.type} -> {engine_type}")
+        log.info(f"Switching ASR worker: {ctl.type} -> {plan.engine_type}")
         # Reset interim state for the engine boundary. The active worker is
         # stopped before the target worker starts loading.
         self._interim_active = False
@@ -480,80 +392,23 @@ class LiveTranslateApp:
         self._interim_committed_tail = ""
         self._vad.reset()
 
-        cached = is_asr_cached(engine_type, cache_model_key, hub)
-        display_name = ASR_DISPLAY_NAMES.get(engine_type, engine_type)
-        if engine_type == "whisper":
-            display_model = (
-                local_faster_whisper_display_name(model_size) if model_path else model_size
-            ) or Path(model_size).name
-            display_name = f"Whisper {display_model}"
-        elif engine_type == "funasr":
-            display_name = funasr_display_name(funasr_model)
-
         parent = self._panel if self._panel and self._panel.isVisible() else self._overlay
 
-        worker_config = {
-            "engine_type": engine_type,
-            "funasr_model": funasr_model,
-            "model_size": cache_model_key,
-            "device": device,
-            "compute_type": compute,
-            "hub": hub,
-            "language": settings.get("asr_language", self._config["asr"].get("language", "auto")),
-            "pad_seconds": (
-                settings.get(
-                    "sensevoice_pad_seconds",
-                    self._config["asr"].get("sensevoice_pad_seconds", 0.5),
-                )
-                if engine_type in ("funasr", "sensevoice-onnx")
-                else settings.get(
-                    "whisper_pad_seconds",
-                    self._config["asr"].get("whisper_pad_seconds", 0.5),
-                )
-                if engine_type == "whisper"
-                else None
-            ),
-            "download_root": str((MODELS_DIR / "huggingface" / "hub").resolve()),
-            "display_name": display_name,
-            "remote_asr_url": remote_asr_url,
-            "remote_asr_token": remote_asr_token,
-        }
-        # Engine-venv paths (SelfServe P1-B3): engines that live outside the
-        # frozen bundle (whisper/funasr/anime-whisper) load from the active
-        # variant's site-packages; base-native engines (sensevoice-onnx,
-        # remote) need none.
-        pythonpaths: list[str] = []
-        if engine_type in engine_runtime.VENV_BACKED_ENGINES:
-            active = engine_runtime.active_variant()
-            if active:
-                pythonpaths = [str(engine_runtime.variant_site_packages(active))]
-        worker_config["pythonpaths"] = pythonpaths
-        target_state = {
-            "type": engine_type,
-            "signature": signature,
-            "device": device,
-            "funasr_model_key": funasr_model if engine_type == "funasr" else ctl.funasr_model_key,
-            "whisper_model_size": model_size
-            if engine_type == "whisper"
-            else ctl.whisper_model_size,
-            "config": worker_config,
-            "display_name": display_name,
-            "device_label": (remote_asr_url if engine_type == "remote-whisper" else device),
-        }
-
-        if not cached:
-            missing = get_missing_models(engine_type, cache_model_key, hub)
+        if not plan.cached:
+            missing = get_missing_models(plan.engine_type, plan.cache_model_key, plan.hub)
             missing = [m for m in missing if m["type"] != "silero-vad"]
             if missing and not self._smoke:
-                dlg = ModelDownloadDialog(missing, hub=hub, proxy=download_proxy, parent=parent)
+                dlg = ModelDownloadDialog(
+                    missing, hub=plan.hub, proxy=plan.download_proxy, parent=parent
+                )
                 if dlg.exec() != QDialog.DialogCode.Accepted:
-                    log.info(f"Download cancelled/failed: {engine_type}")
+                    log.info(f"Download cancelled/failed: {plan.engine_type}")
                     ctl.refresh_ready()
                     return
 
         old_asr, old_state = ctl.detach_current()
 
-        dlg = _ModelLoadDialog(t("loading_model").format(name=display_name), parent=parent)
+        dlg = _ModelLoadDialog(t("loading_model").format(name=plan.display_name), parent=parent)
 
         new_asr = [None]
         restored_asr = [None]
@@ -566,7 +421,7 @@ class LiveTranslateApp:
                 old_asr.shutdown()
                 self._release_memory_caches()
             try:
-                new_asr[0] = ctl.load_engine_client(worker_config)
+                new_asr[0] = ctl.load_engine_client(plan.worker_config)
             except Exception as e:
                 load_error[0] = str(e)
                 # A remote server that is simply down is an expected, user-actionable
@@ -602,9 +457,11 @@ class LiveTranslateApp:
         poll_timer.stop()
 
         if new_asr[0] is not None:
-            ctl.activate(new_asr[0], target_state)
-            self._update_asr_status_label(f"{display_name} [{target_state['device_label']}]")
-            log.info(f"ASR worker ready: {engine_type} on {device}")
+            ctl.activate(new_asr[0], plan.target_state)
+            self._update_asr_status_label(
+                f"{plan.display_name} [{plan.target_state['device_label']}]"
+            )
+            log.info(f"ASR worker ready: {plan.engine_type} on {plan.device}")
             return
 
         if restored_asr[0] is not None:
