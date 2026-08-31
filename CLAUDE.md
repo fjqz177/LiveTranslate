@@ -174,9 +174,9 @@ src/livetranslate_server/       远程 ASR 服务（uv workspace 第二包，不
 
 ## 11. 引擎矩阵
 
-`asr/registry.py` 的 `ENGINE_REGISTRY`（Windows-only，条目均 `platforms=("win32",)`）：faster-whisper、sensevoice-funasr（legacy torch 路径）、sensevoice-onnx（推荐，基础依赖即可跑）、funasr-nano（GGUF）、anime-whisper（日文特化）、remote（局域网 GPU 服务器）。（mlx-whisper/whisper-cpp 已删：darwin 专属/死桩。）`recommend_engine(accel)`：CUDA → faster-whisper，否则 sensevoice-onnx。
+`asr/registry.py` 的 `ENGINE_REGISTRY`（Windows-only，条目均 `platforms=("win32",)`）：faster-whisper、sensevoice-funasr（legacy torch 路径）、sensevoice-onnx（推荐，基础依赖即可跑）、anime-whisper（日文特化）、remote（局域网 GPU 服务器）。（mlx-whisper/whisper-cpp 已删：darwin 专属/死桩；funasr-nano 不再是独立 ENGINE 条目——Nanos 作为 MODEL 活在 legacy "funasr" 引擎的模型下拉下。）每个条目带**必填** `engine_type`（= worker `_ENGINE_FACTORIES` 键 = 持久化 `settings['asr_engine']` = `worker_config['engine_type']`）：faster-whisper→whisper、sensevoice-funasr→funasr、sensevoice-onnx→sensevoice-onnx、anime-whisper→anime-whisper、remote→remote-whisper。`recommend_engine(accel)`：CUDA → faster-whisper，否则 sensevoice-onnx（返回 registry id，调用方需解析 `.engine_type`）。
 
-- extras 映射（pyproject）：`engine-whisper`（faster-whisper）、`engine-funasr`（**funasr==1.4.2 精确 pin** + torch/torchaudio 2.11.0 + 大量传递依赖）、`engine-cuda`（torch）、`engine-sensevoice-onnx`（空列表占位，运行时用 base onnxruntime；fbank 前端为 `asr/fbank.py` 纯 numpy，SelfServe P0-A3 去 torchaudio）、`engine-nano`（空占位，绑定待 D13 spike 锁定）。（`engine-mlx`/`engine-whispercpp` 空占位待删，随 mlx-whisper/whisper-cpp 死桩。）
+- extras 映射（pyproject）：`engine-whisper`（faster-whisper）、`engine-funasr`（**funasr==1.4.2 精确 pin** + torch/torchaudio 2.11.0 + 大量传递依赖）、`engine-cuda`（torch）、`engine-sensevoice-onnx`（空列表占位，运行时用 base onnxruntime；fbank 前端为 `asr/fbank.py` 纯 numpy，SelfServe P0-A3 去 torchaudio）。（`engine-mlx`/`engine-whispercpp` 空占位待删，随 mlx-whisper/whisper-cpp 死桩；`engine-nano` 已删——Nanos 是 legacy "funasr" 引擎下的 MODEL，不再是独立 ENGINE。）
 - **funasr 升版本要走 `uv lock --upgrade-package funasr` + 引擎冒烟**，不得随手 bump（pyproject 注释有说明）。
 - worker 侧实际可加载：whisper/funasr/anime-whisper/sensevoice-onnx（子进程）+ remote-whisper（进程内 HTTP，不需要子进程隔离）。
 - 冻结产物（PyInstaller）无 pip：引擎依赖运行时由内嵌 uv 拉入安装目录 `data\engines` 引擎区（变体 cpu/cu126，ADR-007/SelfServe）；GUI"识别"页显示引擎状态（可用/缺依赖/缺模型）并支持一键安装（开发版 = `uv sync --extra`）。

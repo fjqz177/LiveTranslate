@@ -13,12 +13,12 @@ GUI 进程不加载引擎（架构守卫）；只有 worker 子进程 import 引
 
 | 引擎 | 依赖组 | 说明 |
 |---|---|---|
-| sensevoice-onnx | engine-sensevoice-onnx（空占位） | **推荐默认**（CPU/无 CUDA 时）；基础依赖 onnxruntime 即可跑；与 funasr 版对拍通过（测试守护）；暂无 ITN 后处理 |
+| sensevoice-onnx | engine-sensevoice-onnx（空占位） | **推荐默认**（CPU/无 CUDA 时）；base-only/torch-free——fbank 为纯 numpy `asr/fbank.py`，推理走 base onnxruntime，分词器 base sentencepiece；与 funasr 版对拍通过（测试守护）；暂无 ITN 后处理 |
 | funasr（SenseVoiceSmall） | engine-funasr | legacy torch 路径；中/日/韩/粤/英；torch |
 | whisper（faster-whisper） | engine-whisper | ctranslate2，多语种，尺寸可选；CUDA 平台默认 |
 | anime-whisper | engine-whisper | 日文动漫/生肉特化 |
 | remote-whisper | 基础依赖 | 远程 GPU 服务器（livetranslate_server 包） |
-| mlx / whispercpp / nano | engine-mlx / engine-whispercpp / engine-nano | **extras 为空占位，绑定待 D13 spike 锁定**（pyproject 三组均为空列表），未落地能力 |
+| mlx / whispercpp | engine-mlx / engine-whispercpp | 死桩/空占位，随 mlx-whisper/whisper-cpp 删除（darwin 专属/无实现）。**Nano 不再是独立 ENGINE**——Nanos 作为 MODEL 活在 legacy "funasr" 引擎的模型下拉下（`engine-nano` 已从 pyproject/registry 删除） |
 
 ## 推荐逻辑（asr/registry.recommend_engine）
 
