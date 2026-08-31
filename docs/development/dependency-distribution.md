@@ -35,7 +35,7 @@
 
 ## 0. 结论先行
 
-1. **"打不出 Windows 安装包"不是操作者的错，是链路本身未闭环。** （决策前）仓库里 macOS/Linux 都有一键打包脚本（`scripts/package_macos.sh`、`package_linux.sh`），唯独 Windows 没有；Inno Setup 编译器不在依赖里、没有自动安装步骤；`installer.iss` 注释自认"编译于 CI，未在本机构建过"。任何人按现有文档操作都会卡住。
+1. **"打不出 Windows 安装包"不是操作者的错，是链路本身未闭环。** （决策前）Windows 无一键打包脚本；Inno Setup 编译器不在依赖里、没有自动安装步骤；`installer.iss` 注释自认"编译于 CI，未在本机构建过"。任何人按现有文档操作都会卡住。
 2. **"完整包 = 应用 + 引擎"的交付机制（ADR-006 引擎包）两端都未实现。** 生产端（构建引擎包 zip 的脚本）不存在；消费端（冻结版下载解压）不存在——GUI 里"安装缺失依赖"按钮在冻结版被显式禁用（`vad_tab.py:404-408`），只留一个 tooltip 占位。因此当前冻结版用户选 funasr / faster-whisper 后**没有安装路径**。
 3. **默认配置对多数用户是错的。** `pyproject.toml` 把 torch 硬路由到 PyTorch `cu126` 索引；README 的默认命令因此会让**没有 N 卡的用户下载约 3–4 GB 用不上的 CUDA 依赖**。CPU 变体要靠一长串 `--index ... --index-strategy unsafe-best-match` 黑话命令才能得到——这就是"接手配置有负担"的直接来源。
 4. **你设想的方向（轻安装包 + 运行时拉依赖 + 国内/国际镜像 + 按硬件自适应 + 设置内可管理）方向正确、可实现**，且与仓库现有资产（模型下载对话框、缓存管理页、无 torch 加速器探测、引擎状态探测）高度契合。但正确落法是分三步：**先补断点（引擎包双端 + Windows 一键脚本）→ 再组件化安装器 → 远期再评估内嵌 uv 运行时 venv（ADR-007）**，而不是一步跳到"源码 + uv"形态——后者会让"首启离线可用"这一底线消失。
@@ -66,7 +66,6 @@
 | sidecar（更新器）spec | ✅ | `packaging/sidecar.spec` |
 | Windows 安装器（Inno，每用户、无 UAC、静默更新桥） | 🔶 | `packaging/installer.iss`；注释自认未本机构建过；**无 LicenseFile 页、无 Components 页** |
 | 便携 zip | ✅ | `scripts/build_portable.py`；注意它期望 `dist/update_sidecar.exe`，而 sidecar.spec 注释写的是 `dist/update_sidecar/`——文档漂移 |
-| macOS DMG / Linux AppImage+deb+rpm 脚本 | 🔶 | `scripts/package_macos.sh`、`package_linux.sh`（存在；签名 Secrets 门控、待真机验收） |
 | **Windows 一键打包脚本** | ❌ | `scripts/` 下没有 `package_windows.*`；Windows 打包命令散落在 `release.yml`（bash 片段 + `choco install innosetup`），本机不可复现 |
 | CI 打包 | 🔶 | `release.yml` 链路完整但从未首跑（G7 待执行）；`ci.yml` 三平台只跑 lockfile+lint，Windows 腿跑 pytest，**不跑 pyinstaller** |
 
@@ -79,7 +78,7 @@
 | 无 torch 加速器探测（nvcuda.dll / nvidia-smi / procfs / Metal） | ✅ | `core/systeminfo.py` |
 | 模型下载（进度/断点/取消/双 hub ms-hf） | ✅ | `ui/dialogs.py:327` `ModelDownloadDialog` |
 | 模型缓存管理（占用/删除/打开目录） | ✅ | `ui/panel/tabs/cache_tab.py` |
-| zip 下载→sha256→解压→回滚 的可复用机制 | ✅ | `core/updater.py:184-204`（应用更新器，不是引擎安装） |
+| zip 下载→sha256→解压→回滚 的可复用机制 | ✅ | `ui/panel/tabs/about_tab._download_and_install`（setup.exe 更新路径，不是引擎安装） |
 | **引擎包 zip 生产端（构建脚本）** | ❌ | `scripts/` 无任何引擎包构建脚本；`release.yml` 无引擎包 job |
 | **引擎包消费端（冻结版下载解压到"引擎区"）** | ❌ | 全 `src/` 无引擎区路径定义、无解压逻辑；`vad_tab.py:404-408` 按钮禁用 + tooltip 占位 |
 | "引擎区"路径 | ❌ | `core/paths.py` 只有 models/transcripts/logs，没有 engines 目录 |
@@ -94,7 +93,7 @@
 
 ### 断点 1：Windows 打包无一键入口（卡住你本人的点）
 
-- 证据：`scripts/` 只有 `package_macos.sh` / `package_linux.sh`；`CLAUDE.md §3` 的打包冒烟只写 `pyinstaller` 一步，不提 iscc、不提便携 zip、不提 sidecar。
+- 证据：（决策时）`scripts/` 只有 macOS/Linux 打包脚本而无 Windows；`CLAUDE.md §3` 的打包冒烟只写 `pyinstaller` 一步，不提 iscc、不提便携 zip、不提 sidecar。
 - 影响：任何接手者在 Windows 上要自行拼出 4 步（base sync → 主 spec → sidecar spec → 装 iscc → iscc 编译 → build_portable），其中 iscc 的安装方式没有任何文档。
 - 修复：新增 `scripts/package_windows.ps1`，一条命令完成全部步骤（iscc 缺失时自动下载 Inno Setup 便携 zip 或提示 winget 安装）。
 
@@ -192,7 +191,7 @@
 |---|---|
 | 硬件探测 → 推荐卡片（CPU / CUDA 变体 + 体积） | `core/systeminfo.py`（已有，需扩展读驱动版本以映射 cu126/cu128 支持）+ `asr/registry.py` |
 | 镜像选择（模型源 ms/hf 已有；依赖源 PyPI 官方/清华/阿里 新增） | `modeling/manager._proxy_env` 模式扩展为索引切换 |
-| 引擎包下载/校验/解压/回滚 | `core/updater.py:184-204` 的 zip 机制 + `ModelDownloadDialog` 进度 UI |
+| 引擎包下载/校验/解压/回滚 | `ui/panel/tabs/about_tab._download_and_install` 的 setup.exe 下载/校验路径 + `ModelDownloadDialog` 进度 UI |
 | 占用/删除/重装/变体切换 | `cache_tab.py` 的统计与删除模式 |
 
 ### 5.2 交付侧：三步走（而非一步到位）

@@ -78,7 +78,6 @@ uv run mypy src
 | SEC-3 | hub_downloader.py:250 `dest = dest_root / entry.path` 零校验 | |
 | SEC-4 | manager.py:208,239 `snakers4/silero-vad:master` + trust_repo=True；:215-216,221-245 relaxed-SSL 回退；engines/sensevoice.py:50、engines/funasr_nano.py:55 trust_remote_code=True | vendor/funasr_nano/model.py:745 不改（vendored 纪律） |
 | SEC-6 | updater/swap.py:84-105 无 token、无路径约束、无换血前复核 | |
-| REL-1 | release.yml:33 VERSION=ref_name；Windows :79/:86 `${VERSION#v}` 剥 v；package_macos.sh:10、package_linux.sh:9 **不剥**；build_latest_json 期望无 v（release.yml:131-132）；**另：package_linux.sh:53-54 fpm `-v "$VERSION"` 也带 v**；workflow_dispatch 时 VERSION=分支名 | |
 | REL-2 | release.yml:106-107 `dist/*.exe`/`dist/*.zip` 会带上 update_sidecar.exe 与 preload zips；:144-145 Release 发布 `dist-all/**` 全部 | |
 | REL-3 | README.md:32 把 web installer 写成 Release 页默认推荐；CI 无其构建（P2 stub） | |
 | REL-4 | 重做执行计划.md:21,22,948,962 引用 `docs/benchmarks/`（不存在）与 `docs/g6-用户试跑清单.md`（已迁 docs/checklists/g6-user-test.md） | |
@@ -103,36 +102,6 @@ uv run mypy src
 ---
 
 ## 2. Phase 0：发布阻塞 + 启动崩溃 + 虚假声称清零（1–2 天）
-
-### P0-1【REL-1】tag 发布 v 前缀对齐（发布阻塞，最高优先级）
-
-**修法**（3 个文件）：
-
-1. `scripts/package_macos.sh:10`：
-   ```bash
-   VERSION="${VERSION:-0.1.0}"
-   VERSION="${VERSION#v}"
-   ```
-2. `scripts/package_linux.sh:9`：同上两行（fpm 版本号 :53-54 自动受益）。
-3. `.github/workflows/release.yml` 增加 fail-fast 与 dispatch 版本号来源，build job 第一步之后插入：
-   ```yaml
-   - name: Resolve version
-     shell: bash
-     run: |
-       if [[ "${{ github.event_name }}" == "push" ]]; then
-         [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || { echo "invalid tag: $VERSION"; exit 1; }
-       else
-         # workflow_dispatch：取 release-please manifest 版本，避免分支名变垃圾版本号
-         VERSION="v$(python - <<'EOF'
-   import json;print(json.load(open(".release-please-manifest.json"))["."])
-   EOF
-   )"
-         echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-       fi
-   ```
-   （注：env 级 `VERSION: ${{ github.ref_name }}` 保留，此步骤负责规范化覆盖。）
-
-**验收**：本地 `VERSION=v0.1.0 bash scripts/package_linux.sh`（可只验证到 AppImage 命名行）产物名无 v；推一个 `v0.0.1-rc.1` 测试 tag 走完整 release.yml，update-manifest 作业绿。
 
 ### P0-2【REL-2】Release 产物白名单化
 

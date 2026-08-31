@@ -341,7 +341,7 @@ engine-pack:  # 本地生成三个变体 lockfile
 | P1-3 | worker 注入 | `asr/client.py` config 加 `pythonpaths`；`asr/worker.py::worker_main` 注入；`tests/test_architecture.py` 加断言 | 冻结版装 cpu 引擎 → 切 faster-whisper → 真实转写通过 |
 | P1-4 | 变体探测与推荐 | `core/systeminfo.py` 扩展驱动版本解析 + 门槛常量 | 三平台单测（mock nvidia-smi 输出）；无 N 卡永远推荐 cpu |
 | P1-5 | 识别页卡片 UI | `ui/panel/tabs/vad_tab.py` 重构引擎状态区；i18n 新键双写 | UI 冒烟：四状态（未装/安装中/就绪/失败）+ 切换/删除/镜像全走通 |
-| P1-6 | 完整性门（Q6，KISS） | 新增 `core/integrity.py`（< 1s 快检：meta + 模型文件存在）；`app.py` 启动序列接入：首启与每次启动先过门，不完整进强制下载流程（复用首启向导与下载器），完成前进不了主界面；设置切换引擎/变体同样先过门 | 删除引擎 venv 后重启 → 强制修复流程 → 完成后进主界面；无网时重试 + 诊断可用；快检耗时 < 1s |
+| P1-6 | 完整性门（Q6，KISS） | `app.py::_runtime_gate_variant` 启动先过门：venv-backed 引擎缺变体 → `EngineBootstrapDialog`；缺模型 → `get_missing_models` + `ModelDownloadDialog`（独立 `core/integrity.py` 已删，无独立快检模块） | 删除引擎 venv 后重启 → 强制修复流程 → 完成后进主界面；无网时重试 + 诊断可用 |
 | P1-7 | 设置键与迁移 | `core/settings.py` 默认段；`ui/settings_bridge.py` | 旧 settings 无 `engine_runtime` 键时一切正常 |
 | P1-8 | 引擎包 zip 退役 | 删除 `vad_tab.py:404-408` 禁用逻辑与 `engine_pack_note` 占位；ADR-006 在计划附录标记为被取代 | 冻结版无死按钮 |
 
@@ -403,7 +403,7 @@ engine-pack:  # 本地生成三个变体 lockfile
 
 ## 附录：文件级改动清单（汇总）
 
-**新增**：`justfile`；`scripts/package_windows.ps1`；`scripts/build_runtime_lockfiles.py`；`runtime/lockfiles/{cpu,cu126,cu128}.lock`；`src/livetranslate/audio/fbank.py`；`src/livetranslate/core/engine_runtime.py`；`src/livetranslate/core/integrity.py`；`src/livetranslate/modeling/hub_downloader.py`；`tests/core/test_engine_runtime.py`；`tests/core/test_integrity.py`；`tests/audio/test_fbank_parity.py`；`tests/modeling/test_hub_downloader.py`
+**新增**：`justfile`；`scripts/package_windows.ps1`；`scripts/build_runtime_lockfiles.py`；`runtime/lockfiles/{cpu,cu126,cu128}.lock`；`src/livetranslate/audio/fbank.py`；`src/livetranslate/core/engine_runtime.py`；`src/livetranslate/modeling/hub_downloader.py`；`tests/core/test_engine_runtime.py`；`tests/audio/test_fbank_parity.py`；`tests/modeling/test_hub_downloader.py`
 
 **修改**：`core/paths.py`、`core/systeminfo.py`、`core/settings.py`、`modeling/manager.py`、`asr/client.py`、`asr/worker.py`、`asr/availability.py`、`asr/engines/sensevoice_onnx.py`、`ui/panel/tabs/vad_tab.py`、`ui/settings_bridge.py`、`app.py`、`updater/swap.py`、`packaging/livetranslate.spec`、`packaging/installer.iss`、`packaging/portable/start.cmd`、`scripts/build_portable.py`、`pyproject.toml`、`.github/workflows/release.yml`、`.github/workflows/ci.yml`、`i18n/{zh,en}.yaml`、`tests/test_architecture.py`、`tests/test_requirements.py`、`README.md`、`CONTRIBUTING.md`、`CLAUDE.md`、`docs/development/engine-packs.md`、`docs/development/licenses.md`、`docs/platform/{macos,remote-asr}.md`、`docs/checklists/g3-macos.md`、`docs/checklists/g7-release.md`
 

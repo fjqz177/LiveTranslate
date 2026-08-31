@@ -178,7 +178,6 @@ Ed25519 更新链正确（公钥随包 pin、先验签后解析、流式 sha256�
 - **Ed25519 私钥安全 ✅**：公钥 64 hex 随包、私钥 gitignored、`latest.json.sig` **live 验签通过**。
 
 ### 发布链问题
-- **[REL-1 · 高] 首个 v* tag 发布必挂**（亲验）：`release.yml:33` `VERSION=github.ref_name`（如 `v0.1.0`）→ Windows 侧剥 v（:79/:86）但 `package_macos.sh:20`/`package_linux.sh:41` **不剥** → 产物 `LiveTranslate-v0.1.0-macos.dmg` vs `build_latest_json`（:132）期望无 v → 文件缺失 → update-manifest 作业失败。workflow_dispatch 时 VERSION=分支名，产物版本号变垃圾。**修复：两个 shell 脚本加 `${VERSION#v}`（与 Windows 对齐），并限制 tag 格式。**
 - **[REL-2 · 中] Release 附带多 GB 无引用产物**：`release.yml:107` 上传 `dist/*.zip` 含 preload zips（各数 GB），latest.json 从不引用；`dist/*.exe` 附带 update_sidecar.exe（7.2MB）。
 - **[REL-3 · 中] README.md:32 把 web installer 写成 Release 页默认推荐**，但无 CI 构建——超前承诺。
 - **[REL-4 · 低] `重做执行计划.md:22,962` 陈旧路径**（`docs/g6-用户试跑清单.md` 已迁至 `docs/checklists/`）；`:21,948` 引用不存在的 `docs/benchmarks/`。
@@ -207,7 +206,6 @@ Ed25519 更新链正确（公钥随包 pin、先验签后解析、流式 sha256�
 
 | 序 | 级别 | 问题 | 位置 | 影响 |
 |---|---|---|---|---|
-| 1 | 🔴 | tag 发布 v 前缀不匹配 | release.yml:33,132 vs package_macos.sh:20 / package_linux.sh:41 | 首个 v* 发布失败 |
 | 2 | 🔴 | macOS 启动即崩（miniaudio 硬导入） | coreaudio.py:74 → registry.py:27 → app.py:157 | macOS 全不可用 |
 | 3 | 🔴 | 对比度守卫虚假声称 | theme.py / test_theme.py | 低对比度主题可上架 |
 | 4 | 🔴 | 日志含全部语音内容，诊断包脱敏失效 | pipeline.py:353,528,764,840 + diagnostics.py | 隐私承诺失效 |
@@ -238,5 +236,5 @@ Ed25519 更新链正确（公钥随包 pin、先验签后解析、流式 sha256�
 
 - **质量门**：`ruff check .` 全过 / `ruff format --check .` 215 文件 / `mypy src` 110 文件 0 issue / `pytest tests/` 555 passed + 1 弃用警告（i18n.py:17）。
 - **实测**：installer.iss 首 3 字节 `EF BB BF`；`sign_release.py verify latest.json latest.json.sig` → OK；dist 产物 84.00MB / 127.60MB；grep 全仓 contrast/luminance/描边/stroke → 零命中；grep `sk-` 仅测试夹具 `sk-test`。
-- **亲验**：release.yml:33→79/86/132 与 package_macos.sh:20 的 v 前缀链；coreaudio.py:74→registry.py:24-27→app.py:157 启动崩溃链；git 历史无密钥泄露、工作区干净、分支 rewrite。
+- **亲验**：coreaudio.py:74→registry.py:24-27→app.py:157 启动崩溃链；git 历史无密钥泄露、工作区干净、分支 rewrite。
 - **方法说明**：6 路 explore 子系统审查 + 1 路 deep 安全审查（security-research skill 流程）+ 质量门实跑 + 最高严重度发现人工复核；全部只读，未修改任何文件；本报告为唯一交付物。
