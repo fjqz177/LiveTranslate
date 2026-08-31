@@ -529,6 +529,14 @@ engine_status_needs_extras: "This engine needs extra components (model ~{size} G
 engine_status_needs_model: "Engine ready; the model downloads automatically on switch."
 engine_status_unsupported: "Not supported on this platform."
 engine_sensevoice_onnx_missing: "The SenseVoice ONNX engine is missing its model file. Run scripts/export_sensevoice_onnx.py to export the ONNX model, or place a community sensevoice-small.onnx into the sensevoice/ folder of the models directory."
+# Engine display names (recognition-page engine dropdown: vad_tab localizes via
+# t("engine_display_" + registry id))
+engine_display_faster_whisper: "Whisper (faster-whisper)"
+engine_display_sensevoice_onnx: "SenseVoice (ONNX, fast/light)"
+engine_display_sensevoice_funasr: "FunASR (SenseVoice, legacy torch path)"
+engine_display_anime_whisper: "Anime-Whisper (Japanese)"
+engine_display_remote: "Remote Whisper (LAN GPU server)"
+engine_tier_recommended: "Recommended"
 btn_install_engine: "Install missing deps"
 engine_installing: "Installing…"
 engine_install_failed: "Dependency install failed; see the log."

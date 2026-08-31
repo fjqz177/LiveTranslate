@@ -24,7 +24,12 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from livetranslate.asr.registry import ENGINE_REGISTRY, GUI_ENGINE_ORDER, engine_id_for_type
+from livetranslate.asr.registry import (
+    ENGINE_REGISTRY,
+    GUI_ENGINE_ORDER,
+    engine_display_key,
+    engine_id_for_type,
+)
 from livetranslate.core.i18n import LANGUAGES, t
 from livetranslate.modeling.manager import (
     DEFAULT_FUNASR_MODEL,
@@ -58,11 +63,16 @@ class VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin):
         )
         # M-MATRIX: build the dropdown from the single-source registry
         # (GUI_ENGINE_ORDER / ENGINE_REGISTRY) — userData is the registry id,
-        # label is the registry display_name. No index<->engine map lives here
-        # (selection, persist and restore all key on the id, not the index).
+        # label is the localized engine_display_* key (t("engine_display_" + id),
+        # with a tier badge on the recommended entry). No index<->engine map
+        # lives here (selection, persist and restore all key on the id, not the
+        # index; spec.display_name stays for diagnostics display).
         for engine_id in GUI_ENGINE_ORDER:
             spec = ENGINE_REGISTRY[engine_id]
-            self._asr_engine.addItem(spec.display_name, spec.id)
+            label = t(engine_display_key(spec.id))
+            if spec.tier == "recommended":
+                label += f"  ({t('engine_tier_recommended')})"
+            self._asr_engine.addItem(label, spec.id)
         # Restore the persisted worker-frontier engine_type back to its registry
         # id. engine_id_for_type returns None for unknown/legacy/mismatched
         # values; degrade to the first item instead of crashing (Task 6 gate).

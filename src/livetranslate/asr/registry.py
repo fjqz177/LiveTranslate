@@ -138,3 +138,16 @@ def engine_id_for_type(engine_type: str, platform: str = "win32") -> str | None:
     if engine_id not in engines_for_platform(platform):
         return None
     return engine_id
+
+
+def engine_display_key(engine_id: str) -> str:
+    """The i18n ``t()`` key for an engine's localized dropdown label.
+
+    Registry ids use hyphens (``faster-whisper``, ``sensevoice-onnx``) while the
+    i18n keys use underscores (``engine_display_faster_whisper``) — YAML keys
+    here are conventionally alphanumeric+underscore. This is the single
+    place that maps id -> key, so the panel dropdown (vad_tab.py) and the
+    ``tests/asr/test_engine_matrix.py`` matrix guard keep the same vocabulary
+    and can never drift apart.
+    """
+    return f"engine_display_{engine_id.replace('-', '_')}"
