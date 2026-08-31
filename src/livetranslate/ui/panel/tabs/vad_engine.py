@@ -140,7 +140,11 @@ class _EngineRuntimeMixin:
             # thread and leave stderr None — decode as UTF-8 with replacement.
             create = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             proc = subprocess.run(
-                cmd, cwd=str(PROJECT_ROOT), capture_output=True, encoding="utf-8", errors="replace",
+                cmd,
+                cwd=str(PROJECT_ROOT),
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
                 creationflags=create,
             )
             self._install_ok = proc.returncode == 0
