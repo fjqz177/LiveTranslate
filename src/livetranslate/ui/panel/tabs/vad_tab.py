@@ -1,9 +1,15 @@
-"""VAD / ASR tab: engine selection, devices, VAD thresholds and timing."""
+"""VAD / ASR tab: engine selection, devices, VAD thresholds and timing.
 
-from pathlib import Path
+M-SPLIT (2026-08-31): the engine-install / variant orchestration methods now
+live in ``vad_engine._EngineRuntimeMixin`` and the whisper-model-download
+methods in ``vad_whisper._WhisperDownloadMixin``; this module composes them
+into ``VadTab``. The ``engine_install_finished`` / ``runtime_progress`` signals
+stay on the concrete ``VadTab`` (the mixins are plain objects).
+"""
+
 from typing import ClassVar
 
-from PyQt6.QtCore import Qt, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -14,7 +20,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QPushButton,
     QSlider,
     QVBoxLayout,
@@ -24,18 +29,16 @@ from PyQt6.QtWidgets import (
 from livetranslate.core.i18n import LANGUAGES, t
 from livetranslate.modeling.manager import (
     DEFAULT_FUNASR_MODEL,
-    format_size,
     funasr_model_options,
     funasr_supports_padding,
-    list_local_faster_whisper_models,
     normalize_funasr_model_key,
-    resolve_custom_whisper_model,
 )
-from livetranslate.modeling.registry import WHISPER_SIZES
 from livetranslate.ui.panel._tab_base import TabBase
+from livetranslate.ui.panel.tabs.vad_engine import _EngineRuntimeMixin
+from livetranslate.ui.panel.tabs.vad_whisper import _WhisperDownloadMixin
 
 
-class VadTab(TabBase):
+class VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin):
     engine_install_finished = pyqtSignal()
     runtime_progress = pyqtSignal(str)
 
@@ -337,7 +340,7 @@ class VadTab(TabBase):
         self._energy_slider.setValue(energy_pm)
         self._energy_slider.valueChanged.connect(self._on_energy_changed)
         self._energy_slider.sliderReleased.connect(self.auto_save)
-        self._energy_label = QLabel(f"{energy_pm}\u2030")
+        self._energy_label = QLabel(f"{energy_pm}‰")
         self._energy_label.setFont(QFont("Consolas", 11, QFont.Weight.Bold))
         energy_layout.addWidget(QLabel(t("label_threshold")), 0, 0)
         energy_layout.addWidget(self._energy_slider, 0, 1)
@@ -421,198 +424,6 @@ class VadTab(TabBase):
     def _selected_engine_id(self) -> str:
         return self._ENGINE_IDS[self._asr_engine.currentIndex()]
 
-    def _refresh_engine_status(self) -> None:
-        import sys as _sys
-
-        from livetranslate.asr.availability import engine_status
-        from livetranslate.asr.registry import ENGINE_REGISTRY
-        from livetranslate.core import engine_runtime
-        from livetranslate.core.systeminfo import detect_accelerator, detect_variant
-
-        engine_id = self._selected_engine_id()
-        spec = ENGINE_REGISTRY.get(engine_id)
-        if spec is None:
-            return
-        status = engine_status(engine_id, _sys.platform)
-        active = engine_runtime.active_variant()
-        accel = detect_accelerator()
-        variant = active or detect_variant()
-        hardware = accel.device_name or t("runtime_hardware_cpu")
-
-        # P4: engine_status() probes the GUI import spec, which never sees
-        # the engine venv (site-packages are injected only into the ASR
-        # worker). A venv-backed engine with an active variant is installed —
-        # don't keep reporting needs-extras (which re-fires the install
-        # button and loops on "variant already installed").
-        if status == "needs-extras" and active:
-            status = "available"
-
-        if status == "available":
-            text = t("engine_status_available")
-        elif status == "not-implemented":
-            text = t("engine_status_not_implemented")
-        elif status == "needs-extras":
-            text = t("engine_status_needs_extras").format(size=spec.download_gb)
-        elif status == "needs-model":
-            text = t("engine_status_needs_model")
-        else:
-            text = t("engine_status_unsupported")
-        if active:
-            text += f"  ·  {t('runtime_variant')}: {active}  ·  {t('runtime_hardware')}: {hardware}"
-        elif not getattr(_sys, "frozen", False):
-            text += f"  ·  {t('runtime_hardware')}: {hardware}"
-        self._engine_status_label.setText(text)
-
-        frozen = bool(getattr(_sys, "frozen", False))
-        # Install button: frozen builds need the engine venv (install the
-        # recommended variant); dev builds sync uv extras.
-        if status == "needs-extras":
-            self._engine_install_btn.setEnabled(True)
-            self._engine_install_btn.setToolTip("")
-            self._engine_install_btn.setText(
-                t("runtime_install_variant").format(variant=variant)
-                if frozen
-                else t("btn_install_engine")
-            )
-            self._engine_install_btn.show()
-        else:
-            self._engine_install_btn.hide()
-        # Switch/remove: meaningful only when at least one venv exists.
-        if frozen and active:
-            self._runtime_switch_btn.setEnabled(False)  # single-variant MVP: switching
-            self._runtime_switch_btn.setToolTip(t("runtime_switch_hint"))
-            self._runtime_switch_btn.show()
-            self._runtime_remove_btn.show()
-        else:
-            self._runtime_switch_btn.hide()
-            self._runtime_remove_btn.hide()
-
-    def _on_mirror_changed(self) -> None:
-        s = self.settings
-        prefs = dict(s.get("engine_runtime") or {})
-        prefs["mirror"] = self._runtime_mirror.currentData()
-        s["engine_runtime"] = prefs
-        self.auto_save()
-
-    def _install_engine_deps(self) -> None:
-        import sys as _sys
-
-        if not getattr(_sys, "frozen", False):
-            self._install_dev_extras()
-            return
-        self._install_frozen_variant()
-
-    def _install_dev_extras(self) -> None:
-        import shutil
-        import subprocess
-        import threading
-
-        from livetranslate.asr.availability import EXTRAS_PROBE_MAP, extras_installed
-        from livetranslate.asr.registry import ENGINE_REGISTRY
-        from livetranslate.core.paths import PROJECT_ROOT
-
-        if shutil.which("uv") is None:
-            QMessageBox.warning(self, t("btn_install_engine"), t("engine_install_needs_uv"))
-            return
-        spec = ENGINE_REGISTRY[self._selected_engine_id()]
-        extras = list(spec.extras)
-        # uv sync prunes unlisted groups — keep every already-installed extra.
-        for other in EXTRAS_PROBE_MAP:
-            if other not in extras and extras_installed(EXTRAS_PROBE_MAP[other]):
-                extras.append(other)
-        cmd = ["uv", "sync"] + [f"--extra={e}" for e in extras]
-        self._install_ok = False
-        self._engine_install_btn.setEnabled(False)
-        self._engine_install_btn.setText(t("engine_installing"))
-
-        def _run() -> None:
-            # uv emits UTF-8; locale decoding (GBK) can crash the reader
-            # thread and leave stderr None — decode as UTF-8 with replacement.
-            proc = subprocess.run(
-                cmd, cwd=str(PROJECT_ROOT), capture_output=True, encoding="utf-8", errors="replace"
-            )
-            self._install_ok = proc.returncode == 0
-            self._install_tail = (proc.stderr or "")[-400:]
-            self.engine_install_finished.emit()
-
-        threading.Thread(target=_run, daemon=True).start()
-
-    def _install_frozen_variant(self) -> None:
-        import threading
-
-        from livetranslate.core.systeminfo import detect_variant
-        from livetranslate.core.uv_runner import install_variant
-
-        variant = detect_variant()
-        prefs = self.settings.get("engine_runtime") or {}
-        mirror = prefs.get("mirror", "auto")
-        self._install_ok = False
-        self._install_tail = ""
-        self._engine_install_btn.setEnabled(False)
-        self._engine_install_btn.setText(t("engine_installing"))
-
-        def _progress(message: str) -> None:
-            self.runtime_progress.emit(message)
-
-        def _run() -> None:
-            from livetranslate.core.version import app_version
-
-            try:
-                install_variant(
-                    variant,
-                    app_version=app_version(),
-                    pypi_mirror=mirror,
-                    progress_cb=_progress,
-                )
-                self._install_ok = True
-            except Exception as exc:  # UvRunnerError and friends → visible retry
-                self._install_ok = False
-                self._install_tail = str(exc)
-            self.engine_install_finished.emit()
-
-        threading.Thread(target=_run, daemon=True).start()
-
-    def _switch_variant(self) -> None:
-        from livetranslate.core import engine_runtime
-
-        variants = engine_runtime.installed_variants()
-        if len(variants) < 2:
-            QMessageBox.information(self, t("runtime_btn_switch"), t("runtime_switch_hint"))
-            return
-        current = engine_runtime.active_variant()
-        target = next((v for v in variants if v != current), None)
-        if target:
-            engine_runtime.activate(target)
-            self._refresh_engine_status()
-            QMessageBox.information(self, t("runtime_btn_switch"), t("runtime_restart_hint"))
-
-    def _remove_variant(self) -> None:
-        from livetranslate.core import engine_runtime
-
-        active = engine_runtime.active_variant()
-        if not active:
-            return
-        answer = QMessageBox.question(
-            self,
-            t("runtime_btn_remove"),
-            t("runtime_remove_confirm").format(variant=active),
-        )
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-        engine_runtime.remove_variant(active)
-        self._refresh_engine_status()
-
-    @pyqtSlot()
-    def _on_engine_install_finished(self) -> None:
-        self._engine_install_btn.setText(t("btn_install_engine"))
-        self._refresh_engine_status()
-        if not self._install_ok:
-            QMessageBox.warning(
-                self,
-                t("btn_install_engine"),
-                t("engine_install_failed") + chr(10) + str(getattr(self, "_install_tail", "")),
-            )
-
     def collect(self):
         """Write this tab's widget state into the shared settings dict."""
         self.settings["asr_language"] = self.get_asr_lang_code()
@@ -695,89 +506,6 @@ class VadTab(TabBase):
         value = self._whisper_size_combo.currentData()
         return str(value) if value else self._whisper_size_combo.currentText()
 
-    def _populate_whisper_models(self, saved_value: str):
-        self._whisper_size_combo.clear()
-        for size in WHISPER_SIZES:
-            self._whisper_size_combo.addItem(size, size)
-
-        local_prefix = t("whisper_local_prefix")
-        for item in list_local_faster_whisper_models():
-            idx = self._whisper_size_combo.count()
-            self._whisper_size_combo.addItem(f"{local_prefix}: {item['name']}", item["path"])
-            self._whisper_size_combo.setItemData(idx, item["path"], Qt.ItemDataRole.ToolTipRole)
-
-        selected = resolve_custom_whisper_model(saved_value) or saved_value
-        idx = self._whisper_size_combo.findData(selected)
-        if idx < 0:
-            idx = self._whisper_size_combo.findText(saved_value)
-        if idx < 0 and selected:
-            label = f"{t('whisper_missing_local')}: {Path(str(selected)).name}"
-            idx = self._whisper_size_combo.count()
-            self._whisper_size_combo.addItem(label, selected)
-            self._whisper_size_combo.setItemData(idx, str(selected), Qt.ItemDataRole.ToolTipRole)
-        if idx >= 0:
-            self._whisper_size_combo.setCurrentIndex(idx)
-
-    def _set_whisper_status(self, text: str, kind: str) -> None:
-        """Status text with a theme-aware color (see _chrome QSS rules)."""
-        self._whisper_status.setText(text)
-        self._whisper_status.setProperty("status", kind)
-        style = self._whisper_status.style()
-        style.unpolish(self._whisper_status)
-        style.polish(self._whisper_status)
-
-    def _update_whisper_size_label(self):
-        from livetranslate.modeling.manager import is_asr_cached
-        from livetranslate.modeling.registry import MODEL_SIZE_BYTES
-
-        size = self._selected_whisper_model()
-        cached = is_asr_cached("whisper", size, self.settings.get("hub", "ms"))
-        if size not in WHISPER_SIZES:
-            if cached:
-                self._set_whisper_status(t("whisper_local_ready"), "ok")
-            else:
-                self._set_whisper_status(t("whisper_invalid_local"), "error")
-            self._whisper_dl_btn.setEnabled(False)
-            return
-        if cached:
-            self._set_whisper_status(t("whisper_already_cached"), "ok")
-            self._whisper_dl_btn.setEnabled(False)
-        else:
-            est = MODEL_SIZE_BYTES.get(f"whisper-{size}", 0)
-            self._set_whisper_status(f"~{format_size(est)}", "none")
-            self._whisper_dl_btn.setEnabled(True)
-
-    def _on_whisper_size_changed(self):
-        self.settings["whisper_model_size"] = self._selected_whisper_model()
-        self._update_whisper_size_label()
-        # If already cached, switch engine immediately
-        from livetranslate.modeling.manager import is_asr_cached
-
-        size = self._selected_whisper_model()
-        if is_asr_cached("whisper", size, self.settings.get("hub", "ms")):
-            self.auto_save()
-
-    def _download_whisper(self):
-        from livetranslate.modeling.manager import get_missing_models, is_asr_cached
-
-        size = self._selected_whisper_model()
-        if size not in WHISPER_SIZES:
-            return
-        hub = self.settings.get("hub", "ms")
-        if is_asr_cached("whisper", size, hub):
-            return
-        missing = get_missing_models("whisper", size, hub)
-        missing = [m for m in missing if m["type"] != "silero-vad"]
-        if not missing:
-            return
-        from livetranslate.ui.dialogs import ModelDownloadDialog
-
-        dlg = ModelDownloadDialog(missing, hub=hub, parent=self.panel)
-        if dlg.exec() == dlg.DialogCode.Accepted:
-            self._update_whisper_size_label()
-            # Switch to Whisper engine with the downloaded size
-            self.auto_save()
-
     # ── VAD / timing slots ──
 
     def _on_silence_mode_changed(self, index):
@@ -805,7 +533,7 @@ class VadTab(TabBase):
     def _on_energy_changed(self, value):
         val = value / 1000.0
         self.settings["energy_threshold"] = val
-        self._energy_label.setText(f"{value}\u2030")
+        self._energy_label.setText(f"{value}‰")
         if not self._energy_slider.isSliderDown():
             self.auto_save()
 
