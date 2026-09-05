@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QFormLayout,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -104,20 +105,10 @@ class VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin):
         self._runtime_remove_btn = QPushButton(t("runtime_btn_remove"))
         self._runtime_remove_btn.hide()
         self._runtime_remove_btn.clicked.connect(self._remove_variant)
-        self._runtime_mirror = QComboBox()
-        self._runtime_mirror.addItem(t("runtime_mirror_auto"), "auto")
-        self._runtime_mirror.addItem(t("runtime_mirror_official"), "official")
-        self._runtime_mirror.addItem(t("runtime_mirror_tsinghua"), "tsinghua")
-        self._runtime_mirror.addItem(t("runtime_mirror_aliyun"), "aliyun")
-        mirror = s.get("engine_runtime", {}).get("mirror", "auto")
-        idx = self._runtime_mirror.findData(mirror)
-        self._runtime_mirror.setCurrentIndex(idx if idx >= 0 else 0)
-        self._runtime_mirror.currentIndexChanged.connect(self._on_mirror_changed)
         self._engine_status_row = QWidget()
         status_row = QHBoxLayout(self._engine_status_row)
         status_row.setContentsMargins(0, 0, 0, 0)
         status_row.addWidget(self._engine_status_label, 1)
-        status_row.addWidget(self._runtime_mirror)
         status_row.addWidget(self._engine_install_btn)
         status_row.addWidget(self._runtime_switch_btn)
         status_row.addWidget(self._runtime_remove_btn)
@@ -250,19 +241,16 @@ class VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin):
         asr_layout.addWidget(self._mic_device, 7, 1)
         self._mic_device.currentIndexChanged.connect(self.auto_save)
 
-        self._hub_combo = QComboBox()
-        self._hub_combo.addItems([t("hub_modelscope"), t("hub_huggingface")])
-        saved_hub = s.get("hub", "ms")
-        self._hub_combo.setCurrentIndex(0 if saved_hub == "ms" else 1)
-        asr_layout.addWidget(QLabel(t("label_hub")), 8, 0)
-        asr_layout.addWidget(self._hub_combo, 8, 1)
-        self._hub_combo.currentIndexChanged.connect(self.auto_save)
-
         # Engine availability status lives inside the engine group, right
         # under the engine picker it describes.
-        asr_layout.addWidget(self._engine_status_row, 10, 0, 1, 2)
+        asr_layout.addWidget(self._engine_status_row, 8, 0, 1, 2)
 
         layout.addWidget(asr_group)
+
+        # Download source (model hub + pypi/torch mirror + proxy) moved from
+        # the old first-run wizard into the recognition page; collapsed by
+        # default to keep the page clean.
+        layout.addWidget(self._build_download_source_group())
 
         # Whisper model download — only visible when engine is Whisper
         self._whisper_group = QGroupBox(t("group_download_whisper"))
@@ -434,6 +422,93 @@ class VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin):
         value = self._asr_engine.currentData()
         return str(value) if value is not None else GUI_ENGINE_ORDER[0]
 
+    def _build_download_source_group(self) -> QWidget:
+        """Collapsed "download source" group: model hub + pypi/torch mirror +
+        the proxy used for model & engine downloads.
+
+        Relocated from the old first-run wizard's advanced group into the
+        recognition page — env-fill now lives in Settings. A checkable group
+        box with a hidden body keeps the default page clean: the options only
+        appear once the user ticks the group header.
+        """
+        group = QGroupBox(t("group_download_source"))
+        group.setCheckable(True)
+        group.setChecked(False)  # collapsed: ordinary users never need these
+        body = QWidget()
+        form = QFormLayout(body)
+        form.setContentsMargins(0, 0, 0, 0)
+        outer = QVBoxLayout(group)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(body)
+        group.toggled.connect(lambda checked: body.setVisible(checked))
+        body.setVisible(False)
+
+        s = self.settings
+        # Widgets set their initial index BEFORE the change-signal connect
+        # (the existing vad_tab convention): setCurrentIndex fires
+        # currentIndexChanged, and calling auto_save() during __init__ would
+        # run before ControlPanel._save_timer exists.
+        self._hub_combo = QComboBox()
+        self._hub_combo.addItems([t("hub_modelscope"), t("hub_huggingface")])
+        saved_hub = s.get("hub", "ms")
+        self._hub_combo.setCurrentIndex(0 if saved_hub == "ms" else 1)
+        self._hub_combo.currentIndexChanged.connect(self.auto_save)
+        form.addRow(t("label_hub"), self._hub_combo)
+
+        self._runtime_mirror = QComboBox()
+        for _key, _label in (
+            ("auto", t("runtime_mirror_auto")),
+            ("official", t("runtime_mirror_official")),
+            ("tsinghua", t("runtime_mirror_tsinghua")),
+            ("aliyun", t("runtime_mirror_aliyun")),
+            ("nju", t("runtime_mirror_nju")),
+            ("ustc", t("runtime_mirror_ustc")),
+        ):
+            self._runtime_mirror.addItem(_label, _key)
+        mirror = s.get("engine_runtime", {}).get("mirror", "auto")
+        idx = self._runtime_mirror.findData(mirror)
+        self._runtime_mirror.setCurrentIndex(idx if idx >= 0 else 0)
+        self._runtime_mirror.currentIndexChanged.connect(self._on_mirror_changed)
+        form.addRow(t("label_pypi_mirror"), self._runtime_mirror)
+
+        self._torch_mirror = QComboBox()
+        self._torch_mirror.addItem(t("torch_mirror_official"), "official")
+        self._torch_mirror.addItem(t("torch_mirror_nju"), "nju")
+        torch_mirror = s.get("engine_runtime", {}).get("torch_mirror", "official")
+        idx = self._torch_mirror.findData(torch_mirror)
+        self._torch_mirror.setCurrentIndex(idx if idx >= 0 else 0)
+        self._torch_mirror.currentIndexChanged.connect(self._on_torch_mirror_changed)
+        form.addRow(t("label_torch_mirror"), self._torch_mirror)
+
+        self._proxy_mode = QComboBox()
+        self._proxy_mode.addItems([t("proxy_none"), t("proxy_system"), t("proxy_custom")])
+        saved_proxy = s.get("download_proxy", "system")
+        self._proxy_mode.setCurrentIndex({"none": 0, "system": 1, "custom": 2}.get(saved_proxy, 1))
+        self._proxy_mode.currentIndexChanged.connect(self._on_proxy_changed)
+        self._proxy_url = QLineEdit()
+        self._proxy_url.setPlaceholderText("http://127.0.0.1:7890")
+        self._proxy_url.editingFinished.connect(self._on_proxy_changed)
+        self._proxy_url.setEnabled(self._proxy_mode.currentIndex() == 2)
+        form.addRow(t("label_proxy"), self._proxy_mode)
+        form.addRow(t("label_proxy_url"), self._proxy_url)
+        self.settings["download_proxy"] = self._download_proxy_value()
+
+        return group
+
+    def _on_proxy_changed(self) -> None:
+        """Enable the custom URL only in custom mode; persist downloads proxy."""
+        self._proxy_url.setEnabled(self._proxy_mode.currentIndex() == 2)
+        self.settings["download_proxy"] = self._download_proxy_value()
+        self.auto_save()
+
+    def _download_proxy_value(self) -> str:
+        index = self._proxy_mode.currentIndex()
+        if index == 1:
+            return "system"
+        if index == 2:
+            return self._proxy_url.text().strip() or "system"
+        return "none"
+
     def collect(self):
         """Write this tab's widget state into the shared settings dict."""
         self.settings["asr_language"] = self.get_asr_lang_code()
@@ -464,6 +539,7 @@ class VadTab(TabBase, _EngineRuntimeMixin, _WhisperDownloadMixin):
         else:
             self.settings["mic_device"] = self._mic_device.currentText()
         self.settings["hub"] = "ms" if self._hub_combo.currentIndex() == 0 else "hf"
+        self.settings["download_proxy"] = self._download_proxy_value()
         self.settings["sensevoice_pad_seconds"] = round(self._sensevoice_pad_seconds.value(), 2)
         self.settings["whisper_pad_seconds"] = round(self._whisper_pad_seconds.value(), 2)
         self._on_timing_changed()
