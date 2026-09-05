@@ -10,6 +10,7 @@ root). Qt-free; the only collaborators it reads are ``modeling.manager``,
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -52,6 +53,10 @@ class WorkerSwitchPlan:
     cached: bool
     sensevoice_missing: bool = False
     already_ready: bool = False
+    # Frozen + venv-backed engine without an installed runtime variant: the
+    # engine's python deps aren't there, so a model download would be wasted —
+    # the caller must install the runtime FIRST (user report, 2026-09-01).
+    runtime_missing: bool = False
 
 
 def build_worker_config(config, settings, ctl, engine_type: str) -> WorkerSwitchPlan:
@@ -112,6 +117,14 @@ def build_worker_config(config, settings, ctl, engine_type: str) -> WorkerSwitch
     already_ready = ctl.is_ready_with_signature(signature)
 
     cached = is_asr_cached(engine_type, cache_model_key, hub)
+    # Frozen + venv-backed engine with no installed variant: deps not yet
+    # present, so a model download would be wasted. The caller must install the
+    # runtime variant first, then re-plan (deps ready -> model download OK).
+    runtime_missing = (
+        engine_type in engine_runtime.VENV_BACKED_ENGINES
+        and getattr(sys, "frozen", False)
+        and engine_runtime.active_variant() is None
+    )
 
     display_name = ASR_DISPLAY_NAMES.get(engine_type, engine_type)
     if engine_type == "whisper":
@@ -183,4 +196,5 @@ def build_worker_config(config, settings, ctl, engine_type: str) -> WorkerSwitch
         cached=cached,
         sensevoice_missing=sensevoice_missing,
         already_ready=already_ready,
+        runtime_missing=runtime_missing,
     )

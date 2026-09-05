@@ -1,12 +1,13 @@
-"""Engine bootstrap dialog (plan §5.2): engine runtime + variant install.
+"""Engine runtime install dialog (recognition page, on-demand).
 
-Replaces the old two-stage "download-in-wizard + separate RuntimeInstallDialog"
-flow. The integrity gate refuses to open the main UI while a venv-backed engine
-has no runtime variant installed; this dialog runs the embedded-uv install with
-live progress, auto-selects the recommended variant (switchable), offers retry
-on failure and never silently skips — "install, then continue" is the only path
-in. Model download stays on the unified missing-model check (ModelDownloadDialog),
-which covers every engine; this dialog owns the venv-backed runtime variant.
+Replaces both the old first-launch integrity gate and the two-stage
+"download-in-wizard + separate RuntimeInstallDialog" flow. Opened from the
+recognition page's "install engine" button: it runs the embedded-uv variant
+install with live progress streaming into a scrollable output panel,
+auto-selects the recommended variant (switchable), offers retry on failure and
+never silently skips — the user sees every stage and can close (cancel) any
+time, which aborts a running install so the engine area is never stranded.
+Model download stays on the unified missing-model check (ModelDownloadDialog).
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from PyQt6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QVBoxLayout,
@@ -45,16 +47,30 @@ def _resolve_install_variant():
 
 
 class EngineBootstrapDialog(QDialog):
-    """Blocking install dialog: auto-detected (switchable) variant + progress."""
+    """Blocking install dialog: auto-detected (switchable) variant + progress.
+
+    Opened on-demand from the recognition page (and formerly the first-launch
+    gate): the embedded-uv install runs in a worker thread, stage progress and
+    errors stream into a scrollable output panel, and the user can close it any
+    time (a running install is aborted so the engine area is never stranded in
+    the ``installing`` state).
+    """
 
     _progress_signal = pyqtSignal(str)
 
-    def __init__(self, variant: str, mirror: str = "auto", parent=None):
+    def __init__(
+        self,
+        variant: str,
+        mirror: str = "auto",
+        torch_mirror: str = "official",
+        parent=None,
+    ):
         super().__init__(parent)
         self.setWindowTitle(t("runtime_gate_title"))
         self.setMinimumWidth(520)
         self._variants = ("cpu", "cu126")
         self._mirror = mirror
+        self._torch_mirror = torch_mirror
         self._ok = False
         self._error = ""
         self._thread: threading.Thread | None = None
@@ -90,13 +106,24 @@ class EngineBootstrapDialog(QDialog):
         self._bar.hide()
         layout.addWidget(self._bar)
 
+        # Scrollable live output: every stage message and the uv error tail
+        # land here so the user sees real progress, not just a spinner.
+        self._log = QPlainTextEdit()
+        self._log.setReadOnly(True)
+        self._log.setObjectName("installLog")
+        self._log.setMaximumHeight(150)
+        self._log.hide()
+        layout.addWidget(self._log)
+
         buttons = QHBoxLayout()
         self._retry_btn = QPushButton(t("runtime_gate_retry"))
         self._retry_btn.clicked.connect(self._start_install)
         self._retry_btn.hide()
         buttons.addWidget(self._retry_btn)
         buttons.addStretch(1)
-        self._quit_btn = QPushButton(t("runtime_gate_skip"))  # "稍后再说" -> enter the main UI
+        # On-demand popup (recognition page): closing is a cancel, not a way
+        # past a blocking gate, so "Close" reads better than "稍后再说".
+        self._quit_btn = QPushButton(t("btn_close"))
         self._quit_btn.clicked.connect(self.reject)
         buttons.addWidget(self._quit_btn)
         layout.addLayout(buttons)
@@ -126,6 +153,7 @@ class EngineBootstrapDialog(QDialog):
                     variant,
                     app_version=app_version(),
                     pypi_mirror=self._mirror,
+                    torch_mirror=self._torch_mirror,
                     progress_cb=self._progress_signal.emit,
                 )
                 self._ok = True
@@ -154,12 +182,21 @@ class EngineBootstrapDialog(QDialog):
             )
             self._retry_btn.show()
             self._bar.hide()
+            self._append_log(self._error)
             return
         # Live stage text + a bounded busy bar once pip installs (the heavy,
         # bounded part) — a real progress readout rather than a silent label.
         self._status.setText(message)
+        self._append_log(message)
         if any(k in message.lower() for k in ("pip install", "installing", "wheels")):
             self._bar.setRange(0, 0)
+
+    def _append_log(self, text: str) -> None:
+        """Append a line to the scrollable output panel (shown on first use)."""
+        if not text:
+            return
+        self._log.show()
+        self._log.appendPlainText(text)
 
     def reject(self) -> None:
         """'稍后再说': cancel a running install so state is not stuck installing."""

@@ -104,13 +104,38 @@ class _EngineRuntimeMixin:
         s["engine_runtime"] = prefs
         self.auto_save()
 
+    def _on_torch_mirror_changed(self) -> None:
+        s = self.settings
+        prefs = dict(s.get("engine_runtime") or {})
+        prefs["torch_mirror"] = self._torch_mirror.currentData()
+        s["engine_runtime"] = prefs
+        self.auto_save()
+
     def _install_engine_deps(self) -> None:
         import sys as _sys
 
         if not getattr(_sys, "frozen", False):
             self._install_dev_extras()
             return
-        self._install_frozen_variant()
+        self._open_engine_install_popup()
+
+    def _open_engine_install_popup(self) -> None:
+        """Frozen: open the engine-install dialog (live output) instead of an
+        inline thread. A completed install is picked up by the worker on the
+        next start; closing (cancel) aborts a running install so the engine
+        area is never stranded in ``installing``."""
+        from livetranslate.core.systeminfo import detect_variant
+        from livetranslate.ui.dependency_dialog import EngineBootstrapDialog
+
+        prefs = self.settings.get("engine_runtime") or {}
+        dlg = EngineBootstrapDialog(
+            detect_variant(),
+            mirror=prefs.get("mirror", "auto"),
+            torch_mirror=prefs.get("torch_mirror", "official"),
+            parent=self.panel,
+        )
+        dlg.exec()
+        self._refresh_engine_status()
 
     def _install_dev_extras(self) -> None:
         import shutil
@@ -149,41 +174,6 @@ class _EngineRuntimeMixin:
             )
             self._install_ok = proc.returncode == 0
             self._install_tail = (proc.stderr or "")[-400:]
-            self.engine_install_finished.emit()
-
-        threading.Thread(target=_run, daemon=True).start()
-
-    def _install_frozen_variant(self) -> None:
-        import threading
-
-        from livetranslate.core.systeminfo import detect_variant
-        from livetranslate.core.uv_runner import install_variant
-
-        variant = detect_variant()
-        prefs = self.settings.get("engine_runtime") or {}
-        mirror = prefs.get("mirror", "auto")
-        self._install_ok = False
-        self._install_tail = ""
-        self._engine_install_btn.setEnabled(False)
-        self._engine_install_btn.setText(t("engine_installing"))
-
-        def _progress(message: str) -> None:
-            self.runtime_progress.emit(message)
-
-        def _run() -> None:
-            from livetranslate.core.version import app_version
-
-            try:
-                install_variant(
-                    variant,
-                    app_version=app_version(),
-                    pypi_mirror=mirror,
-                    progress_cb=_progress,
-                )
-                self._install_ok = True
-            except Exception as exc:  # UvRunnerError and friends → visible retry
-                self._install_ok = False
-                self._install_tail = str(exc)
             self.engine_install_finished.emit()
 
         threading.Thread(target=_run, daemon=True).start()

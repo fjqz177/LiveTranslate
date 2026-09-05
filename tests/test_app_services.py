@@ -8,6 +8,7 @@ these tests need no QApplication — the plan/routing logic under test is pure.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -193,6 +194,33 @@ def test_already_ready_flag(_patch_state):
         _base_config(), {"asr_engine": "whisper"}, _FakeCtl(ready=True), "whisper"
     )
     assert plan.already_ready is True
+
+
+def _patch_frozen(monkeypatch):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+
+def test_runtime_missing_for_frozen_venv_backed_without_variant(_patch_state, monkeypatch):
+    """User report 2026-09-01: a venv-backed engine (frozen build, no installed
+    variant) must flag runtime_missing so the caller installs the deps BEFORE
+    downloading a model — otherwise the downloaded model can't be loaded."""
+    _patch_frozen(monkeypatch)
+    plan = build_worker_config(_base_config(), {"asr_engine": "whisper"}, _FakeCtl(), "whisper")
+    assert plan.runtime_missing is True
+    plan = build_worker_config(_base_config(), {"asr_engine": "funasr"}, _FakeCtl(), "funasr")
+    assert plan.runtime_missing is True
+    # Base-native sensevoice-onnx needs no runtime variant.
+    plan = build_worker_config(
+        _base_config(), {"asr_engine": "sensevoice-onnx"}, _FakeCtl(), "sensevoice-onnx"
+    )
+    assert plan.runtime_missing is False
+
+
+def test_runtime_not_missing_when_variant_installed(_patch_state, monkeypatch):
+    _patch_frozen(monkeypatch)
+    _patch_variant(monkeypatch, "cpu")
+    plan = build_worker_config(_base_config(), {"asr_engine": "whisper"}, _FakeCtl(), "whisper")
+    assert plan.runtime_missing is False
 
 
 # ── apply_settings: routing to collaborators ─────────────────────────────
