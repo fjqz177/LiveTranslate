@@ -33,11 +33,10 @@ from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QSystemTrayIcon
 from livetranslate.asr.controller import AsrController
 from livetranslate.audio.registry import create_audio_backend
 from livetranslate.audio.vad.processor import VADProcessor
-from livetranslate.core import engine_runtime
 from livetranslate.core.i18n import resolve_ui_lang, set_lang, t
 from livetranslate.core.paths import LOG_DIR, PROJECT_ROOT, transcripts_dir
 from livetranslate.core.pipeline import Pipeline
-from livetranslate.core.settings import SETTINGS_FILE, load_user_settings
+from livetranslate.core.settings import load_user_settings
 from livetranslate.core.transcript_writer import TranscriptWriter
 from livetranslate.core.translator import Translator
 from livetranslate.modeling.manager import (
@@ -556,28 +555,6 @@ class LiveTranslateApp:
         self._pipeline.resume()
 
 
-def _runtime_gate_variant(settings: dict) -> str | None:
-    """Variant the integrity gate must install, or None when the gate passes.
-
-    Frozen builds only: a venv-backed engine (whisper/funasr/anime-whisper)
-    with no installed variant returns the recommended one; base-native
-    engines (sensevoice-onnx, remote) and dev builds return None.
-    """
-    if not getattr(sys, "frozen", False):
-        return None
-    engine = (settings.get("asr_engine") or "").strip()
-    if engine not in engine_runtime.VENV_BACKED_ENGINES:
-        return None
-    from livetranslate.core.systeminfo import detect_variant
-
-    if engine_runtime.active_variant():
-        return None
-    prefs = settings.get("engine_runtime")
-    if isinstance(prefs, dict) and prefs.get("variant") not in (None, "auto"):
-        return str(prefs["variant"])
-    return detect_variant()
-
-
 def main():
     # CI/frozen-build smoke mode (L4 打包冒烟, §7.4): the real startup path
     # runs offscreen with a fresh portable dir (env set in __main__), skips
@@ -658,63 +635,11 @@ def main():
             )
         sys.exit(0)
 
-    # First launch: one config wizard (languages + translation API + advanced
-    # hub/proxy defaults). It persists settings via a single `save_first_run()`
-    # write; model download is NOT its job — the unified missing-model check
-    # below handles first launch and re-launch alike. Smoke skips interactive
-    # dialogs.
-    if not SETTINGS_FILE.exists() and not _SMOKE:
-        from livetranslate.ui.wizard import FirstRunWizard
-
-        wizard = FirstRunWizard()
-        if wizard.exec() != QDialog.DialogCode.Accepted:
-            sys.exit(0)
-        wizard.save_first_run()
-        saved = load_user_settings()
-        log.info("First-run wizard completed")
-
-    # Missing models → download dialog (first launch and re-launch both take
-    # this path; the config wizard no longer downloads).
+    # First launch goes straight into the main UI — no forced wizard, missing-
+    # model download, or engine integrity gate. All env-fill (model download +
+    # engine + mirror/proxy source) happens on-demand in the recognition page;
+    # the overlay empty-state guide routes there. Smoke (CI) skips dialogs.
     saved = saved or {}
-    current_engine = saved.get("asr_engine", config["asr"].get("asr_engine", "funasr"))
-    missing = get_missing_models(
-        current_engine,
-        (
-            saved.get("funasr_model", config["asr"].get("funasr_model"))
-            if current_engine == "funasr"
-            else saved.get("whisper_model_size", config["asr"]["model_size"])
-        ),
-        saved.get("hub", "ms"),
-    )
-    if missing and not _SMOKE:
-        log.info(f"Missing models: {[m['name'] for m in missing]}")
-        dlg = ModelDownloadDialog(
-            missing,
-            hub=saved.get("hub", "ms"),
-            proxy=saved.get("download_proxy", "system"),
-        )
-        if dlg.exec() != QDialog.DialogCode.Accepted:
-            # Skip into the main UI: the missing model surfaces in the
-            # recognition page / overlay guide (user installs it there).
-            log.info("Model download skipped; recognition will need it")
-
-    # Engine bootstrap gate (§5.2): a venv-backed engine requires an installed
-    # runtime variant before ASR works. Skipping it just leaves recognition
-    # not-ready — the recognition page offers a one-click install. Frozen
-    # builds only; dev builds manage extras via uv sync.
-    required_variant = _runtime_gate_variant(saved or {})
-    if required_variant and not _SMOKE:
-        from livetranslate.ui.dependency_dialog import EngineBootstrapDialog
-
-        log.info(f"Engine bootstrap: installing {required_variant}")
-        gate = EngineBootstrapDialog(
-            required_variant,
-            mirror=(saved or {}).get("engine_runtime", {}).get("mirror", "auto"),
-        )
-        if gate.exec() != QDialog.DialogCode.Accepted:
-            # "稍后再说": enter the main UI; the engine stays unavailable and
-            # the recognition page shows the one-click install for it.
-            log.info("Engine bootstrap skipped; recognition will need it")
 
     log_window = LogWindow()
     log_handler = log_window.get_handler()
